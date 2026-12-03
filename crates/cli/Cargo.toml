@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 bakkit-agent.workspace = true
 bakkit-core.workspace = true
+bakkit-protocol.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

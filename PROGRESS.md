@@ -10,8 +10,9 @@ next. Details per milestone are in `docs/evidence/`.
 | M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 6 real-environment checks pending |
 | M1 Format and crypto | Automated checks pass (28/28, the 21 of M0 included). C10 and the server halves of C07, C08, C09 and C12 are carried to M2, M3 and M5 |
 | M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A05, A06, A10, A12 and A14 that need object, recall or export routes are carried to M3, M4 and M7 |
-| M3 Transactional backup and restore | Next |
-| M4 to M9 | Not started |
+| M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). The parts of Q08, Q10 and Q12 that need deletion protection are carried to M4 |
+| M4 History and protected deletion | Next |
+| M5 to M9 | Not started |
 
 ## M0
 
@@ -89,19 +90,55 @@ Decisions taken without asking, all reversible before real accounts exist:
 - `ed25519-dalek` 3.0.0 with `curve25519-dalek` held at 5.0.0, because 5.1.0
   was four days old.
 
+## M3
+
+Verified with:
+
+```
+scripts/verify --milestone M3 --automated-only   # 37 passed, 0 failed, 0 skipped, exit 0
+```
+
+Run `20261203T183543Z`. Inside it: PHPUnit 204 tests, the four live tests of
+`crates/agent/tests/storage_flows.rs`, the server dump check, the command
+line walk and the storage accounting check.
+
+Evidence, limits found and what is carried forward: [docs/evidence/M3.md](docs/evidence/M3.md).
+Design: [ADR 0009](docs/adr/0009-uploads-commits-storage-quota.md).
+
+Decisions taken without asking, all reversible before real backups exist:
+
+- Uploads, commits, accounting and the reconciler as in ADR 0009.
+- A lost object is answered `410 OBJECT_LOST` and replaced by the next
+  upload of its ID; a version with a lost manifest is listed as unreadable
+  and stops nothing else.
+- `bakkit backup` records no deletion for a root that lists as empty while
+  its last backup had files, unless it is run with `--empty-is-deleted`.
+- `bakkit claim` prints the recovery words before it sends the claim.
+- The command line keeps the device key in a file of mode 0600 in the state
+  directory; the keyring comes with the desktop application.
+
+Open for the owner (none of it blocks M4):
+
+- Format v1 has no root name and records no empty directories; a restore
+  names each root's directory by its ID.
+- A file name that is not UTF-8 is skipped and `bakkit backup` exits with an
+  error (the question from M1).
+- A file whose latest version is unreadable is named by every later restore
+  until retention closes that history (M4).
+
 ## Next step
 
-M3: transactional backup and restore. The CLI backs up through the PHP
-server into SQL and storage and a clean client restores from it: plan,
-reserve, object upload, commit and abort with quota accounting, immutable
-objects and the reconciler; catalog, version and object reads. Acceptance
-tests Q01 to Q12 and C08, and the server halves of C07 and C12.
+M4, history and protected deletion (R01 to R12, D01 to D18): read its part
+of `IMPLEMENTATION_PLAN.md` and `ACCEPTANCE_TESTS.md`, write the ADR for
+retention, tombstones, the pending and held lifecycle, recall and bounded
+collection, then the server side first. Gate G1 (`M0-GATE-RETENTION`) is
+still open and decides the pruning buckets.
 
 ## Resuming
 
 - Long-running dev stack: `docker compose -f dev/compose.yaml up -d --build`,
   then `docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php`.
-  It listens on http://127.0.0.1:18480 and has five unclaimed test accounts
+  It listens on http://127.0.0.1:18480 and has unclaimed test accounts
   (`dev/config.dev.php`); the client tests in
   `crates/agent/tests/account_flows.rs` claim them, so they run once per
   fresh database (`scripts/verify` starts its own). Stop with `docker compose -f dev/compose.yaml down`

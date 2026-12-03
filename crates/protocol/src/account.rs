@@ -189,6 +189,12 @@ pub struct ErrorBody {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ErrorCode {
     pub code: String,
+    /// With `QUOTA_EXCEEDED`: what the refused plan would have reserved.
+    #[serde(default)]
+    pub required_bytes: Option<u64>,
+    /// With `QUOTA_EXCEEDED`: what the account may still reserve.
+    #[serde(default)]
+    pub available_bytes: Option<u64>,
 }
 
 #[cfg(test)]

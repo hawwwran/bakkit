@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use bakkit_core::{
     AccountId, ChunkLayout, FileEntry, FileId, ObjectId, ObjectSink, ObjectSource, OsRandom,
-    Repository, RepositoryId, RepositorySecrets, RootId, back_up_file, read_manifest,
+    Repository, RepositoryId, RepositorySecrets, RootId, SealedObject, back_up_file, read_manifest,
     restore_content,
 };
 
@@ -98,7 +98,7 @@ impl DiskStore {
 impl ObjectSink for DiskStore {
     type Error = io::Error;
 
-    fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> io::Result<()> {
+    fn put(&mut self, SealedObject { id, blob, .. }: SealedObject) -> io::Result<()> {
         self.objects += 1;
         self.bytes += blob.len() as u64;
         fs::write(self.path(id), blob)

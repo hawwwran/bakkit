@@ -5,7 +5,8 @@
 #
 # The API uses GET and POST only (ADR 0008, section 7). Binary values are
 # lowercase hex of an exact length. What is signed is never JSON: the byte
-# layouts are in docs/adr/0008-accounts-keys-signed-messages-roles.md.
+# layouts are in docs/adr/0008-accounts-keys-signed-messages-roles.md and
+# docs/adr/0009-uploads-commits-storage-quota.md.
 openapi: 3.1.0
 info:
   title: Bakkit server API
@@ -33,9 +34,9 @@ tags:
   - name: session
     description: Challenge and scoped session.
   - name: upload
-    description: Plan, reserve, object, commit and abort (M3).
+    description: Plan, object, commit and abort (ADR 0009). Backup session of the upload's device.
   - name: read
-    description: Catalog, version and object reads; integrity status (M3).
+    description: Versions, objects and usage. Read session; a backup session includes it.
   - name: devices
     description: Device authorization and revocation.
   - name: deletion
@@ -437,6 +438,317 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/uploads/{upload_id}/plan:
+    post:
+      tags: [upload]
+      operationId: planUpload
+      summary: Say which objects an upload brings and reserve room for the new ones
+      description: >
+        The first plan creates the upload. Objects the repository already has
+        are answered with `stored` and are neither sent nor charged again. The
+        charge of the others (ciphertext length plus 256 bytes each) is
+        reserved as a whole or not at all. Planning an object again with the
+        same values returns its current state. An object is planned after the
+        objects it refers to, in the same or an earlier request.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/UploadId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [objects]
+              properties:
+                objects:
+                  type: array
+                  minItems: 1
+                  maxItems: 256
+                  description: At most 8192 references in all.
+                  items:
+                    type: object
+                    required: [type, id, size, sha256, references]
+                    properties:
+                      type: { $ref: "#/components/schemas/ObjectType" }
+                      id: { $ref: "#/components/schemas/ObjectId" }
+                      size: { type: integer, minimum: 1, maximum: 4195328, description: Ciphertext bytes. }
+                      sha256: { $ref: "#/components/schemas/Digest" }
+                      references:
+                        type: array
+                        maxItems: 4096
+                        description: The objects the plaintext names, in its order.
+                        items: { $ref: "#/components/schemas/ObjectRef" }
+      responses:
+        "200":
+          description: One answer per object, in the order of the request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [objects]
+                properties:
+                  objects:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/ObjectRef" }
+                        - type: object
+                          required: [state]
+                          properties:
+                            state: { type: string, enum: [stored, upload] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: >
+            `QUOTA_EXCEEDED` (with `required_bytes` and `available_bytes`; nothing
+            of the request was reserved), `PLAN_MISMATCH`, `REFERENCE_UNKNOWN`,
+            `UPLOAD_CLOSED`, `UPLOAD_TOO_LARGE`, or `OBJECT_BUSY` with `Retry-After`
+            while an object of that ID is being removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/StorageUnavailable" }
+  /accounts/{account_id}/uploads/{upload_id}/objects/{type}/{object_id}:
+    post:
+      tags: [upload]
+      operationId: storeObject
+      summary: Send the ciphertext of one planned object
+      description: >
+        Refused before the body is read unless the object is planned in this
+        upload and `Content-Length` is the planned size. The server reads at
+        most the planned size, compares length and SHA-256 with the plan and
+        publishes the object. An object that exists is never replaced: the
+        answer is `stored` and the bytes sent are discarded.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/UploadId" }
+        - { $ref: "#/components/parameters/ObjectType" }
+        - { $ref: "#/components/parameters/ObjectId" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 4195328 }
+      responses:
+        "200":
+          description: The object is stored
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/ObjectRef" }
+                  - type: object
+                    required: [state]
+                    properties:
+                      state: { type: string, enum: [stored] }
+        "400":
+          description: "`LENGTH_MISMATCH`: no or another `Content-Length` than planned, or a body of another length."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404":
+          description: "`UPLOAD_NOT_FOUND` or `OBJECT_NOT_PLANNED`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`UPLOAD_CLOSED`, `REFERENCES_MISSING` (an object it refers to is not stored yet) or `OBJECT_BUSY`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`HASH_MISMATCH`: the bytes are not the planned ones. Nothing was stored."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "507": { $ref: "#/components/responses/StorageUnavailable" }
+  /accounts/{account_id}/uploads/{upload_id}/commit:
+    post:
+      tags: [upload]
+      operationId: commitUpload
+      summary: Turn stored manifests into versions
+      description: >
+        One SQL transaction: all versions with consecutive `commit_seq`, or
+        none. The signature is the device's over the commit message of ADR
+        0009, section 6. The same request again returns the first answer; any
+        other commit of a closed upload is `UPLOAD_CLOSED`. A commit of
+        tombstones alone needs no plan before it.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/UploadId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [versions, signature]
+              properties:
+                versions:
+                  type: array
+                  minItems: 1
+                  maxItems: 256
+                  items:
+                    type: object
+                    required: [version_id, file_id, root_id, kind]
+                    properties:
+                      version_id:
+                        allOf: [{ $ref: "#/components/schemas/Id" }]
+                        description: The manifest's ID for a content version, random for a tombstone.
+                      file_id: { $ref: "#/components/schemas/Id" }
+                      root_id: { $ref: "#/components/schemas/Id" }
+                      kind: { $ref: "#/components/schemas/VersionKind" }
+                      manifest_id:
+                        allOf: [{ $ref: "#/components/schemas/Id" }]
+                        description: Content versions only.
+                      reference_digest:
+                        allOf: [{ $ref: "#/components/schemas/Digest" }]
+                        description: Content versions only. `D(manifest)` of ADR 0009, section 2.
+                signature: { $ref: "#/components/schemas/Signature" }
+      responses:
+        "200":
+          description: The versions, in the order of the request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      required: [version_id, commit_seq]
+                      properties:
+                        version_id: { $ref: "#/components/schemas/Id" }
+                        commit_seq: { type: integer, minimum: 1 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`UPLOAD_CLOSED`, `MANIFEST_NOT_STORED`, `REFERENCE_MISMATCH` or `VERSION_EXISTS`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/uploads/{upload_id}/abort:
+    post:
+      tags: [upload]
+      operationId: abortUpload
+      summary: Give an open upload's reservations back
+      description: Objects the upload stored stay; without a version they are collected as orphans after a day.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/UploadId" }
+      responses:
+        "200":
+          description: The upload is aborted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { type: string, enum: [aborted] }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/versions:
+    get:
+      tags: [read]
+      operationId: listVersions
+      summary: The versions of the repository in commit order
+      description: >
+        The catalog as the server knows it: opaque IDs. Names and paths are in
+        the manifests, which only a key holder can read.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+          description: Only versions with a greater `commit_seq`.
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions, more]
+                properties:
+                  versions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Version" }
+                  more:
+                    type: boolean
+                    description: Ask again with `after` set to the last `commit_seq`.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/objects/{type}/{object_id}:
+    get:
+      tags: [read]
+      operationId: getObject
+      summary: The ciphertext of one object of the session's repository
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/ObjectType" }
+        - { $ref: "#/components/parameters/ObjectId" }
+      responses:
+        "200":
+          description: The object as it was stored
+          headers:
+            Content-Length: { schema: { type: integer } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404":
+          description: "`OBJECT_NOT_FOUND`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: "`OBJECT_LOST`: the server's record exists and its file does not. Uploading the object again repairs it."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /accounts/{account_id}/usage:
+    get:
+      tags: [read]
+      operationId: getUsage
+      summary: What the account is charged and may be charged
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "200":
+          description: The account's storage accounting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quota_bytes, stored_bytes, reserved_bytes]
+                properties:
+                  quota_bytes: { type: integer, minimum: 0 }
+                  stored_bytes: { type: integer, minimum: 0, description: Charges of stored objects. }
+                  reserved_bytes: { type: integer, minimum: 0, description: Charges of planned objects not stored yet. }
+        "401": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
@@ -449,7 +761,30 @@ components:
       in: path
       required: true
       schema: { $ref: "#/components/schemas/Id" }
+    UploadId:
+      name: upload_id
+      in: path
+      required: true
+      description: 16 random bytes chosen by the client.
+      schema: { $ref: "#/components/schemas/Id" }
+    ObjectType:
+      name: type
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/ObjectType" }
+    ObjectId:
+      name: object_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/ObjectId" }
   responses:
+    StorageUnavailable:
+      description: >
+        `STORAGE_UNAVAILABLE`: the storage filesystem is at its operational
+        reserve or cannot be written. Intake stops; reading is not affected.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     RateLimited:
       description: Too many requests to the routes that work before authentication (`RATE_LIMITED`).
       headers:
@@ -477,6 +812,47 @@ components:
       type: string
       pattern: "^[0-9a-f]{32}$"
       description: 16 bytes.
+    Digest:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: 32 bytes.
+    ObjectType:
+      type: integer
+      enum: [1, 2, 3]
+      description: 1 chunk, 2 manifest, 3 chunk list.
+    ObjectId:
+      type: string
+      pattern: "^([0-9a-f]{32}|[0-9a-f]{64})$"
+      description: 32 bytes for a chunk, 16 for a manifest or a chunk list.
+    ObjectRef:
+      type: object
+      required: [type, id]
+      properties:
+        type: { $ref: "#/components/schemas/ObjectType" }
+        id: { $ref: "#/components/schemas/ObjectId" }
+    VersionKind:
+      type: string
+      enum: [content, tombstone]
+      description: A tombstone states that the device saw the source file deleted.
+    Version:
+      type: object
+      required: [commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest, key_id, received_at]
+      properties:
+        commit_seq: { type: integer, minimum: 1, description: Orders the versions of a repository. }
+        version_id: { $ref: "#/components/schemas/Id" }
+        file_id: { $ref: "#/components/schemas/Id" }
+        root_id: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/VersionKind" }
+        manifest_id:
+          oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
+          description: Null for a tombstone.
+        reference_digest:
+          oneOf: [{ $ref: "#/components/schemas/Digest" }, { type: "null" }]
+          description: What the committing device signed for the manifest. Null for a tombstone.
+        key_id:
+          allOf: [{ $ref: "#/components/schemas/Id" }]
+          description: The device key that committed the version.
+        received_at: { type: string, description: Server time of receipt, UTC. }
     PublicKey:
       type: string
       pattern: "^[0-9a-f]{64}$"
@@ -584,6 +960,12 @@ components:
           type: object
           required: [code]
           properties:
+            required_bytes:
+              type: integer
+              description: With `QUOTA_EXCEEDED`, what the refused plan would have reserved.
+            available_bytes:
+              type: integer
+              description: With `QUOTA_EXCEEDED`, what the account may still reserve.
             code:
               type: string
               description: Stable machine-readable code.
@@ -610,3 +992,20 @@ components:
                 - POLICY_MISMATCH
                 - KEY_ALREADY_REGISTERED
                 - TOO_MANY_DEVICES
+                - QUOTA_EXCEEDED
+                - STORAGE_UNAVAILABLE
+                - UPLOAD_NOT_FOUND
+                - UPLOAD_CLOSED
+                - UPLOAD_TOO_LARGE
+                - PLAN_MISMATCH
+                - REFERENCE_UNKNOWN
+                - REFERENCES_MISSING
+                - OBJECT_NOT_PLANNED
+                - OBJECT_BUSY
+                - LENGTH_MISMATCH
+                - HASH_MISMATCH
+                - MANIFEST_NOT_STORED
+                - REFERENCE_MISMATCH
+                - VERSION_EXISTS
+                - OBJECT_NOT_FOUND
+                - OBJECT_LOST

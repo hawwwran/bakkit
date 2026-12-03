@@ -9,7 +9,8 @@ use std::io::{self, Write};
 use sha2::{Digest, Sha256};
 
 use crate::backup::{
-    BackupError, FileEntry, ObjectSink, back_up_file, back_up_file_with_limits, back_up_symlink,
+    BackupError, FileEntry, ObjectSink, SealedObject, back_up_file, back_up_file_with_limits,
+    back_up_symlink,
 };
 use crate::envelope::{EnvelopeBinding, EnvelopeError, KdfParams, open_envelope, seal_envelope};
 use crate::ids::{FileId, ManifestId, ObjectId, ObjectType, RootId};
@@ -18,12 +19,15 @@ use crate::object::testing::{ACCOUNT, REPOSITORY, incompressible, repository, se
 use crate::object::{MAX_CHUNK_LEN, OpenError, Repository};
 use crate::phrase::RecoverySecret;
 use crate::random::{OsRandom, RandomSource};
+use crate::references::{ReferenceDigest, reference_digest};
 use crate::restore::{Inconsistency, ObjectSource, RestoreError, read_manifest, restore_content};
 use crate::secrets::RepositorySecrets;
 
 #[derive(Default, Clone)]
 struct MemoryStore {
     objects: BTreeMap<(u8, Vec<u8>), Vec<u8>>,
+    /// What the writer declared about each object, as a server records it.
+    declared: BTreeMap<(u8, Vec<u8>), (Vec<ObjectId>, ReferenceDigest)>,
     puts: usize,
 }
 
@@ -48,7 +52,13 @@ impl MemoryStore {
 impl ObjectSink for MemoryStore {
     type Error = String;
 
-    fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> Result<(), String> {
+    fn put(&mut self, object: SealedObject) -> Result<(), String> {
+        let SealedObject {
+            id,
+            blob,
+            references,
+            reference_digest,
+        } = object;
         self.puts += 1;
         if let Some(existing) = self.objects.get(&key(id)) {
             // Format rule: one ID, one ciphertext.
@@ -57,7 +67,16 @@ impl ObjectSink for MemoryStore {
                 "{id:?} was stored again with different bytes"
             );
         }
+        // What a server enforces: an object arrives after what it names.
+        for reference in &references {
+            assert!(
+                self.objects.contains_key(&key(*reference)),
+                "{id:?} was stored before {reference:?}"
+            );
+        }
         self.objects.insert(key(id), blob);
+        self.declared
+            .insert(key(id), (references, reference_digest));
         Ok(())
     }
 }
@@ -184,6 +203,100 @@ fn a_large_file_uses_chunk_lists_and_round_trips() {
     );
     assert_eq!(store.ids_of(ObjectType::ChunkList).len(), lists.len());
     assert_eq!(restore(&mut store, id).unwrap(), content);
+    assert_digests_agree(&mut store, id);
+}
+
+/// The three parties of ADR 0009, section 2: what the writer declared for
+/// the manifest, what a server computes from the declared references of
+/// every object below it, and what a restorer finds in the plaintext.
+fn assert_digests_agree(store: &mut MemoryStore, id: ManifestId) {
+    fn as_a_server(store: &MemoryStore, id: ObjectId) -> ReferenceDigest {
+        let (references, _) = &store.declared[&key(id)];
+        let children: Vec<_> = references
+            .iter()
+            .map(|child| (*child, as_a_server(store, *child)))
+            .collect();
+        reference_digest(id, &children)
+    }
+    let declared = store.declared[&key(id.into())].1;
+    assert_eq!(as_a_server(store, id.into()), declared);
+
+    let repository = repository();
+    let manifest = read_manifest(&repository, store, id).unwrap();
+    let found = restore_content(&repository, store, &manifest, &mut io::sink()).unwrap();
+    assert_eq!(found.digest(id), declared);
+    assert_ne!(
+        found.digest(ManifestId::from_bytes([0xee; 16])),
+        declared,
+        "the digest names the manifest it belongs to"
+    );
+}
+
+#[test]
+fn writer_server_and_restorer_compute_the_same_reference_digest() {
+    let mut store = MemoryStore::default();
+    let (inline, _) = back_up(&mut store, "a.bin", &incompressible(3 * 1024 * 1024, 21));
+    assert_digests_agree(&mut store, inline);
+    let (empty, _) = back_up(&mut store, "empty", &[]);
+    assert_digests_agree(&mut store, empty);
+    let (link, _) = back_up_symlink(
+        &repository(),
+        entry("link"),
+        b"a.bin",
+        &mut OsRandom,
+        &mut store,
+    )
+    .unwrap();
+    assert_digests_agree(&mut store, link);
+
+    // A restorer that is handed another chunk list than the writer stored
+    // notices, even though each object it read was authentic.
+    let content = incompressible(6 * 1024 * 1024, 22);
+    let (listed, manifest) = back_up_file_with_limits(
+        &repository(),
+        entry("b.bin"),
+        content.as_slice(),
+        &mut OsRandom,
+        &mut store,
+        1,
+        2,
+    )
+    .unwrap();
+    let declared = store.declared[&key(listed.into())].1;
+    let ChunkLayout::ChunkLists(lists) = &manifest.layout else {
+        panic!("expected chunk lists")
+    };
+    let mut reordered = lists.clone();
+    reordered.swap(0, 1);
+    let forged = FileManifest {
+        layout: ChunkLayout::ChunkLists(reordered),
+        // The content digest of the forged order, so that only the graph differs.
+        content_sha256: {
+            let mut output = Vec::new();
+            for list in [&lists[1], &lists[0]] {
+                let plaintext = repository()
+                    .open(list.id.into(), &store.objects[&key(list.id.into())])
+                    .unwrap();
+                for chunk in crate::manifest::decode_chunk_list(&plaintext).unwrap() {
+                    let blob = store.objects[&key(chunk.id.into())].clone();
+                    output.extend(repository().open_chunk(chunk.id, &blob).unwrap());
+                }
+            }
+            for list in &lists[2..] {
+                let plaintext = repository()
+                    .open(list.id.into(), &store.objects[&key(list.id.into())])
+                    .unwrap();
+                for chunk in crate::manifest::decode_chunk_list(&plaintext).unwrap() {
+                    let blob = store.objects[&key(chunk.id.into())].clone();
+                    output.extend(repository().open_chunk(chunk.id, &blob).unwrap());
+                }
+            }
+            Sha256::digest(&output).into()
+        },
+        ..manifest.clone()
+    };
+    let found = restore_content(&repository(), &mut store, &forged, &mut io::sink()).unwrap();
+    assert_ne!(found.digest(listed), declared);
 }
 
 #[test]
@@ -315,7 +428,7 @@ fn a_failing_reader_or_sink_fails_the_backup_without_a_manifest() {
     struct FullDisk;
     impl ObjectSink for FullDisk {
         type Error = &'static str;
-        fn put(&mut self, _: ObjectId, _: Vec<u8>) -> Result<(), Self::Error> {
+        fn put(&mut self, _: SealedObject) -> Result<(), Self::Error> {
             Err("quota exceeded")
         }
     }
@@ -458,7 +571,7 @@ fn an_authentic_manifest_that_does_not_fit_its_chunks_is_refused() {
             ..manifest.clone()
         };
         let mut output = Vec::new();
-        restore_content(&repository, &mut store, &forged, &mut output).map(|()| output)
+        restore_content(&repository, &mut store, &forged, &mut output).map(|_| output)
     };
 
     let mut reordered = chunks.clone();
@@ -799,8 +912,8 @@ struct SharedStore(std::sync::Arc<std::sync::Mutex<MemoryStore>>);
 impl ObjectSink for SharedStore {
     type Error = String;
 
-    fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> Result<(), String> {
-        self.0.lock().unwrap().put(id, blob)
+    fn put(&mut self, object: SealedObject) -> Result<(), String> {
+        self.0.lock().unwrap().put(object)
     }
 }
 
@@ -813,12 +926,12 @@ struct DropsAfter<'a> {
 impl ObjectSink for DropsAfter<'_> {
     type Error = String;
 
-    fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> Result<(), String> {
+    fn put(&mut self, object: SealedObject) -> Result<(), String> {
         if self.remaining == 0 {
             return Err("connection lost".into());
         }
         self.remaining -= 1;
-        self.store.put(id, blob)
+        self.store.put(object)
     }
 }
 
@@ -893,7 +1006,14 @@ fn retries_concurrent_devices_repairs_and_rewraps_never_reuse_a_nonce() {
     // Repair: every chunk sealed again from its plaintext.
     for chunk in crate::chunking::Chunker::new(shared_file.as_slice()) {
         let (id, blob) = repository().seal_chunk(&chunk.unwrap()).unwrap();
-        store.put(id.into(), blob).unwrap();
+        store
+            .put(SealedObject {
+                id: id.into(),
+                blob,
+                references: Vec::new(),
+                reference_digest: reference_digest(id.into(), &[]),
+            })
+            .unwrap();
     }
 
     // Rewrap: the same secrets under new recovery words, several times.

@@ -22,6 +22,16 @@ return [
     // Days before any committed data may be physically removed: 14 to 30.
     'deletion_protection_days' => 30,
 
+    // How much all accounts together may store, and how much free space of
+    // the disk that holds storage_dir is left alone for SQL, logs and
+    // recovery: below it the server takes no new uploads and still serves
+    // everything else. Other applications on the same hosting can fill the
+    // disk too; the reserve is what notices that.
+    'storage' => [
+        'global_limit_bytes' => 100 * 1024 * 1024 * 1024,
+        'operational_reserve_bytes' => 2 * 1024 * 1024 * 1024,
+    ],
+
     // Who may have an account. Leave this out for a single-user server: it
     // then has one account with the handle "owner" and the empty alias.
     //
@@ -30,10 +40,12 @@ return [
     // run bin/migrate.php. To give the single account a name later, list it
     // with the handle "owner". An account cannot be removed by deleting its
     // entry: the server refuses to serve until the entry is back.
+    // `quota_bytes` is the most an account may store, pending deletions
+    // included; without it an account may use the whole global limit.
     //
     // 'accounts' => [
     //     ['handle' => 'owner', 'alias' => 'me'],
-    //     ['handle' => 'karel', 'alias' => 'karel', 'claimable' => true],
+    //     ['handle' => 'karel', 'alias' => 'karel', 'claimable' => true, 'quota_bytes' => 20 * 1024 * 1024 * 1024],
     // ],
 
     // Requests per minute to the routes that work before authentication

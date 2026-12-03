@@ -20,6 +20,7 @@ final class ConfigTest extends TestCase
             'storage_dir' => '/private/bakkit-data/',
             'database' => ['dsn' => 'mysql:host=db;dbname=bakkit', 'user' => 'bakkit', 'password' => ''],
             'deletion_protection_days' => 30,
+            'storage' => ['global_limit_bytes' => 100 << 30, 'operational_reserve_bytes' => 2 << 30],
         ];
     }
 
@@ -99,6 +100,9 @@ final class ConfigTest extends TestCase
         self::assertSame(60, $config->requestsPerAddressPerMinute);
         self::assertSame(600, $config->requestsPerMinute);
         self::assertSame(hex2bin('0123456789abcdef0123456789abcdef'), $config->serverIdBytes());
+        self::assertSame(100 << 30, $config->globalStorageLimitBytes);
+        self::assertSame(2 << 30, $config->operationalReserveBytes);
+        self::assertSame(100 << 30, $config->accounts[0]->quotaBytes, 'the only account may use what the server has');
     }
 
     public function testAccountsAndRateLimitsAreRead(): void
@@ -106,13 +110,14 @@ final class ConfigTest extends TestCase
         $config = Config::fromArray([
             'accounts' => [
                 ['handle' => 'owner', 'alias' => 'me'],
-                ['handle' => 'karel_2', 'alias' => 'karel-2', 'claimable' => false],
+                ['handle' => 'karel_2', 'alias' => 'karel-2', 'claimable' => false, 'quota_bytes' => 20 << 30],
             ],
             'rate_limits' => ['per_address_per_minute' => 5],
         ] + self::valid());
         self::assertSame(['owner', 'karel_2'], array_column($config->accounts, 'handle'));
         self::assertSame(['me', 'karel-2'], array_column($config->accounts, 'alias'));
         self::assertSame([true, false], array_column($config->accounts, 'claimable'));
+        self::assertSame([100 << 30, 20 << 30], array_column($config->accounts, 'quotaBytes'));
         self::assertSame(5, $config->requestsPerAddressPerMinute);
         self::assertSame(600, $config->requestsPerMinute);
     }
@@ -154,6 +159,16 @@ final class ConfigTest extends TestCase
             'claimable not a boolean' => [['accounts' => [$owner + ['claimable' => 1]]]],
             'handle twice' => [['accounts' => [$owner, ['handle' => 'owner', 'alias' => 'second']]]],
             'alias twice' => [['accounts' => [$owner, ['handle' => 'second', 'alias' => '']]]],
+            'quota as string' => [['accounts' => [$owner + ['quota_bytes' => '1000']]]],
+            'quota negative' => [['accounts' => [$owner + ['quota_bytes' => -1]]]],
+            'quota above the server limit' => [['accounts' => [$owner + ['quota_bytes' => (100 << 30) + 1]]]],
+            'storage not an array' => [['storage' => 100 << 30]],
+            'storage without reserve' => [['storage' => ['global_limit_bytes' => 100 << 30]]],
+            'storage without limit' => [['storage' => ['operational_reserve_bytes' => 0]]],
+            'storage unknown key' => [['storage' => ['global_limit_bytes' => 1 << 30, 'operational_reserve_bytes' => 0, 'path' => '/x']]],
+            'storage limit too small' => [['storage' => ['global_limit_bytes' => 1024, 'operational_reserve_bytes' => 0]]],
+            'storage limit as float' => [['storage' => ['global_limit_bytes' => 1e12, 'operational_reserve_bytes' => 0]]],
+            'storage reserve negative' => [['storage' => ['global_limit_bytes' => 1 << 30, 'operational_reserve_bytes' => -1]]],
             'rate limits not an array' => [['rate_limits' => 60]],
             'rate limit unknown key' => [['rate_limits' => ['per_minute' => 60]]],
             'rate limit zero' => [['rate_limits' => ['per_address_per_minute' => 0]]],
@@ -174,7 +189,7 @@ final class ConfigTest extends TestCase
     /** @return list<array{string}> */
     public static function requiredKeys(): array
     {
-        return [['server_id'], ['storage_dir'], ['database'], ['deletion_protection_days']];
+        return [['server_id'], ['storage_dir'], ['database'], ['deletion_protection_days'], ['storage']];
     }
 
     public function testMissingFileIsRejected(): void

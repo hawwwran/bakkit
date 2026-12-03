@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! What a backing-up command line keeps between runs: the device key and
+//! which directory is which root.
+//!
+//! The desktop application keeps the device key in the system keyring and
+//! its roots in its database. This directory is the command line's stand-in
+//! for both, for tests and emergencies. A restore needs none of it.
+
+use std::fmt;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use bakkit_core::{OsRandom, RandomSource, RootId};
+use zeroize::Zeroizing;
+
+const DEVICE_KEY_FILE: &str = "device-key";
+const ROOTS_FILE: &str = "roots";
+
+pub struct StateDirectory(PathBuf);
+
+#[derive(Debug)]
+pub enum StateError {
+    Io {
+        path: PathBuf,
+        error: io::Error,
+    },
+    /// The file can be read by others; a key in it is not a secret any more.
+    KeyFileNotPrivate(PathBuf),
+    /// The directory holds a device key already, perhaps the only copy.
+    KeyExists(PathBuf),
+    Malformed(PathBuf),
+}
+
+impl StateDirectory {
+    pub fn new(path: &str) -> Self {
+        Self(PathBuf::from(path))
+    }
+
+    /// Writes the device key of a new claim. Never replaces a key: the one
+    /// in the file may be the only copy of an enrolled device's.
+    pub fn store_device_seed(&self, seed: &[u8; 32]) -> Result<(), StateError> {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.0)
+            .map_err(|error| io_error(&self.0, error))?;
+        let path = self.0.join(DEVICE_KEY_FILE);
+        let hex = Zeroizing::new(hex(seed) + "\n");
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| {
+                file.write_all(hex.as_bytes())?;
+                file.sync_all()
+            })
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::AlreadyExists => StateError::KeyExists(path.clone()),
+                _ => io_error(&path, error),
+            })
+    }
+
+    /// Removes the key of a claim the server refused. Only for a key that
+    /// was stored in this run and never accepted anywhere.
+    pub fn discard_device_seed(&self) -> Result<(), StateError> {
+        let path = self.0.join(DEVICE_KEY_FILE);
+        fs::remove_file(&path).map_err(|error| io_error(&path, error))
+    }
+
+    pub fn device_seed(&self) -> Result<Zeroizing<[u8; 32]>, StateError> {
+        let path = self.0.join(DEVICE_KEY_FILE);
+        let metadata = fs::metadata(&path).map_err(|error| io_error(&path, error))?;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(StateError::KeyFileNotPrivate(path));
+        }
+        let text =
+            Zeroizing::new(fs::read_to_string(&path).map_err(|error| io_error(&path, error))?);
+        let mut seed = Zeroizing::new([0; 32]);
+        if !unhex(text.trim_end(), &mut seed[..]) {
+            return Err(StateError::Malformed(path));
+        }
+        Ok(seed)
+    }
+
+    /// The root a directory was given when it was first backed up, or a new
+    /// one. The same directory is the same root on every run, so its files
+    /// keep their history.
+    pub fn root_for(&self, directory: &Path) -> Result<RootId, StateError> {
+        let directory = fs::canonicalize(directory).map_err(|error| io_error(directory, error))?;
+        let path = self.0.join(ROOTS_FILE);
+        let known = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(io_error(&path, error)),
+        };
+        for line in known.lines() {
+            let (id, root) = line
+                .split_once(' ')
+                .ok_or_else(|| StateError::Malformed(path.clone()))?;
+            let mut bytes = [0; 16];
+            if !unhex(id, &mut bytes) {
+                return Err(StateError::Malformed(path));
+            }
+            if Path::new(root) == directory {
+                return Ok(RootId::from_bytes(bytes));
+            }
+        }
+        let Some(directory_text) = directory.to_str().filter(|text| !text.contains('\n')) else {
+            return Err(StateError::Malformed(directory));
+        };
+        let mut id = [0; 16];
+        OsRandom.fill(&mut id);
+        OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| {
+                file.write_all(format!("{} {directory_text}\n", hex(&id)).as_bytes())?;
+                file.sync_all()
+            })
+            .map_err(|error| io_error(&path, error))?;
+        Ok(RootId::from_bytes(id))
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Fills `output` from lowercase hex of exactly its length.
+fn unhex(text: &str, output: &mut [u8]) -> bool {
+    let digits = text.as_bytes();
+    if digits.len() != output.len() * 2 {
+        return false;
+    }
+    let nibble = |digit: u8| match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        _ => None,
+    };
+    for (byte, [high, low]) in output.iter_mut().zip(digits.as_chunks::<2>().0) {
+        let (Some(high), Some(low)) = (nibble(*high), nibble(*low)) else {
+            return false;
+        };
+        *byte = high << 4 | low;
+    }
+    true
+}
+
+fn io_error(path: &Path, error: io::Error) -> StateError {
+    StateError::Io {
+        path: path.to_path_buf(),
+        error,
+    }
+}
+
+impl fmt::Display for StateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            Self::KeyFileNotPrivate(path) => write!(
+                f,
+                "{} can be read by other users; the device key in it is no longer a secret",
+                path.display()
+            ),
+            Self::KeyExists(path) => write!(
+                f,
+                "{} already holds a device key; use another state directory for a new claim",
+                path.display()
+            ),
+            Self::Malformed(path) => write!(f, "{} is not what this tool wrote", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for StateError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            let mut suffix = [0; 8];
+            OsRandom.fill(&mut suffix);
+            let path = std::env::temp_dir().join(format!("bakkit-cli-state-{}", hex(&suffix)));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_device_key_is_private_written_once_and_read_back() {
+        let scratch = Scratch::new();
+        let state = StateDirectory(scratch.0.join("state"));
+        state.store_device_seed(&[0xa7; 32]).unwrap();
+        assert_eq!(*state.device_seed().unwrap(), [0xa7; 32]);
+        let path = scratch.0.join("state").join(DEVICE_KEY_FILE);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        assert!(matches!(
+            state.store_device_seed(&[0xb8; 32]),
+            Err(StateError::KeyExists(_))
+        ));
+        assert_eq!(*state.device_seed().unwrap(), [0xa7; 32]);
+
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(
+            state.device_seed(),
+            Err(StateError::KeyFileNotPrivate(_))
+        ));
+
+        // After a refused claim the place is free for the next one.
+        state.discard_device_seed().unwrap();
+        state.store_device_seed(&[0xb8; 32]).unwrap();
+        assert_eq!(*state.device_seed().unwrap(), [0xb8; 32]);
+    }
+
+    #[test]
+    fn a_directory_keeps_its_root_and_another_gets_its_own() {
+        let scratch = Scratch::new();
+        let state = StateDirectory(scratch.0.clone());
+        let (first, second) = (scratch.0.join("a"), scratch.0.join("b"));
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+
+        let root = state.root_for(&first).unwrap();
+        assert_eq!(state.root_for(&first).unwrap(), root);
+        assert_eq!(state.root_for(&first.join("../a")).unwrap(), root);
+        assert_ne!(state.root_for(&second).unwrap(), root);
+        assert!(matches!(
+            state.root_for(&scratch.0.join("missing")),
+            Err(StateError::Io { .. })
+        ));
+    }
+}

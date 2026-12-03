@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Local verification entry point: ./scripts/verify --milestone M2
+# Local verification entry point: ./scripts/verify --milestone M3
 #
 # Brings up an isolated copy of the development stack on a free loopback port,
 # runs every automated check of the milestone and of the milestones before it
@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2) ;;
+    M0|M1|M2|M3) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -87,6 +87,10 @@ compose() {
 
 php_exec() {
     compose exec -T -w /srv/bakkit/server "$@"
+}
+
+sql() {
+    compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$1"
 }
 
 cleanup() {
@@ -360,7 +364,9 @@ from pathlib import Path
 source = Path("server/src/App.php").read_text()
 served = set()
 for method, quote, path in re.findall(r"new Route\('([A-Z]+)', (['\"])(.+?)\2", source):
+    path = path.replace("$upload", "$account/uploads/{upload_id}")
     path = path.replace("$account", "/api/v1/accounts/{account_id}")
+    assert "$" not in path, f"route prefix this check does not know: {path}"
     served.add((method, path.removeprefix("/api/v1")))
 
 described, path = set(), None
@@ -430,6 +436,123 @@ check_browser_kdf_cost() {
     [[ "$milliseconds" -ge 1 && "$milliseconds" -le 20000 && "$memory" -ge 67108864 && "$memory" -le 268435456 ]]
 }
 
+# The client's backup and restore against the stack of this run: a clean
+# client restores tree and history (C08), a full quota and twenty backups at
+# once (Q01, Q02), and a recording of everything that crosses the wire (C07,
+# C12). The last one leaves the list that check_server_dump searches for.
+check_storage_flows() {
+    local output
+    output="$(BAKKIT_TEST_SERVER="$BASE" BAKKIT_TEST_NEEDLES="$STACK_DIR/needles.tsv" \
+        cargo test --locked -j 2 -p bakkit-agent --test storage_flows -- --ignored 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output" | tee -a "$LIVE_RESULTS"
+    grep -q 'test result: ok. 4 passed; 0 failed' <<<"$output"
+}
+
+# C07 and C12, the server's half: what somebody who copied the whole server
+# would hold. The database twice, as a dump and as the files MariaDB keeps
+# (logs and freed pages included), the storage directory and every log.
+check_server_dump() {
+    local dump="$STACK_DIR/dump" status=0
+    mkdir -p "$dump"
+    compose exec -T db mariadb-dump -ubakkit -pbakkit-dev-only --hex-blob --single-transaction \
+        --no-tablespaces bakkit >"$dump/database.sql" || return 1
+    # tar reports files that change while it reads them with status 1; the
+    # copy is searched, not restored.
+    compose exec -T db tar -C /var/lib -cf - mysql >"$dump/database-files.tar" 2>/dev/null || [[ $? == 1 ]] || return 1
+    compose exec -T php tar -C /var/lib/bakkit -cf - storage >"$dump/storage.tar" || return 1
+    compose logs --no-color >"$dump/logs.txt" 2>&1 || return 1
+    scripts/check-server-dump "$STACK_DIR/needles.tsv" "$dump/database.sql" "$dump/database-files.tar" \
+        "$dump/storage.tar" "$dump/logs.txt" || status=1
+    rm -rf "$dump"
+    return "$status"
+}
+
+# Files and links below a directory with content, mode and time. A link's own
+# time is not compared: restore does not set it.
+same_tree() {
+    diff -r --no-dereference "$1" "$2" || return 1
+    diff <(cd "$1" && find . -type f -printf '%P %m %T@\n' | sort) \
+        <(cd "$2" && find . -type f -printf '%P %m %T@\n' | sort)
+}
+
+# M3 with the real command line: claim, two backups, then history and restore
+# the way a machine does that has nothing but the address, the alias and the
+# words: no state directory, an empty home, an empty environment. The words
+# go from a file to standard input and never into this log.
+check_cli_backup_and_restore() {
+    local work="$STACK_DIR/cli" bakkit="$ROOT/target/debug/bakkit" output first_commit
+    local -a server=(--allow-loopback-http --alias cli "$BASE")
+    local -a clean=(env -i "PATH=$PATH" "HOME=$STACK_DIR/cli/empty-home")
+    mkdir -p "$work/source/sub/dir" "$work/empty-home"
+    printf 'first\n' >"$work/source/notes.txt"
+    chmod 600 "$work/source/notes.txt"
+    head -c 3000000 /dev/urandom >"$work/source/sub/dir/large.bin"
+    : >"$work/source/empty"
+    ln -s notes.txt "$work/source/link"
+
+    "$bakkit" claim --state "$work/state" "${server[@]}" >"$work/words" 2>/dev/null || return 1
+    [[ "$(wc -w <"$work/words")" == 24 && "$(stat -c %a "$work/state/device-key")" == 600 ]] || return 1
+    if "$bakkit" claim --state "$work/state" "${server[@]}" >/dev/null 2>&1; then
+        echo "a claimed account was claimed again"
+        return 1
+    fi
+
+    output="$("$bakkit" backup --state "$work/state" "${server[@]}" "$work/source" <"$work/words")" \
+        || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'files_backed_up: 4' <<<"$output" || return 1
+    first_commit="$(sed -n 's/^last_commit_seq: //p' <<<"$output")"
+    cp -a "$work/source" "$work/before"
+
+    printf 'second\n' >>"$work/source/notes.txt"
+    rm "$work/source/empty"
+    output="$("$bakkit" backup --state "$work/state" "${server[@]}" "$work/source" <"$work/words")" \
+        || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'files_backed_up: 1' <<<"$output" && grep -qx 'files_unchanged: 2' <<<"$output" \
+        && grep -qx 'files_deleted: 1' <<<"$output" || return 1
+
+    output="$("${clean[@]}" "$bakkit" history "${server[@]}" <"$work/words")" || { echo "$output"; return 1; }
+    echo "$output"
+    [[ "$(wc -l <<<"$output")" == 6 && "$(grep -c $'\tdeleted\t' <<<"$output")" == 1 ]] || return 1
+
+    "${clean[@]}" "$bakkit" restore "${server[@]}" "$work/now" <"$work/words" || return 1
+    same_tree "$work/source" "$work"/now/* || return 1
+    "${clean[@]}" "$bakkit" restore --as-of "$first_commit" "${server[@]}" "$work/then" <"$work/words" || return 1
+    same_tree "$work/before" "$work"/then/* || return 1
+
+    # Restoring into a place that has the files replaces none of them.
+    printf 'kept\n' >"$work"/then/*/empty
+    if "${clean[@]}" "$bakkit" restore --as-of "$first_commit" "${server[@]}" "$work/then" <"$work/words"; then
+        echo "a restore over existing files reported success"
+        return 1
+    fi
+    [[ "$(cat "$work"/then/*/empty)" == kept ]] || return 1
+
+    if "${clean[@]}" "$bakkit" history "${server[@]}" \
+        <<<"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"; then
+        echo "words of another repository were accepted"
+        return 1
+    fi
+}
+
+# After all the live traffic, with the reconciler running every two seconds
+# beside it: one file per stored object, the totals equal to the sum of the
+# charges, nothing reserved and nothing left in staging.
+check_storage_accounting() {
+    sleep 3
+    local objects server accounts files staged
+    objects="$(sql "SELECT CONCAT(COUNT(*), ' ', COALESCE(SUM(size + 256), 0)) FROM objects WHERE state = 'stored'")" || return 1
+    server="$(sql "SELECT CONCAT(stored_bytes, ' ', reserved_bytes) FROM storage_usage WHERE subject = REPEAT(CHAR(0), 16)")" || return 1
+    accounts="$(sql "SELECT CONCAT(COALESCE(SUM(stored_bytes), 0), ' ', COALESCE(SUM(reserved_bytes), 0)) FROM storage_usage WHERE subject <> REPEAT(CHAR(0), 16)")" || return 1
+    files="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/objects -type f | wc -l')" || return 1
+    staged="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/staging -type f 2>/dev/null | wc -l')" || return 1
+    echo "objects (count, charge): $objects; server (stored, reserved): $server; accounts: $accounts; files: $files; staged: $staged"
+    [[ "${objects%% *}" -gt 0 && "${objects%% *}" == "$files" && "$staged" == 0 \
+        && "$server" == "${objects##* } 0" && "$accounts" == "$server" ]]
+}
+
 # Real-environment checks of this milestone and of earlier ones that are not
 # recorded as passed, one per line, prefixed with the milestone they belong to.
 pending_manual_checks() {
@@ -485,6 +608,14 @@ if [[ "$LEVEL" -ge 2 ]]; then
     step "M2 account rename on the running server" check_account_rename
     step "M2 required acceptance tests ran and passed" check_required_tests M2
     step "M2 api description lists the server's routes" check_api_description
+fi
+
+if [[ "$LEVEL" -ge 3 ]]; then
+    step "M3 client backup and restore against the live server" check_storage_flows
+    step "M3 a copy of the whole server holds no plaintext and no client secret" check_server_dump
+    step "M3 command line: claim, backup, restore on a clean client" check_cli_backup_and_restore
+    step "M3 storage accounting matches the files" check_storage_accounting
+    step "M3 required acceptance tests ran and passed" check_required_tests M3
 fi
 
 say

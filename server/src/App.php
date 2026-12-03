@@ -6,12 +6,14 @@ namespace Bakkit\Server;
 
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Api\AccountApi;
+use Bakkit\Server\Api\StorageApi;
 use Bakkit\Server\Auth\Scope;
 use Bakkit\Server\Diagnostics\Diagnostics;
 use Bakkit\Server\Http\Access;
 use Bakkit\Server\Http\Request;
 use Bakkit\Server\Http\Response;
 use Bakkit\Server\Http\Route;
+use Bakkit\Server\Storage\Services as StorageServices;
 use PDO;
 
 /** Routes one request. Holds no state between requests. */
@@ -22,6 +24,8 @@ final class App
 
     private ?PDO $pdo = null;
     private ?AccountApi $accountApi = null;
+    private ?Services $services = null;
+    private ?StorageApi $storageApi = null;
 
     public function __construct(
         private readonly Config $config,
@@ -50,7 +54,7 @@ final class App
                 $this->admit($route->access, $request);
                 return ($route->handler)($request, $path);
             } catch (ApiError $error) {
-                return Response::error($error->status, $error->errorCode, $error->headers);
+                return Response::error($error->status, $error->errorCode, $error->headers, $error->details);
             }
         }
         if ($allowed !== []) {
@@ -69,9 +73,11 @@ final class App
     {
         $account = '/api/v1/accounts/{account_id}';
         $api = $this->accountApi(...);
+        $storage = $this->storageApi(...);
         $session = fn (Scope $scope, \Closure $handler): \Closure =>
             fn (Request $request, array $path): Response =>
-                $handler($api()->authenticate($request, $path['account_id'], $scope));
+                $handler($api()->authenticate($request, $path['account_id'], $scope), $request, $path);
+        $upload = "$account/uploads/{upload_id}";
 
         return [
             new Route('GET', '/api/v1/capabilities', Access::PublicStatic, fn (): Response => $this->capabilities()),
@@ -87,6 +93,13 @@ final class App
             new Route('POST', "$account/devices/{key_id}/revoke", Access::Signature, fn (Request $r, array $p): Response => $api()->revokeDevice($r, $p)),
             new Route('POST', "$account/closure/schedule", Access::Signature, fn (Request $r, array $p): Response => $api()->scheduleClosure($r, $p)),
             new Route('POST', "$account/closure/cancel", Access::Signature, fn (Request $r, array $p): Response => $api()->cancelClosure($r, $p)),
+            new Route('POST', "$upload/plan", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->plan($s, $r, $p))),
+            new Route('POST', "$upload/objects/{type}/{object_id}", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->storeObject($s, $r, $p))),
+            new Route('POST', "$upload/commit", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->commit($s, $r, $p))),
+            new Route('POST', "$upload/abort", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->abort($s, $p))),
+            new Route('GET', "$account/versions", Access::ReadSession, $session(Scope::Read, fn ($s, $r): Response => $storage()->versions($s, $r))),
+            new Route('GET', "$account/objects/{type}/{object_id}", Access::ReadSession, $session(Scope::Read, fn ($s, $r, $p): Response => $storage()->object($s, $p))),
+            new Route('GET', "$account/usage", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $storage()->usage($s))),
         ];
     }
 
@@ -117,13 +130,7 @@ final class App
         if ($this->accountApi !== null) {
             return $this->accountApi;
         }
-        $services = new Services($this->pdo(), $this->clock, $this->config);
-        $unconfigured = $services->sync->unconfiguredHandles();
-        if ($unconfigured !== []) {
-            // Serving on would either hide these accounts or, with an
-            // emptied configuration, pretend the server had a fresh owner.
-            throw new ConfigError('accounts exist that the configuration does not list: ' . implode(', ', $unconfigured));
-        }
+        $services = $this->services();
         $configured = [];
         foreach ($this->config->accounts as $entry) {
             $configured[$entry->handle] = $entry;
@@ -138,6 +145,36 @@ final class App
             $services->sessions,
             $services->management,
         );
+    }
+
+    private function storageApi(): StorageApi
+    {
+        if ($this->storageApi === null) {
+            $storage = new StorageServices($this->pdo(), $this->clock, $this->config, $this->services());
+            $this->storageApi = new StorageApi(
+                $storage->quotaBytes,
+                $storage->uploads,
+                $storage->versions,
+                $storage->store,
+                $storage->usage,
+            );
+        }
+        return $this->storageApi;
+    }
+
+    private function services(): Services
+    {
+        if ($this->services !== null) {
+            return $this->services;
+        }
+        $services = new Services($this->pdo(), $this->clock, $this->config);
+        $unconfigured = $services->sync->unconfiguredHandles();
+        if ($unconfigured !== []) {
+            // Serving on would either hide these accounts or, with an
+            // emptied configuration, pretend the server had a fresh owner.
+            throw new ConfigError('accounts exist that the configuration does not list: ' . implode(', ', $unconfigured));
+        }
+        return $this->services = $services;
     }
 
     private function capabilities(): Response

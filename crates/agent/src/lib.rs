@@ -5,12 +5,28 @@
 
 mod account_client;
 mod account_setup;
+mod backup_tree;
+mod catalog;
+mod connection;
 mod http;
 mod restore_to_disk;
+mod restore_tree;
 mod server_url;
+#[cfg(test)]
+mod test_server;
+mod upload;
 
 pub use account_client::{AccountClient, Session};
 pub use account_setup::{PendingClaim, RecoverError, Recovered, envelope_credentials, recover};
+pub use backup_tree::{
+    BackupReport, BackupTreeError, EmptyRoot, SkipReason, Skipped, back_up_directory,
+};
+pub use catalog::{Catalog, CatalogError, CatalogVersion, Change, FileAt};
+pub use connection::Connection;
 pub use http::{FetchError, fetch_capabilities};
 pub use restore_to_disk::{RestoreToDiskError, restore_to_directory};
+pub use restore_tree::{
+    RestoreFailure, RestoreReport, RestoreTreeError, UnreadableFile, restore_tree,
+};
 pub use server_url::{LoopbackHttp, ServerUrl, ServerUrlError};
+pub use upload::{RepositoryIdentity, Upload, UploadError, UploadSink, UploadStats};
