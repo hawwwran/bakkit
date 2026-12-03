@@ -94,7 +94,6 @@ cleanup() {
         return
     fi
     compose down -v --rmi local --remove-orphans >>"$LOG" 2>&1 || true
-    [[ -n "${BROWSER_PROFILE:-}" ]] && rm -rf "$BROWSER_PROFILE"
 }
 
 check_prerequisites() {
@@ -243,17 +242,17 @@ check_cli_against_server() {
 }
 
 # A fresh browser profile loads the page; the worker must start the WASM core
-# under the Content-Security-Policy the server sends.
+# under the Content-Security-Policy the server sends. The probe waits in real
+# time for the page to report its engine state.
 check_browser_loads_wasm() {
-    local prefix dom
-    BROWSER_PROFILE="$(mktemp -d)"
+    local prefix page
     curl -sS -m 10 -D - -o /dev/null "$BASE/" | grep -i '^content-security-policy:' || return 1
     for prefix in "" "/apps/bakkit"; do
-        dom="$(timeout 120 google-chrome --headless=new --no-first-run --disable-extensions \
-            --user-data-dir="$BROWSER_PROFILE" --virtual-time-budget=15000 --dump-dom "$BASE$prefix/" 2>/dev/null)"
-        echo "$dom"
-        grep -q 'data-engine="ready"' <<<"$dom" || { echo "engine not ready under '$prefix'"; return 1; }
-        grep -q 'Recovery engine loaded: repository format 1, API 1\.' <<<"$dom" || return 1
+        page="$(scripts/browser-probe --wait-for engine --timeout 60 --text engine-status "$BASE$prefix/")" \
+            || { echo "$page"; echo "engine state not reported under '$prefix'"; return 1; }
+        echo "$page"
+        grep -q '"engine":"ready"' <<<"$page" || { echo "engine not ready under '$prefix'"; return 1; }
+        grep -q 'Recovery engine loaded: repository format 1, API 1\.' <<<"$page" || return 1
     done
 }
 
