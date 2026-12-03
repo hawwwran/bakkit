@@ -3,6 +3,10 @@
 //! and no GTK here. Retention rules and cryptography live in the agent and the
 //! core; this crate only presents their state.
 
+mod background;
+
+use std::process::ExitCode;
+
 use bakkit_platform_linux::APP_ID;
 use iced::widget::{column, container, text};
 use iced::window;
@@ -35,11 +39,54 @@ impl Desktop {
     }
 }
 
-fn main() -> iced::Result {
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("bakkit-desktop {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+const USAGE: &str = "\
+Usage:
+  bakkit-desktop
+      Open the window.
+  bakkit-desktop --background
+      Run the background agent without a window, until `bakkit agent quit`.
+  bakkit-desktop --setup [--alias <name>] [--allow-loopback-http] <server-url>
+      Set this device up. For an account nobody has claimed, prints the 24
+      recovery words, once; for an existing account, reads them from
+      standard input. Needs the desktop's keyring: the device's keys are
+      kept nowhere else.
+  bakkit-desktop --version";
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = match arguments.first().map(String::as_str) {
+        None => return window(),
+        Some("--version") => {
+            println!("bakkit-desktop {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Some("--background") if arguments.len() == 1 => background::run(),
+        Some("--setup") => background::set_up(&arguments[1..]),
+        Some(_) => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
     }
+}
+
+fn window() -> ExitCode {
+    match open_window() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn open_window() -> iced::Result {
     iced::application(|| Desktop, Desktop::update, Desktop::view)
         .title("Bakkit")
         .window(window::Settings {

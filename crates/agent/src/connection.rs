@@ -54,6 +54,25 @@ impl<'a> Connection<'a> {
         })
     }
 
+    /// Goes on with a session opened earlier. One that the server no
+    /// longer accepts is replaced at the first request.
+    pub fn resume(
+        accounts: &'a AccountClient,
+        credential: &'a Credential,
+        session: Session,
+    ) -> Self {
+        Self {
+            accounts,
+            credential,
+            session,
+        }
+    }
+
+    /// The session, for [`Self::resume`].
+    pub fn into_session(self) -> Session {
+        self.session
+    }
+
     pub fn account_id(&self) -> AccountId {
         self.session.account_id
     }

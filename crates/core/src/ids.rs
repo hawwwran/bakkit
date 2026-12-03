@@ -108,6 +108,18 @@ impl ObjectId {
         }
     }
 
+    /// The ID a type byte and the bytes of [`Self::as_bytes`] name, for a
+    /// client that kept an object outside the repository for a while.
+    pub fn from_parts(object_type: u8, bytes: &[u8]) -> Option<Self> {
+        Some(match ObjectType::from_byte(object_type)? {
+            ObjectType::Chunk => Self::Chunk(ChunkId::from_bytes(bytes.try_into().ok()?)),
+            ObjectType::Manifest => Self::Manifest(ManifestId::from_bytes(bytes.try_into().ok()?)),
+            ObjectType::ChunkList => {
+                Self::ChunkList(ChunkListId::from_bytes(bytes.try_into().ok()?))
+            }
+        })
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Chunk(id) => id.as_bytes(),

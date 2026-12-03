@@ -3,8 +3,9 @@
 # test cannot be dropped or renamed away without this file saying so.
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
 # test stands for. `package` is a Rust crate, or "server" for a PHPUnit test
-# named `Class::method`. The tests in crates/agent/tests/account_flows.rs and
-# storage_flows.rs run against the live stack of the verification run.
+# named `Class::method`. The tests in crates/agent/tests/account_flows.rs,
+# storage_flows.rs and agent_flows.rs run against the live stack of the
+# verification run.
 
 [[test]]
 acceptance = "C01"
@@ -1301,3 +1302,219 @@ acceptance = "M4 retention"
 milestone = "M4"
 package = "server"
 name = "RetentionTest::testAVersionTheHistoryNeedsAgainIsRetainedAtOnce"
+
+[[test]]
+acceptance = "F01"
+milestone = "M5"
+package = "bakkit-agent"
+name = "folders_with_the_same_name_are_two_roots_and_overlapping_ones_are_refused"
+
+[[test]]
+acceptance = "F02"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_save_by_rename_is_a_new_version_and_never_a_deletion"
+
+[[test]]
+acceptance = "F02"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::local_state::tests::a_path_is_due_when_it_was_quiet_and_at_the_latest_a_minute_after_its_first_change"
+
+[[test]]
+acceptance = "F03"
+milestone = "M5"
+package = "bakkit-agent"
+name = "after_the_kernel_dropped_events_a_rescan_finds_what_a_full_scan_finds"
+
+[[test]]
+acceptance = "F03"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::watch::tests::events_the_kernel_dropped_ask_for_a_rescan_of_everything"
+
+[[test]]
+acceptance = "F03"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::watch::tests::a_change_to_a_file_names_the_file_and_a_change_to_a_directory_asks_for_a_rescan"
+
+[[test]]
+acceptance = "F04"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_folder_that_went_away_records_no_deletion_until_the_user_says_so"
+
+[[test]]
+acceptance = "F05"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_link_is_backed_up_as_a_link_and_what_it_points_to_is_never_read"
+
+[[test]]
+acceptance = "F05"
+milestone = "M5"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::a_symlink_is_restored_as_a_link_and_never_written_through"
+
+[[test]]
+acceptance = "F06"
+milestone = "M5"
+package = "bakkit-agent"
+name = "offline_changes_wait_in_a_bounded_spool_and_what_did_not_fit_is_said"
+
+[[test]]
+acceptance = "F06"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_captured_version_that_was_damaged_on_the_device_is_not_sent"
+
+[[test]]
+acceptance = "F06"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::spool::tests::a_file_that_was_altered_or_cut_short_is_no_object"
+
+[[test]]
+acceptance = "F06"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::local_state::tests::what_was_learned_about_a_waiting_path_survives_new_changes_and_a_restart"
+
+[[test]]
+acceptance = "F07"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_second_start_shows_the_first_and_quit_ends_it_cleanly"
+
+[[test]]
+acceptance = "F07"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_socket_left_by_an_agent_that_died_does_not_keep_the_next_one_out"
+
+[[test]]
+acceptance = "F08"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::the_agents_own_files_are_not_backed_up_with_the_folder_they_are_in"
+
+[[test]]
+acceptance = "F09"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_file_is_only_what_was_read_if_it_looks_the_same_afterwards"
+
+[[test]]
+acceptance = "F09"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_file_that_keeps_changing_is_tried_again_and_then_reported_as_not_current"
+
+[[test]]
+acceptance = "F10"
+milestone = "M5"
+package = "bakkit-core"
+name = "manifest::tests::unsafe_paths_are_refused"
+
+[[test]]
+acceptance = "F10"
+milestone = "M5"
+package = "bakkit-core"
+name = "manifest::tests::a_decoded_manifest_with_an_unsafe_path_is_refused"
+
+[[test]]
+acceptance = "F10"
+milestone = "M5"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::a_hand_built_manifest_with_an_unsafe_path_is_refused"
+
+[[test]]
+acceptance = "F10"
+milestone = "M5"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::names_that_only_look_alike_or_look_like_paths_are_each_restored"
+
+[[test]]
+acceptance = "F10"
+milestone = "M5"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::an_existing_file_is_not_overwritten"
+
+[[test]]
+acceptance = "C10"
+milestone = "M5"
+package = "bakkit-agent"
+name = "without_the_keyring_the_agent_is_locked_and_no_key_is_anywhere_else"
+
+[[test]]
+acceptance = "C10"
+milestone = "M5"
+package = "bakkit-core"
+name = "vault::tests::the_vault_holds_no_secret_in_the_clear_and_none_it_should_not_have"
+
+[[test]]
+acceptance = "C10"
+milestone = "M5"
+package = "bakkit-core"
+name = "vault::tests::another_secret_repository_or_byte_does_not_open_it"
+
+[[test]]
+acceptance = "M5 closure"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_pending_closure_stops_writes_and_a_cancelled_one_needs_the_device_enrolled_again"
+
+[[test]]
+acceptance = "D16"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_version_the_owner_removes_is_backed_up_again_while_the_file_exists"
+
+[[test]]
+acceptance = "M5 quota"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_full_account_blocks_new_versions_and_takes_nothing_away"
+
+[[test]]
+acceptance = "M5 unchanged files"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_file_saved_again_with_the_same_content_makes_no_version_and_is_not_read_twice"
+
+[[test]]
+acceptance = "M5 issues"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::local_state::tests::an_issue_seen_again_is_one_issue_with_a_count"
+
+[[test]]
+acceptance = "M5 sleep"
+milestone = "M5"
+package = "bakkit-agent"
+name = "a_night_asleep_ends_with_everything_sent_and_nothing_recorded_as_deleted"
+
+[[test]]
+acceptance = "F05"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_link_that_replaced_a_folder_brings_nothing_from_where_it_points"
+
+[[test]]
+acceptance = "M5 one file, one ID"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::engine::tests::a_new_file_keeps_the_id_of_its_first_try"
+
+[[test]]
+acceptance = "F06"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::local_state::tests::of_two_replayed_versions_the_record_has_the_number_of_the_last"
+
+[[test]]
+acceptance = "C10"
+milestone = "M5"
+package = "bakkit-agent"
+name = "agent::keys::tests::a_vault_that_was_replaced_can_be_put_back"

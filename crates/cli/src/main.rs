@@ -3,6 +3,7 @@
 //! the desktop application uses.
 
 mod access;
+mod agent;
 mod arguments;
 mod lifecycle;
 mod repository;
@@ -63,9 +64,24 @@ Usage:
       Take a pending closure back. Revoked device keys stay revoked.
   bakkit measure-kdf
       Time the recovery key derivation on this machine.
+  bakkit agent status
+      How the background agent is doing: its state, the selected folders,
+      what is waiting, what it has to tell. When no agent runs, what the
+      last one left on disk.
+  bakkit agent add-root <directory> | remove-root <directory>
+      Select a folder for backup, or stop backing one up. Removing a
+      folder removes nothing from the server.
+  bakkit agent confirm-empty-root <directory>
+      Say that a selected folder is empty because its files were deleted.
+      Without that, an empty folder is taken for a drive that is missing.
+  bakkit agent pause | resume | rescan | quit
+  bakkit agent dismiss <issue-kind>
+      Take a notice that was read out of the status.
   bakkit --version
 
-Every command but capabilities, claim and measure-kdf reads the recovery
+The agent itself is `bakkit-desktop --background`, set up with
+`bakkit-desktop --setup`; the agent commands read no recovery words.
+Every other command but capabilities, claim and measure-kdf reads the recovery
 words from standard input. Only claim and backup need a state directory and
 a device key; the others work on a machine that has nothing but the words.
 No command removes data at once: the server's delay is the least there is.
@@ -109,6 +125,7 @@ fn main() -> ExitCode {
         ("close-account", [url]) => lifecycle::close_account(&arguments, url),
         ("cancel-closure", [url]) => lifecycle::cancel_closure(&arguments, url),
         ("measure-kdf", []) => measure_kdf(),
+        ("agent", command) => agent::agent(command),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

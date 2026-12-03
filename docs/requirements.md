@@ -13,7 +13,7 @@ open decisions are in [gates.md](gates.md).
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
 | MUST-01 | Full local Linux application in Rust; no Tauri, Electron or desktop webview [1] | P01, P04, build checks | M0, M6 | skeleton builds |
-| MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | upload to a configured server done (M3, command line); watching folders open (M5) |
+| MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | done (M5): several roots are watched and backed up by the background agent to the configured server; choosing them in a window is M6 |
 | MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); versions kept and restorable by commit done (M3); retention rules done and switched off (M4, gate G1) |
 | MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | done (M3): no canary in the traffic, the database, the storage or the logs |
 | MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | open |
@@ -31,7 +31,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | done and tested (M1) |
 | MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | done and tested (M1, M2) |
 | MUST-16 | Secrets never in URLs, logs, telemetry, crash reports or shell arguments [5] | C07, W07, URL policy tests | M0 onward | server URL with credentials refused |
-| MUST-17 | Unattended start through the Secret portal and keyring; locked or missing keyring means LOCKED, never a plaintext fallback [5] | C10, P01 | M5 | open |
+| MUST-17 | Unattended start through the Secret portal and keyring; locked or missing keyring means LOCKED, never a plaintext fallback [5] | C10, P01 | M5 | done (M5) with a keyring the tests control: the keys are in a vault under the Secret portal's secret, and a locked or missing keyring means LOCKED with no other copy of a key. The real portal is the manual check M5-KEYRING; the packaged application is M8 (P01) |
 | MUST-18 | The same key and nonce never encrypt different input, across retries, concurrent writers, repairs and rewraps [6] | C11 | M1 | done and tested (M1) |
 | MUST-19 | Objects are immutable; no overwrite of ciphertext, manifest or catalog under an existing ID [6] | Q04 | M3 | done (M3) |
 | MUST-20 | Restore verifies AEAD, lengths, chunk IDs and order and the whole-file digest before publishing a file [6] | C03, C04, C06 | M1 | done and tested (M1) |
@@ -53,7 +53,7 @@ open decisions are in [gates.md](gates.md).
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
 | MUST-40 | Retention is computed by the server from server time and opaque IDs; clients cannot shorten protection [7] | R07, R10, R11, R12 | M4 | done (M4); automatic pruning is off until gate G1 is settled |
-| MUST-41 | Removing a watched folder never schedules deletion; only an explicit committed tombstone denotes source deletion [7] | R09, D16, F04 | M4, M5 | server done (M4): only a committed tombstone starts anything, and no route schedules for a root; the agent's half open (M5) |
+| MUST-41 | Removing a watched folder never schedules deletion; only an explicit committed tombstone denotes source deletion [7] | R09, D16, F04 | M4, M5 | done (M5): only a committed tombstone starts anything, no route schedules for a root, and removing a root from the agent commits nothing |
 | MUST-42 | No client-facing operation immediately destroys committed data: removal, retention, GC, closure, admin API reset and envelope retirement are all delayed by server policy [8.1] | D01, D02, D06, D09, R11 | M4 | done (M4) |
 | MUST-43 | The delay is server configuration (14 to 30 days); a later reduction never shortens an established deadline [8.1] | D07 | M0, M4 | done (M4) |
 | MUST-44 | Pending, held and closure-frozen data stays recoverable and counts toward quota; full quota never accelerates cleanup [8.1, 9] | D08, Q12 | M3, M4 | done (M4) |
@@ -74,9 +74,9 @@ open decisions are in [gates.md](gates.md).
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
-| MUST-60 | Missing mounts, failed reads and watcher overflow never become mass tombstones [10] | F03, F04 | M5 | open |
-| MUST-61 | Restore defaults to a new destination and prevents traversal, absolute paths, NUL, symlink escape and zip-slip [10] | F05, F10 | M3, M5 | restore into a new place, traversal and symlink checks, nothing replaced done (M1, M3 command line); desktop restore open (M5) |
-| MUST-62 | Closing the window keeps the agent running; Quit stops it; one instance [10] | F07 | M5, M6 | open |
+| MUST-60 | Missing mounts, failed reads and watcher overflow never become mass tombstones [10] | F03, F04 | M5 | done (M5) for a root that is missing, empty or unreadable, an unreadable subdirectory and dropped events. Not covered: a file system mounted below a root that goes away (ADR 0011, section 11) |
+| MUST-61 | Restore defaults to a new destination and prevents traversal, absolute paths, NUL, symlink escape and zip-slip [10] | F05, F10 | M3, M5 | done for restore to disk (M1, M3, M5): a new place, traversal, absolute paths, NUL and symlink escape refused, nothing replaced. Restore from the desktop window is M6; zip-slip belongs to the browser export of M7 |
+| MUST-62 | Closing the window keeps the agent running; Quit stops it; one instance [10] | F07 | M5, M6 | agent done (M5): one instance, a second start activates the first, Quit ends it cleanly. The window that can be closed is M6 |
 | MUST-63 | Browser: no secrets in URL, localStorage or sessionStorage; no third-party scripts, analytics or CDN fonts; restrictive CSP [11] | W05, W07 | M7 | CSP in dev stack; no third-party requests |
 | MUST-64 | Browser export never loads the account into memory; streaming ZIP64 where available and bounded independent archives otherwise [11] | W03, W04, W08 | M7 | open |
 | MUST-65 | Export and closure are separate decisions; export never closes the account [8.3, 11] | W10, W11 | M7 | open |

@@ -398,6 +398,40 @@ mod tests {
         assert_eq!(scratch.entries(""), ["kept.txt"]);
     }
 
+    /// F10: names are bytes. Two that a person reads as the same word,
+    /// composed and decomposed, are two files, and both come back; a name
+    /// with a backslash or a newline is a name and not a way out.
+    #[test]
+    fn names_that_only_look_alike_or_look_like_paths_are_each_restored() {
+        let (repository, scratch, mut store) =
+            (repository(), Scratch::new(), MemoryStore::default());
+        let names = [
+            "caf\u{e9}.txt",
+            "cafe\u{301}.txt",
+            "..\\up.txt",
+            "line\nbreak.txt",
+            "\u{202e}txt.exe",
+        ];
+        for name in names {
+            let (_, manifest) = back_up_file(
+                &repository,
+                entry(&format!("d/{name}")),
+                name.as_bytes(),
+                &mut OsRandom,
+                &mut store,
+            )
+            .unwrap();
+            let (path, _) =
+                restore_to_directory(&repository, &mut store, &manifest, &scratch.0).unwrap();
+            assert_eq!(path, scratch.0.join("d").join(name));
+            assert_eq!(fs::read(&path).unwrap(), name.as_bytes());
+        }
+        let mut expected: Vec<&str> = names.to_vec();
+        expected.sort_unstable();
+        assert_eq!(scratch.entries("d"), expected);
+        assert_eq!(scratch.entries(""), ["d"], "nothing beside the directory");
+    }
+
     /// Hands out objects and, on the first request, puts a file under the
     /// name the running restore is going to use.
     struct TakesTheName<'a> {

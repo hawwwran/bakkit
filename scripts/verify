@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3|M4) ;;
+    M0|M1|M2|M3|M4|M5) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -104,7 +104,7 @@ cleanup() {
 
 check_prerequisites() {
     local missing=0 tool
-    for tool in docker cargo rustup node npm python3 curl jq composer google-chrome; do
+    for tool in docker cargo rustup node npm python3 curl jq composer google-chrome dbus-daemon; do
         if ! command -v "$tool" >/dev/null; then
             echo "missing prerequisite: $tool"
             missing=1
@@ -452,6 +452,118 @@ check_storage_flows() {
     grep -q 'test result: ok. 7 passed; 0 failed' <<<"$output"
 }
 
+# M5: the background agent with real folders, the kernel's change
+# notifications and the live server (F01 to F04, F06, C10, closure, a
+# removed version, quota, a damaged spool). The count is checked like the
+# one above.
+check_agent_flows() {
+    local output
+    output="$(BAKKIT_TEST_SERVER="$BASE" \
+        cargo test --locked -j 2 -p bakkit-agent --test agent_flows -- --ignored 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output" | tee -a "$LIVE_RESULTS"
+    grep -q 'test result: ok. 11 passed; 0 failed' <<<"$output"
+}
+
+# F07 and the process half of C10 with the binaries a user runs. There is
+# no session bus here, so the Secret portal cannot be reached: that is the
+# machine without a keyring. Then a bus of this check's own with nothing on
+# it: the session whose desktop has no Secret portal. With a keyring the
+# same binaries are the manual check M5-KEYRING.
+check_agent_process() {
+    local home="$STACK_DIR/agent-home" output words agent tries bus
+    mkdir -p "$home/run" "$home/folder" && chmod 700 "$home/run"
+    local -a as_user=(env "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run"
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/no-bus")
+    local socket="$home/run/bakkit/agent.sock"
+    wait_for_socket() {
+        for tries in $(seq 100); do
+            [[ -S "$socket" ]] && "${as_user[@]}" target/debug/bakkit agent status | grep -q '^agent: running$' && return 0
+            sleep 0.1
+        done
+        echo "the agent did not start"; return 1
+    }
+
+    output="$("${as_user[@]}" target/debug/bakkit agent status)" || return 1
+    echo "$output"
+    grep -q '^state: INITIAL_SETUP$' <<<"$output" && grep -q '^agent: not running$' <<<"$output" || return 1
+
+    # Without a keyring nothing is set up: no words, no claim, no vault.
+    if words="$("${as_user[@]}" target/debug/bakkit-desktop --setup --allow-loopback-http \
+        --alias agent-cli "$BASE" 2>"$home/setup.err")"; then
+        echo "setup succeeded without a keyring"; return 1
+    fi
+    cat "$home/setup.err"
+    [[ -z "$words" ]] || { echo "recovery words were shown for an account that was not claimed"; return 1; }
+    grep -q 'nothing was set up' "$home/setup.err" || return 1
+
+    # No service directory, so this bus starts nothing: not a portal, not a
+    # keyring, no prompt on anybody's screen. What it shows is that the
+    # call reaches a bus and comes back with an answer.
+    cat >"$home/bus.conf" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$home/bus</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+    dbus-daemon --config-file="$home/bus.conf" --nofork &
+    bus=$!
+    for tries in $(seq 50); do [[ -S "$home/bus" ]] && break; sleep 0.1; done
+    words="$(env "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run" \
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/bus" timeout 60 target/debug/bakkit-desktop \
+        --setup --allow-loopback-http --alias agent-cli "$BASE" 2>"$home/setup-bus.err")"
+    tries=$?
+    kill "$bus"; wait "$bus" 2>/dev/null
+    cat "$home/setup-bus.err"
+    [[ "$tries" == 1 && -z "$words" ]] || { echo "setup on a bus without a portal: exit $tries"; return 1; }
+    grep -q 'nothing was set up: no keyring is available' "$home/setup-bus.err" || return 1
+    grep -q 'Portal request failed' "$home/setup-bus.err" || return 1
+
+    [[ "$(curl -sS -m 10 --fail "$BASE/api/v1/accounts?alias=agent-cli" | jq -r .state)" == unclaimed ]] || return 1
+    [[ ! -e "$home/state/bakkit/vault" ]] || return 1
+
+    "${as_user[@]}" target/debug/bakkit-desktop --background &
+    agent=$!
+    wait_for_socket || return 1
+    "${as_user[@]}" target/debug/bakkit agent add-root "$home/folder" || return 1
+    # A second start is not a second agent, and it does not fail.
+    output="$("${as_user[@]}" target/debug/bakkit-desktop --background 2>&1)" || { echo "$output"; return 1; }
+    grep -q 'running already' <<<"$output" || return 1
+    kill -0 "$agent" || { echo "the first agent ended when a second was started"; return 1; }
+    "${as_user[@]}" target/debug/bakkit agent quit || return 1
+    wait "$agent" || { echo "the agent did not end cleanly"; return 1; }
+    [[ ! -e "$socket" ]] || { echo "the socket outlived the agent"; return 1; }
+
+    output="$("${as_user[@]}" target/debug/bakkit agent status)" || return 1
+    echo "$output"
+    grep -q '^agent: not running$' <<<"$output" && grep -q "^root: $home/folder" <<<"$output" || return 1
+    if "${as_user[@]}" target/debug/bakkit agent quit 2>/dev/null; then
+        echo "quit succeeded with no agent running"; return 1
+    fi
+
+    # Killed, it leaves its socket's name behind. The next start is still
+    # one agent with what it was told.
+    "${as_user[@]}" target/debug/bakkit-desktop --background &
+    agent=$!
+    wait_for_socket || return 1
+    kill -KILL "$agent"; wait "$agent" 2>/dev/null
+    [[ -S "$socket" ]] || { echo "expected the killed agent's socket to be left"; return 1; }
+    "${as_user[@]}" target/debug/bakkit-desktop --background &
+    agent=$!
+    wait_for_socket || { kill "$agent" 2>/dev/null; return 1; }
+    output="$("${as_user[@]}" target/debug/bakkit agent status)" || return 1
+    grep -q "^root: $home/folder" <<<"$output" || return 1
+    "${as_user[@]}" target/debug/bakkit agent quit || return 1
+    wait "$agent"
+}
+
 # C07 and C12, the server's half: what somebody who copied the whole server
 # would hold. The database twice, as a dump and as the files MariaDB keeps
 # (logs and freed pages included), the storage directory and every log.
@@ -756,6 +868,13 @@ if [[ "$LEVEL" -ge 4 ]]; then
     step "M4 nothing left the server before its deadline" check_nothing_left_early
     step "M4 storage accounting still matches the files" check_storage_accounting
     step "M4 required acceptance tests ran and passed" check_required_tests M4
+fi
+
+if [[ "$LEVEL" -ge 5 ]]; then
+    step "M5 background agent against the live server" check_agent_flows
+    step "M5 agent process: one instance, clean quit, nothing set up without a keyring" check_agent_process
+    step "M5 storage accounting still matches the files" check_storage_accounting
+    step "M5 required acceptance tests ran and passed" check_required_tests M5
 fi
 
 say

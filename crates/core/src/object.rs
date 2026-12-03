@@ -107,6 +107,22 @@ impl Repository {
         }
     }
 
+    /// For a device that holds the data keys and not the whole envelope
+    /// (`vault`).
+    pub(crate) fn from_data_keys(
+        account_id: AccountId,
+        repository_id: RepositoryId,
+        content_master: &Zeroizing<[u8; KEY_LEN]>,
+        dedup_key: &Zeroizing<[u8; KEY_LEN]>,
+    ) -> Self {
+        Self {
+            account_id,
+            repository_id,
+            content_master: content_master.clone(),
+            dedup_key: dedup_key.clone(),
+        }
+    }
+
     /// The ID a chunk with this content has in this repository. Keyed, so
     /// the server cannot test for known content and accounts share no IDs.
     pub fn chunk_id(&self, plaintext: &[u8]) -> ChunkId {
