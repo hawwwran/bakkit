@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Local development and CI stack: nginx + PHP-FPM + MariaDB + a cron runner.
+# Bound to loopback only. Production is shared hosting without Docker.
+name: bakkit-dev
+
+services:
+  db:
+    image: mariadb:10.11.18@sha256:8020e05c4c498d06c87f0a1db010eb79bd6f8fb30e9b763d4690c34ce1e61008
+    environment:
+      MARIADB_DATABASE: bakkit
+      MARIADB_USER: bakkit
+      MARIADB_PASSWORD: bakkit-dev-only
+      MARIADB_ROOT_PASSWORD: bakkit-dev-root-only
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./docker/mariadb-init.sql:/docker-entrypoint-initdb.d/10-test-database.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  php:
+    build:
+      context: ./docker
+      dockerfile: php.Dockerfile
+    environment:
+      BAKKIT_CONFIG: /srv/bakkit/dev/config.dev.php
+    volumes: &php-volumes
+      - ../server:/srv/bakkit/server:ro
+      - ../fixtures:/srv/bakkit/fixtures:ro
+      - ./config.dev.php:/srv/bakkit/dev/config.dev.php:ro
+      - storage:/var/lib/bakkit/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Stands in for the cron panel of a shared host: one short run per interval.
+  cron:
+    build:
+      context: ./docker
+      dockerfile: php.Dockerfile
+    # The shell loop is PID 1 and would ignore the stop signal without an init.
+    init: true
+    environment:
+      BAKKIT_CONFIG: /srv/bakkit/dev/config.dev.php
+      BAKKIT_CRON_INTERVAL: ${BAKKIT_CRON_INTERVAL:-60}
+    volumes: *php-volumes
+    command: ["sh", "-c", "while true; do php /srv/bakkit/server/bin/cron.php; sleep \"$$BAKKIT_CRON_INTERVAL\"; done"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: nginx:1.30.6-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
+    ports:
+      - "127.0.0.1:${BAKKIT_DEV_PORT:-18480}:8080"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../web/dist:/srv/bakkit/web/dist:ro
+      - ../server/public:/srv/bakkit/server/public:ro
+    depends_on:
+      - php
+
+volumes:
+  db-data:
+  storage:

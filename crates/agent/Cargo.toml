@@ -1,0 +1,15 @@
+[package]
+name = "bakkit-agent"
+description = "Bakkit background agent: filesystem, spool, durable queue, scheduler and HTTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bakkit-protocol.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

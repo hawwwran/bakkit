@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Draft. Only the paths below exist; the tags without paths name the route
+# groups of plan section 12 that later milestones add. The API version in the
+# path (/api/v1) is independent of the repository format version.
+openapi: 3.1.0
+info:
+  title: Bakkit server API
+  version: 1.0.0-draft.0
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+  description: >
+    API of the Bakkit PHP server. The server stores opaque ciphertext and an
+    opaque reference graph; it never receives plaintext, content keys or the
+    recovery phrase. No route purges committed data immediately.
+servers:
+  - url: "{base}/api/v1"
+    variables:
+      base:
+        default: https://example.org
+        description: Deployment URL, optionally with a subdirectory.
+tags:
+  - name: capabilities
+    description: What the server offers. Unauthenticated.
+  - name: account
+    description: Account lookup and first claim (M2).
+  - name: recovery-envelope
+    description: Public encrypted recovery envelope (M2).
+  - name: session
+    description: Challenge and scoped session (M2).
+  - name: upload
+    description: Plan, reserve, object, commit and abort (M3).
+  - name: read
+    description: Catalog, version and object reads; integrity status (M3).
+  - name: devices
+    description: Device authorization and revocation (M2).
+  - name: deletion
+    description: Pending deletions, recall and hold release (M4).
+  - name: closure
+    description: Account closure status, schedule and cancel (M4).
+paths:
+  /capabilities:
+    get:
+      tags: [capabilities]
+      operationId: getCapabilities
+      summary: Versions, algorithms and policy of this server
+      responses:
+        "200":
+          description: Capabilities
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Capabilities" }
+        "503": { $ref: "#/components/responses/Error" }
+  /health:
+    get:
+      tags: [capabilities]
+      operationId: getHealth
+      summary: Whether the server can serve requests
+      description: >
+        Deliberately without detail; an administrator reads the individual
+        checks with `php bin/doctor.php`.
+      responses:
+        "200":
+          description: Able to serve
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "503":
+          description: Not able to serve
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status]
+                    properties:
+                      status: { type: string, const: unavailable }
+                  - $ref: "#/components/schemas/Error"
+components:
+  responses:
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Capabilities:
+      type: object
+      required: [product, server_id, api_versions, repository_formats, signature_algorithms, policy]
+      properties:
+        product: { type: string, const: bakkit }
+        server_id:
+          type: string
+          pattern: "^srv_[0-9a-f]{32}$"
+          description: Persistent identity of this server installation.
+        api_versions:
+          type: array
+          items: { type: integer, minimum: 1 }
+        repository_formats:
+          type: array
+          items: { type: integer, minimum: 1 }
+        signature_algorithms:
+          type: array
+          items: { type: string }
+          description: API v1 always contains "ed25519".
+        policy:
+          type: object
+          required: [deletion_protection_days]
+          properties:
+            deletion_protection_days:
+              type: integer
+              minimum: 14
+              maximum: 30
+              description: Set by the administrator; no client can change it.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code.
+              enum: [NOT_FOUND, METHOD_NOT_ALLOWED, SERVER_MISCONFIGURED, INTERNAL_ERROR]

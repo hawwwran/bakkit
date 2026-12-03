@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# M0 portal spike, not the application package. It wraps a binary built on the
+# host so the spike can be rebuilt in seconds; the real package (M8) builds
+# from source inside the SDK.
+id: com.hawwwran.bakkit.spike
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: bakkit-portal-spike
+finish-args:
+  # The only permission beyond the portals: talking to a StatusNotifier host.
+  # No filesystem, network or session-bus access is requested.
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: bakkit-portal-spike
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 bakkit-portal-spike /app/bin/bakkit-portal-spike
+    sources:
+      - type: file
+        path: ../../target/release/bakkit-portal-spike

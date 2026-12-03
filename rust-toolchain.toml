@@ -1,0 +1,8 @@
+# Pinned per docs/adr/0002-toolchain-and-dependency-pinning.md.
+# 1.100.0 was published 2026-11-12; 1.100.1 (2026-11-27) was under the
+# 14-day minimum release age when this was pinned.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

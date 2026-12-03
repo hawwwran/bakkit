@@ -1,0 +1,46 @@
+# Checks that need a real desktop session, real hosting or an owner decision.
+# scripts/verify reads this file: a milestone is not complete while one of its
+# checks has a status other than "passed". Set a check to "passed" only with
+# the evidence written into the milestone's docs/evidence/Mx.md.
+
+[[check]]
+id = "M0-HOST-PROBE"
+milestone = "M0"
+title = "Real Ed25519 verification, PDO drivers and limits on the actual host"
+status = "pending"
+how = "Upload server/tools/hosting-probe.php to the host, open it once, save the JSON into docs/evidence/M0.md, delete the file from the host. Also note the SQL server version and the cron options of the hosting panel."
+
+[[check]]
+id = "M0-PORTAL-GNOME"
+milestone = "M0"
+title = "Portal spike on GNOME: secret, background, notification, tray, folder grant surviving a restart"
+status = "pending"
+how = "packaging/flatpak/README.md"
+
+[[check]]
+id = "M0-PORTAL-CINNAMON"
+milestone = "M0"
+title = "Portal spike on Linux Mint Cinnamon"
+status = "pending"
+how = "packaging/flatpak/README.md"
+
+[[check]]
+id = "M0-PORTAL-KDE"
+milestone = "M0"
+title = "Portal spike on KDE Plasma"
+status = "pending"
+how = "packaging/flatpak/README.md"
+
+[[check]]
+id = "M0-SCREEN-READER"
+milestone = "M0"
+title = "Iced skeleton window with a real screen reader (gate G9)"
+status = "pending"
+how = "Start Orca, run target/debug/bakkit-desktop, note whether the window title and both text lines are announced."
+
+[[check]]
+id = "M0-GATE-RETENTION"
+milestone = "M0"
+title = "Owner decision: fixed 24-hour buckets or rolling window (gate G1)"
+status = "pending"
+how = "Decide and record in a new ADR. Blocks only automatic pruning in M4."

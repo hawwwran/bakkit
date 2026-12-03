@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Local verification entry point: ./scripts/verify --milestone M0
+#
+# Brings up an isolated copy of the development stack on a free loopback port,
+# runs every automated check of the milestone and tears the stack down again.
+# A missing prerequisite or a failed or skipped required check makes the exit
+# status non-zero: the verifier never reports success because Docker or a
+# browser was unavailable.
+#
+# A milestone is complete only when its real-environment checks in
+# docs/evidence/manual-checks.toml are recorded as passed too. With
+# --automated-only (what CI runs) pending manual checks are listed but do not
+# fail the run, and the summary says the milestone is not complete.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+usage() {
+    echo "Usage: scripts/verify --milestone M0 [--automated-only] [--keep-stack]" >&2
+    exit 2
+}
+
+MILESTONE=""
+AUTOMATED_ONLY=0
+KEEP_STACK=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --milestone) MILESTONE="${2:-}"; shift 2 || usage ;;
+        --automated-only) AUTOMATED_ONLY=1; shift ;;
+        --keep-stack) KEEP_STACK=1; shift ;;
+        *) usage ;;
+    esac
+done
+[[ "$MILESTONE" == "M0" ]] || { echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2; }
+
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
+LOG_DIR="$ROOT/docs/evidence/logs"
+mkdir -p "$LOG_DIR"
+LOG="$LOG_DIR/$MILESTONE-$RUN_ID.log"
+PROJECT="bakkit-verify-$$"
+PASSED=0
+FAILED=0
+FAILED_NAMES=()
+
+say() { echo "$@" | tee -a "$LOG"; }
+
+# step <name> <command...>: output goes to the log, one result line to the terminal.
+step() {
+    local name="$1"; shift
+    {
+        echo
+        echo "=== $name"
+        echo "+ $*"
+    } >>"$LOG"
+    if "$@" >>"$LOG" 2>&1; then
+        PASSED=$((PASSED + 1))
+        say "PASS $name"
+    else
+        local status=$?
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES+=("$name")
+        say "FAIL $name (exit $status, see $LOG)"
+    fi
+}
+
+compose() {
+    docker compose -p "$PROJECT" -f "$ROOT/dev/compose.yaml" "$@"
+}
+
+php_exec() {
+    compose exec -T -w /srv/bakkit/server "$@"
+}
+
+cleanup() {
+    if [[ "$KEEP_STACK" == 1 ]]; then
+        say "stack kept: docker compose -p $PROJECT -f dev/compose.yaml down -v --rmi local"
+        return
+    fi
+    compose down -v --rmi local --remove-orphans >>"$LOG" 2>&1 || true
+    [[ -n "${BROWSER_PROFILE:-}" ]] && rm -rf "$BROWSER_PROFILE"
+}
+
+check_prerequisites() {
+    local missing=0 tool
+    for tool in docker cargo rustup node npm python3 curl jq composer google-chrome; do
+        if ! command -v "$tool" >/dev/null; then
+            echo "missing prerequisite: $tool"
+            missing=1
+        fi
+    done
+    docker compose version || missing=1
+    docker info --format '{{.ServerVersion}}' || { echo "the Docker daemon is not reachable"; missing=1; }
+    cargo --version && rustc --version && node --version && php --version | head -1
+    google-chrome --version
+    return "$missing"
+}
+
+check_source_headers() {
+    local file missing=0
+    while IFS= read -r file; do
+        if ! head -5 "$file" | grep -q 'SPDX-License-Identifier: AGPL-3.0-or-later'; then
+            echo "no SPDX header: $file"
+            missing=1
+        fi
+    done < <(git ls-files -co --exclude-standard -- \
+        'crates/*.rs' 'server/*.php' 'web/src/*' 'scripts/*' 'dev/*.yaml' 'dev/*.php' 'dev/docker/*.conf' 'dev/docker/*.Dockerfile' \
+        | grep -v -E '\.(toml|json)$')
+    grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' LICENSE || { echo "LICENSE is not the AGPL"; missing=1; }
+    return "$missing"
+}
+
+check_icon() {
+    local expected="87e81ec83ac136b4752ea17d854f1d69c6bdee952057ea044c617ba8ee69786a"
+    echo "$expected  assets/bakkit-icon-approved.webp" | sha256sum --check -
+}
+
+# The browser bindings must not pull in desktop, tray, portal, async-runtime,
+# HTTP or TLS crates. Families are matched by prefix (iced_core, zbus_macros, x11rb).
+check_wasm_dependency_graph() {
+    local tree families
+    families='iced|winit|wgpu|wayland|smithay|x11|ksni|ashpd|zbus|zvariant|tokio|async-io|ureq|reqwest|hyper|rustls|webpki|native-tls|openssl'
+    tree="$(cargo tree --locked -p bakkit-wasm --target wasm32-unknown-unknown -e normal --prefix none)" || return 1
+    echo "$tree"
+    if echo "$tree" | grep -E "^(($families)[a-z0-9_-]*|bakkit-(agent|desktop|platform-linux|cli)) v"; then
+        echo "desktop-only crate in the WASM dependency graph"
+        return 1
+    fi
+}
+
+check_binaries_run() {
+    [[ "$(target/debug/bakkit --version)" == "bakkit 0.0.0" ]] || return 1
+    [[ "$(target/debug/bakkit-desktop --version)" == "bakkit-desktop 0.0.0" ]]
+}
+
+install_php_dependencies() {
+    (cd server && composer install --no-interaction --no-progress)
+}
+
+start_stack() {
+    PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    BASE="http://127.0.0.1:$PORT"
+    export BAKKIT_DEV_PORT="$PORT" BAKKIT_CRON_INTERVAL=2
+    echo "project $PROJECT, $BASE"
+    compose up -d --build --wait --wait-timeout 180
+}
+
+migrate_and_diagnose() {
+    php_exec php php bin/doctor.php && { echo "doctor passed on an unmigrated database"; return 1; }
+    php_exec php php bin/migrate.php || return 1
+    php_exec php php bin/migrate.php | grep -q 'schema is up to date' || return 1
+    sleep 3 # one interval of the cron runner
+    php_exec php php bin/doctor.php
+}
+
+run_phpunit() {
+    php_exec \
+        -e BAKKIT_TEST_DSN='mysql:host=db;dbname=bakkit_test;charset=utf8mb4' \
+        -e BAKKIT_TEST_DB_USER=bakkit -e BAKKIT_TEST_DB_PASSWORD=bakkit-dev-only \
+        php php vendor/bin/phpunit --log-junit /tmp/phpunit-junit.xml || return 1
+    compose cp php:/tmp/phpunit-junit.xml "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml"
+}
+
+check_api_over_http() {
+    local expected actual headers prefix
+    expected="$(jq -S '.server_id = "srv_de0000000000000000000000000000de"' fixtures/protocol/capabilities-v1.json)"
+    for prefix in "" "/apps/bakkit"; do
+        actual="$(curl -sS -m 10 --fail "$BASE$prefix/api/v1/capabilities" | jq -S .)" || return 1
+        [[ "$actual" == "$expected" ]] || { echo "capabilities under '$prefix' differ: $actual"; return 1; }
+        [[ "$(curl -sS -m 10 --fail "$BASE$prefix/api/v1/health")" == '{"status":"ok"}' ]] || return 1
+    done
+    headers="$(curl -sS -m 10 -D - -o /dev/null "$BASE/api/v1/capabilities")"
+    echo "$headers"
+    echo "$headers" | grep -qi '^cache-control: no-store' || return 1
+    echo "$headers" | grep -qi '^x-content-type-options: nosniff' || return 1
+    echo "$headers" | grep -qi '^content-type: application/json' || return 1
+    [[ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/capabilities")" == 405 ]] || return 1
+    [[ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$BASE/api/v1/purge")" == 404 ]]
+}
+
+# Nothing but web/dist and the front controller may be reachable over HTTP.
+check_private_paths() {
+    local canary="bakkit-canary-$RUN_ID" path body status leaked=0
+    php_exec php sh -c "printf %s '$canary' > /var/lib/bakkit/storage/canary.txt" || return 1
+    for path in /canary.txt /storage/canary.txt /var/lib/bakkit/storage/canary.txt \
+        /api/v1/../../storage/canary.txt /%2e%2e/storage/canary.txt /apps/bakkit/../storage/canary.txt \
+        /api/v1/capabilities/../../../var/lib/bakkit/storage/canary.txt \
+        /src/Config.php /config/config.php /dev/config.dev.php /bin/doctor.php /vendor/autoload.php \
+        /migrations/0001_server_state.php /index.php /composer.json /.git/config; do
+        body="$(curl -sS -m 10 --path-as-is -w $'\n%{http_code}' "$BASE$path")" || return 1
+        status="${body##*$'\n'}"
+        echo "$path -> $status"
+        if [[ "$status" != 404 && "$status" != 400 ]] || grep -q -e "$canary" -e '<?php' -e 'bakkit-dev-only' <<<"$body"; then
+            echo "reachable or leaking: $path"
+            leaked=1
+        fi
+    done
+    php_exec php rm /var/lib/bakkit/storage/canary.txt
+    return "$leaked"
+}
+
+# The cron runner, not this script, must be what moves the heartbeat.
+check_cron_runner() {
+    local query="SELECT value, updated_at FROM server_state WHERE name = 'cron_heartbeat'" first second
+    first="$(compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$query")" || return 1
+    sleep 5
+    second="$(compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$query")" || return 1
+    echo "heartbeat: $first -> $second"
+    [[ -n "$first" && "$first" != "$second" ]]
+}
+
+check_cli_against_server() {
+    local output
+    output="$(target/debug/bakkit capabilities --allow-loopback-http "$BASE/apps/bakkit/")" || return 1
+    echo "$output"
+    grep -qx 'server_id: srv_de0000000000000000000000000000de' <<<"$output" || return 1
+    grep -qx 'deletion_protection_days: 30' <<<"$output" || return 1
+    grep -qx 'compatible: yes' <<<"$output" || return 1
+    # Plain HTTP must be refused unless the development switch is given.
+    local refusal
+    if refusal="$(target/debug/bakkit capabilities "$BASE" 2>&1)"; then
+        echo "plain HTTP was accepted without --allow-loopback-http"
+        return 1
+    fi
+    echo "$refusal"
+    grep -q 'must use https' <<<"$refusal"
+}
+
+# A fresh browser profile loads the page; the worker must start the WASM core
+# under the Content-Security-Policy the server sends.
+check_browser_loads_wasm() {
+    local prefix dom
+    BROWSER_PROFILE="$(mktemp -d)"
+    curl -sS -m 10 -D - -o /dev/null "$BASE/" | grep -i '^content-security-policy:' || return 1
+    for prefix in "" "/apps/bakkit"; do
+        dom="$(timeout 120 google-chrome --headless=new --no-first-run --disable-extensions \
+            --user-data-dir="$BROWSER_PROFILE" --virtual-time-budget=15000 --dump-dom "$BASE$prefix/" 2>/dev/null)"
+        echo "$dom"
+        grep -q 'data-engine="ready"' <<<"$dom" || { echo "engine not ready under '$prefix'"; return 1; }
+        grep -q 'Recovery engine loaded: repository format 1, API 1\.' <<<"$dom" || return 1
+    done
+}
+
+pending_manual_checks() {
+    python3 - "$MILESTONE" <<'PY'
+import sys, tomllib
+from pathlib import Path
+
+checks = tomllib.loads(Path("docs/evidence/manual-checks.toml").read_text())["check"]
+for check in checks:
+    if check["milestone"] == sys.argv[1] and check["status"] != "passed":
+        print(f"{check['id']}: {check['title']} [{check['status']}]")
+PY
+}
+
+trap cleanup EXIT
+say "Bakkit verify: milestone $MILESTONE, run $RUN_ID, commit $(git rev-parse --short HEAD 2>/dev/null || echo none)$(git diff --quiet HEAD 2>/dev/null || echo ' (uncommitted changes)')"
+
+step "prerequisites" check_prerequisites
+step "license and SPDX headers" check_source_headers
+step "approved icon is unchanged" check_icon
+step "dependency age and yanked releases" scripts/check-dependency-age --check-yanked
+step "rustfmt" cargo fmt --all --check
+step "clippy" cargo clippy --locked -j 2 --workspace --all-targets -- -D warnings
+step "rust tests" cargo test --locked -j 2 --workspace
+step "native build (cli, desktop GUI, portal spike)" cargo build --locked -j 2 --workspace --all-targets
+step "native binaries run" check_binaries_run
+step "core builds for wasm32" cargo build --locked -j 2 -p bakkit-core -p bakkit-protocol --target wasm32-unknown-unknown
+step "wasm dependency graph has no desktop crates" check_wasm_dependency_graph
+step "web build (wasm + typescript)" scripts/build-web
+step "php dependencies" install_php_dependencies
+step "isolated php/sql stack starts" start_stack
+step "migration and hosting diagnostics" migrate_and_diagnose
+step "phpunit on real php and mariadb" run_phpunit
+step "api over http, root and subdirectory" check_api_over_http
+step "private paths are not reachable" check_private_paths
+step "cron runner advances the heartbeat" check_cron_runner
+step "rust cli against the php server" check_cli_against_server
+step "fresh browser loads the wasm core" check_browser_loads_wasm
+
+say
+say "automated checks: $PASSED passed, $FAILED failed, 0 skipped"
+for name in "${FAILED_NAMES[@]:-}"; do
+    [[ -n "$name" ]] && say "  failed: $name"
+done
+
+PENDING="$(pending_manual_checks)" || { say "cannot read docs/evidence/manual-checks.toml"; exit 1; }
+if [[ -n "$PENDING" ]]; then
+    say "real-environment checks not passed yet:"
+    while IFS= read -r line; do say "  $line"; done <<<"$PENDING"
+fi
+
+if [[ "$FAILED" -gt 0 ]]; then
+    say "RESULT: FAILED"
+    exit 1
+fi
+if [[ -n "$PENDING" ]]; then
+    if [[ "$AUTOMATED_ONLY" == 1 ]]; then
+        say "RESULT: automated checks passed; milestone $MILESTONE is NOT complete (manual checks pending)"
+        exit 0
+    fi
+    say "RESULT: milestone $MILESTONE is NOT complete (manual checks pending)"
+    exit 1
+fi
+say "RESULT: milestone $MILESTONE passed"

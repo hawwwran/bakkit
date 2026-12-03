@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Scaffold: runs the automated part of the milestone verifier. Real-desktop
+# and real-hosting checks stay manual (docs/evidence/manual-checks.toml), so a
+# green run here does not mean a milestone is complete.
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  m0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # actions/checkout v7.0.1 (2026-07-20), pinned by commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          wasm_bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
+          cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version "$wasm_bindgen"
+          (cd web && npm ci)
+      - name: Verify M0 (automated checks)
+        run: scripts/verify --milestone M0 --automated-only
+      - name: Keep the verifier log
+        if: always()
+        # actions/upload-artifact v7.0.2 (2026-10-07), pinned by commit.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verify-logs
+          path: docs/evidence/logs/

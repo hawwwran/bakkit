@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds the browser recovery app into web/dist: the Rust core as WebAssembly,
+# the TypeScript page and worker, and the static files. Everything is served
+# from the Bakkit server itself; nothing is fetched from another origin.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+wasm_bindgen="$root/.tools/bin/wasm-bindgen"
+# The CLI must be the exact version of the wasm-bindgen crate in Cargo.lock.
+wanted="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
+if [[ ! -x "$wasm_bindgen" || "$("$wasm_bindgen" --version)" != "wasm-bindgen $wanted" ]]; then
+    echo "build-web: need wasm-bindgen $wanted in .tools/bin; install it with:" >&2
+    echo "  cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version $wanted" >&2
+    exit 1
+fi
+if [[ ! -x web/node_modules/.bin/tsc ]]; then
+    echo "build-web: TypeScript is missing; run: (cd web && npm ci)" >&2
+    exit 1
+fi
+
+cargo build --locked -j 2 --release --target wasm32-unknown-unknown -p bakkit-wasm
+
+# Emptied in place: web/dist is a bind mount of the running dev web server.
+mkdir -p web/dist
+find web/dist -mindepth 1 -delete
+"$wasm_bindgen" --target web --out-dir web/dist/wasm \
+    target/wasm32-unknown-unknown/release/bakkit_wasm.wasm
+
+(cd web && node_modules/.bin/tsc --project tsconfig.json)
+
+cp web/src/index.html web/src/style.css web/dist/
+cp assets/bakkit-icon-approved.webp web/dist/bakkit-icon.webp
+echo "build-web: wrote web/dist"
