@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * Opens a URL in headless Chrome with a fresh profile and prints the page's
- * `data-*` attributes on <html> as JSON once a given one appears.
+ * `data-*` attributes on <html> as JSON once a given one appears. With
+ * --text it prints the text of that element on a second line.
  *
- *   scripts/browser-probe --wait-for kdfMs [--timeout 60] [--screenshot FILE.png] URL
+ *   scripts/browser-probe --wait-for kdfMs [--timeout 60] [--text ELEMENT_ID] [--screenshot FILE.png] URL
  *
  * It speaks the DevTools protocol directly (Node's built-in fetch and
- * WebSocket), so it needs no package. Chrome's --dump-dom cannot be used for
- * timings: it needs --virtual-time-budget, under which the page's clock is
- * not the wall clock.
+ * WebSocket), so it needs no package. Chrome's --dump-dom is not used: it
+ * needs --virtual-time-budget, under which the page's clock is not the wall
+ * clock and the budget can run out while a worker is still starting.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -18,7 +19,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 function usage() {
-  console.error("usage: browser-probe --wait-for DATASET_KEY [--timeout SECONDS] [--screenshot FILE.png] URL");
+  console.error(
+    "usage: browser-probe --wait-for DATASET_KEY [--timeout SECONDS] [--text ELEMENT_ID] [--screenshot FILE.png] URL",
+  );
   process.exit(2);
 }
 
@@ -26,16 +29,18 @@ const args = process.argv.slice(2);
 let waitFor = null;
 let timeoutSeconds = 60;
 let screenshot = null;
+let textOf = null;
 let url = null;
 while (args.length > 0) {
   const arg = args.shift();
   if (arg === "--wait-for") waitFor = args.shift();
   else if (arg === "--timeout") timeoutSeconds = Number(args.shift());
   else if (arg === "--screenshot") screenshot = args.shift();
+  else if (arg === "--text") textOf = args.shift();
   else if (url === null && !arg.startsWith("--")) url = arg;
   else usage();
 }
-if (!waitFor || !url || !Number.isFinite(timeoutSeconds) || screenshot === undefined) usage();
+if (!waitFor || !url || !Number.isFinite(timeoutSeconds) || screenshot === undefined || textOf === undefined) usage();
 
 const profile = await mkdtemp(join(tmpdir(), "bakkit-browser-"));
 const chrome = spawn(
@@ -43,6 +48,22 @@ const chrome = spawn(
   ["--headless=new", "--no-first-run", "--disable-extensions", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"],
   { stdio: "ignore" },
 );
+
+async function shutDown() {
+  chrome.kill();
+  await sleep(300);
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+async function abandon(reason) {
+  console.error(`browser-probe: ${reason}`);
+  await shutDown();
+  process.exit(1);
+}
+
+// A DevTools call has no deadline of its own: whatever stalls, the probe ends.
+const watchdog = setTimeout(() => abandon("gave up waiting for the browser"), (timeoutSeconds + 30) * 1000);
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => abandon(`stopped by ${signal}`));
 
 async function debuggingPort() {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -91,7 +112,11 @@ try {
   const deadline = Date.now() + timeoutSeconds * 1000;
   let state = {};
   while (Date.now() < deadline) {
-    state = JSON.parse(await evaluate(socket, "JSON.stringify({ ...document.documentElement.dataset })"));
+    try {
+      state = JSON.parse(await evaluate(socket, "JSON.stringify({ ...document.documentElement.dataset })"));
+    } catch {
+      // The tab is still on its way to the URL; ask again.
+    }
     if (waitFor in state) {
       exitCode = 0;
       break;
@@ -99,6 +124,10 @@ try {
     await sleep(200);
   }
   console.log(JSON.stringify(state));
+  if (textOf !== null) {
+    const id = JSON.stringify(textOf);
+    console.log(await evaluate(socket, `document.getElementById(${id})?.textContent ?? ""`));
+  }
   if (screenshot) {
     const { data } = await call(socket, "Page.captureScreenshot", { format: "png" });
     await writeFile(screenshot, Buffer.from(data, "base64"));
@@ -109,8 +138,7 @@ try {
   exitCode = 1;
   console.error(`browser-probe: ${error.message}`);
 } finally {
-  chrome.kill();
-  await sleep(300);
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  clearTimeout(watchdog);
+  await shutDown();
 }
 process.exit(exitCode);
