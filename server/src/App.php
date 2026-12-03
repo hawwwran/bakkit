@@ -4,15 +4,24 @@ declare(strict_types=1);
 
 namespace Bakkit\Server;
 
+use Bakkit\Server\Account\Services;
+use Bakkit\Server\Api\AccountApi;
+use Bakkit\Server\Auth\Scope;
 use Bakkit\Server\Diagnostics\Diagnostics;
+use Bakkit\Server\Http\Access;
 use Bakkit\Server\Http\Request;
 use Bakkit\Server\Http\Response;
+use Bakkit\Server\Http\Route;
+use PDO;
 
 /** Routes one request. Holds no state between requests. */
 final class App
 {
     public const API_VERSION = 1;
     public const REPOSITORY_FORMAT = 1;
+
+    private ?PDO $pdo = null;
+    private ?AccountApi $accountApi = null;
 
     public function __construct(
         private readonly Config $config,
@@ -21,20 +30,114 @@ final class App
     ) {
     }
 
+    /**
+     * @throws ConfigError when configuration and database do not belong
+     *         together; the caller answers 503 and serves nothing
+     */
     public function handle(Request $request): Response
     {
-        $routes = [
-            '/api/v1/capabilities' => $this->capabilities(...),
-            '/api/v1/health' => $this->health(...),
+        $allowed = [];
+        foreach ($this->routes() as $route) {
+            $path = $route->match($request->path);
+            if ($path === null) {
+                continue;
+            }
+            if ($route->method !== $request->method) {
+                $allowed[] = $route->method;
+                continue;
+            }
+            try {
+                $this->admit($route->access, $request);
+                return ($route->handler)($request, $path);
+            } catch (ApiError $error) {
+                return Response::error($error->status, $error->errorCode, $error->headers);
+            }
+        }
+        if ($allowed !== []) {
+            return Response::error(405, 'METHOD_NOT_ALLOWED', ['Allow' => implode(', ', array_unique($allowed))]);
+        }
+        return Response::error(404, 'NOT_FOUND');
+    }
+
+    /**
+     * Every route of the API with what it demands. GET and POST only: some
+     * shared hosts do not pass other methods through.
+     *
+     * @return list<Route>
+     */
+    public function routes(): array
+    {
+        $account = '/api/v1/accounts/{account_id}';
+        $api = $this->accountApi(...);
+        $session = fn (Scope $scope, \Closure $handler): \Closure =>
+            fn (Request $request, array $path): Response =>
+                $handler($api()->authenticate($request, $path['account_id'], $scope));
+
+        return [
+            new Route('GET', '/api/v1/capabilities', Access::PublicStatic, fn (): Response => $this->capabilities()),
+            new Route('GET', '/api/v1/health', Access::PublicStatic, fn (): Response => $this->health()),
+            new Route('GET', '/api/v1/accounts', Access::PublicLimited, fn (Request $r): Response => $api()->lookup($r)),
+            new Route('POST', "$account/claim", Access::Signature, fn (Request $r, array $p): Response => $api()->claim($r, $p)),
+            new Route('GET', "$account/envelope", Access::PublicLimited, fn (Request $r, array $p): Response => $api()->envelope($r, $p)),
+            new Route('POST', "$account/challenges", Access::PublicLimited, fn (Request $r, array $p): Response => $api()->challenge($r, $p)),
+            new Route('POST', "$account/sessions", Access::Signature, fn (Request $r, array $p): Response => $api()->openSession($r, $p)),
+            new Route('GET', "$account/session", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $api()->session($s))),
+            new Route('GET', "$account/devices", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $api()->devices($s))),
+            new Route('POST', "$account/devices", Access::Signature, fn (Request $r, array $p): Response => $api()->enrollDevice($r, $p)),
+            new Route('POST', "$account/devices/{key_id}/revoke", Access::Signature, fn (Request $r, array $p): Response => $api()->revokeDevice($r, $p)),
+            new Route('POST', "$account/closure/schedule", Access::Signature, fn (Request $r, array $p): Response => $api()->scheduleClosure($r, $p)),
+            new Route('POST', "$account/closure/cancel", Access::Signature, fn (Request $r, array $p): Response => $api()->cancelClosure($r, $p)),
         ];
-        $handler = $routes[$request->path] ?? null;
-        if ($handler === null) {
-            return Response::error(404, 'NOT_FOUND');
+    }
+
+    /** Routes that work before any credential is checked are rate limited per client address. */
+    private function admit(Access $access, Request $request): void
+    {
+        if ($access !== Access::PublicLimited && $access !== Access::Signature) {
+            return;
         }
-        if ($request->method !== 'GET') {
-            return Response::error(405, 'METHOD_NOT_ALLOWED', ['Allow' => 'GET']);
+        $limiter = new RateLimiter(
+            $this->pdo(),
+            $this->clock,
+            $this->config->requestsPerAddressPerMinute,
+            $this->config->requestsPerMinute,
+        );
+        if (!$limiter->admit($request->remoteAddress)) {
+            throw new ApiError(429, 'RATE_LIMITED', ['Retry-After' => (string) $limiter->secondsUntilNextWindow()]);
         }
-        return $handler();
+    }
+
+    private function pdo(): PDO
+    {
+        return $this->pdo ??= Database::connect($this->config);
+    }
+
+    private function accountApi(): AccountApi
+    {
+        if ($this->accountApi !== null) {
+            return $this->accountApi;
+        }
+        $services = new Services($this->pdo(), $this->clock, $this->config);
+        $unconfigured = $services->sync->unconfiguredHandles();
+        if ($unconfigured !== []) {
+            // Serving on would either hide these accounts or, with an
+            // emptied configuration, pretend the server had a fresh owner.
+            throw new ConfigError('accounts exist that the configuration does not list: ' . implode(', ', $unconfigured));
+        }
+        $configured = [];
+        foreach ($this->config->accounts as $entry) {
+            $configured[$entry->handle] = $entry;
+        }
+        return $this->accountApi = new AccountApi(
+            $configured,
+            $services->accounts,
+            $services->repositories,
+            $services->keys,
+            $services->claims,
+            $services->challenges,
+            $services->sessions,
+            $services->management,
+        );
     }
 
     private function capabilities(): Response

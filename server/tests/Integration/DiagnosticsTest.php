@@ -50,6 +50,7 @@ final class DiagnosticsTest extends DatabaseTestCase
             'database' => true,
             'schema' => true,
             'server-identity' => true,
+            'accounts' => true,
             'cron' => true,
         ], self::outcomes($this->diagnostics()->all()));
         self::assertSame(['.', '..'], scandir($this->storageDir), 'the storage check leaves nothing behind');

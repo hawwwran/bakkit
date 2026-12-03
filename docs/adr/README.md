@@ -16,7 +16,6 @@ Status values: `accepted`, `proposed` (waiting for the owner), `superseded`.
 | [0005](0005-verification-and-evidence.md) | Verifier, manual-check register and evidence files | accepted |
 | [0006](0006-http-client.md) | Blocking HTTP client, redirects never followed | accepted |
 | [0007](0007-format-v1-keys-nonces-objects.md) | Repository format v1: canonical encoding, keys, nonces, objects, envelope | accepted |
+| [0008](0008-accounts-keys-signed-messages-roles.md) | Accounts, key roles, signed messages, sessions and management operations | accepted |
 
-Open gates are tracked in [../gates.md](../gates.md). The ADR that M2 needs
-before its code (canonical signed messages, roles and credential delegation)
-is listed there as gate G6.
+Open gates are tracked in [../gates.md](../gates.md).

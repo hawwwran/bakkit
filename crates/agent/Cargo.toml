@@ -10,7 +10,12 @@ publish.workspace = true
 [dependencies]
 bakkit-core.workspace = true
 bakkit-protocol.workspace = true
+serde.workspace = true
 ureq.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

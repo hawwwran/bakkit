@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Local verification entry point: ./scripts/verify --milestone M1
+# Local verification entry point: ./scripts/verify --milestone M2
 #
 # Brings up an isolated copy of the development stack on a free loopback port,
 # runs every automated check of the milestone and of the milestones before it
@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1) ;;
+    M0|M1|M2) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -54,6 +54,7 @@ RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG_DIR="$ROOT/docs/evidence/logs"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/$MILESTONE-$RUN_ID.log"
+LIVE_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-live-tests.txt"
 PROJECT="bakkit-verify-$$"
 PASSED=0
 FAILED=0
@@ -90,10 +91,11 @@ php_exec() {
 
 cleanup() {
     if [[ "$KEEP_STACK" == 1 ]]; then
-        say "stack kept: docker compose -p $PROJECT -f dev/compose.yaml down -v --rmi local"
+        say "stack kept: BAKKIT_DEV_CONFIG=${BAKKIT_DEV_CONFIG:-} docker compose -p $PROJECT -f dev/compose.yaml down -v --rmi local"
         return
     fi
     compose down -v --rmi local --remove-orphans >>"$LOG" 2>&1 || true
+    [[ -n "${STACK_DIR:-}" ]] && rm -rf "$STACK_DIR"
 }
 
 check_prerequisites() {
@@ -155,7 +157,12 @@ install_php_dependencies() {
 start_stack() {
     PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     BASE="http://127.0.0.1:$PORT"
-    export BAKKIT_DEV_PORT="$PORT" BAKKIT_CRON_INTERVAL=2
+    # The stack reads its own copy of the configuration, which the rename
+    # check edits while the stack runs.
+    STACK_DIR="$(mktemp -d)"
+    cp dev/config.dev.php "$STACK_DIR/config.dev.php"
+    chmod 755 "$STACK_DIR" && chmod 644 "$STACK_DIR/config.dev.php"
+    export BAKKIT_DEV_PORT="$PORT" BAKKIT_CRON_INTERVAL=2 BAKKIT_DEV_CONFIG="$STACK_DIR/config.dev.php"
     echo "project $PROJECT, $BASE"
     compose up -d --build --wait --wait-timeout 180
 }
@@ -256,29 +263,122 @@ check_browser_loads_wasm() {
     done
 }
 
-# Every test docs/evidence/required-tests.toml lists for this milestone must
-# have run and passed: a test that was renamed away or deleted fails the run.
+# Every test docs/evidence/required-tests.toml lists for the given milestone
+# must have run and passed: a test that was renamed away or deleted fails the
+# run. Rust tests are looked up in the output of `cargo test` and of the
+# tests against the live server, PHP tests in PHPUnit's JUnit report.
 check_required_tests() {
+    local milestone="$1"
     local results="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
-    cargo test --locked -j 2 -p bakkit-core -p bakkit-agent >"$results" 2>&1 || { cat "$results"; return 1; }
-    python3 - "$LEVEL" "$results" <<'PY'
+    if [[ ! -s "$results" ]]; then
+        cargo test --locked -j 2 -p bakkit-core -p bakkit-protocol -p bakkit-agent >"$results" 2>&1 \
+            || { cat "$results"; return 1; }
+    fi
+    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$results" "$LIVE_RESULTS" <<'PY'
 import sys, tomllib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
-level = int(sys.argv[1])
-passed = set()
-for line in Path(sys.argv[2]).read_text().splitlines():
-    if line.startswith("test ") and line.endswith(" ... ok"):
-        passed.add(line[len("test "):-len(" ... ok")])
+milestone, junit, *rust_outputs = sys.argv[1:]
+passed = {"rust": set(), "php": set()}
+for output in rust_outputs:
+    if not Path(output).exists():
+        continue
+    for line in Path(output).read_text().splitlines():
+        if line.startswith("test ") and line.endswith(" ... ok"):
+            passed["rust"].add(line[len("test "):-len(" ... ok")])
+
+# A PHP test with a data provider is one <testcase> per data set: it passed
+# when every one of them did.
+php_failed = set()
+if Path(junit).exists():
+    for case in ET.parse(junit).iter("testcase"):
+        name = case.get("class", "").rsplit("\\", 1)[-1] + "::" + case.get("name", "").split(" with data set ")[0]
+        if any(child.tag in ("failure", "error", "skipped") for child in case):
+            php_failed.add(name)
+        passed["php"].add(name)
+passed["php"] -= php_failed
+
 required = [
     test for test in tomllib.loads(Path("docs/evidence/required-tests.toml").read_text())["test"]
-    if int(test["milestone"][1:]) <= level
+    if test["milestone"] == milestone
 ]
-missing = [test for test in required if test["name"] not in passed]
+missing = [test for test in required if test["name"] not in passed["php" if test["package"] == "server" else "rust"]]
 for test in missing:
-    print(f"required test did not pass: {test['acceptance']} {test['name']}")
-print(f"{len(required) - len(missing)} of {len(required)} required tests passed")
+    print(f"required test did not pass: {test['acceptance']} {test['package']} {test['name']}")
+print(f"{len(required) - len(missing)} of {len(required)} required {milestone} tests passed")
 sys.exit(1 if missing or not required else 0)
+PY
+}
+
+# The client's account flows against the stack of this run: real HTTP, PHP
+# and SQL, with the twenty-way races of A01 and A03.
+check_account_flows() {
+    BAKKIT_TEST_SERVER="$BASE" BAKKIT_TEST_STATE="$STACK_DIR/rename-state.json" \
+        cargo test --locked -j 2 -p bakkit-agent --test account_flows -- --ignored --skip rename_after \
+        >"$LIVE_RESULTS" 2>&1 || { cat "$LIVE_RESULTS"; return 1; }
+    cat "$LIVE_RESULTS"
+    grep -q 'test result: ok. 5 passed; 0 failed' "$LIVE_RESULTS"
+}
+
+# A07 the way an administrator does it: edit the configuration of the running
+# server, run the migration, and the claimed account answers under its new
+# alias with its identity, envelope and data unchanged.
+check_account_rename() {
+    local output
+    python3 - "$BAKKIT_DEV_CONFIG" <<'PY' || return 1
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+entry = "        ['handle' => 'owner', 'alias' => ''],\n"
+assert text.count(entry) == 1, "dev/config.dev.php no longer lists the owner with the empty alias"
+text = text.replace(entry, "        ['handle' => 'owner', 'alias' => 'moje'],\n        ['handle' => 'karel', 'alias' => 'karel'],\n")
+# Written in place: the container has this very file mounted.
+with open(path, "r+") as config:
+    config.write(text)
+    config.truncate()
+PY
+    sleep 3 # PHP checks a cached script for changes every two seconds
+    output="$(php_exec php php bin/migrate.php)" || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'created account karel' <<<"$output" || return 1
+    grep -qx 'changed the alias of account owner' <<<"$output" || return 1
+    output="$(BAKKIT_TEST_SERVER="$BASE" BAKKIT_TEST_STATE="$STACK_DIR/rename-state.json" \
+        cargo test --locked -j 2 -p bakkit-agent --test account_flows -- --ignored rename_after 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output" | tee -a "$LIVE_RESULTS"
+    grep -q 'test result: ok. 1 passed; 0 failed' <<<"$output"
+}
+
+# docs/api/openapi.yaml describes exactly the routes the server has.
+check_api_description() {
+    python3 - <<'PY'
+import re, sys
+from pathlib import Path
+
+source = Path("server/src/App.php").read_text()
+served = set()
+for method, quote, path in re.findall(r"new Route\('([A-Z]+)', (['\"])(.+?)\2", source):
+    path = path.replace("$account", "/api/v1/accounts/{account_id}")
+    served.add((method, path.removeprefix("/api/v1")))
+
+described, path = set(), None
+in_paths = False
+for line in Path("docs/api/openapi.yaml").read_text().splitlines():
+    if not line.startswith(" "):
+        in_paths = line.startswith("paths:")
+    elif in_paths and (match := re.fullmatch(r"  (/\S*):", line)):
+        path = match[1]
+    elif in_paths and (match := re.fullmatch(r"    (get|post|put|patch|delete|head|options):", line)):
+        described.add((match[1].upper(), path))
+
+for method, path in sorted(served - described):
+    print(f"served but not described: {method} {path}")
+for method, path in sorted(described - served):
+    print(f"described but not served: {method} {path}")
+print(f"{len(served)} routes served, {len(described)} described")
+sys.exit(0 if served == described and served else 1)
 PY
 }
 
@@ -370,7 +470,7 @@ step "rust cli against the php server" check_cli_against_server
 step "fresh browser loads the wasm core" check_browser_loads_wasm
 
 if [[ "$LEVEL" -ge 1 ]]; then
-    step "M1 required acceptance tests ran and passed" check_required_tests
+    step "M1 required acceptance tests ran and passed" check_required_tests M1
     step "M1 independent php implementation agrees in both directions" check_reference_implementation
     step "M1 clippy for the browser target" cargo clippy --locked -j 2 -p bakkit-wasm \
         --target wasm32-unknown-unknown --all-targets -- -D warnings
@@ -378,6 +478,13 @@ if [[ "$LEVEL" -ge 1 ]]; then
     step "M1 1 GiB file streams in bounded memory" check_large_round_trip
     step "M1 native argon2id cost" check_native_kdf_cost
     step "M1 browser argon2id cost, fresh profile" check_browser_kdf_cost
+fi
+
+if [[ "$LEVEL" -ge 2 ]]; then
+    step "M2 client account flows against the live server" check_account_flows
+    step "M2 account rename on the running server" check_account_rename
+    step "M2 required acceptance tests ran and passed" check_required_tests M2
+    step "M2 api description lists the server's routes" check_api_description
 fi
 
 say

@@ -26,7 +26,7 @@ mod secrets;
 
 pub use backup::{BackupError, FileEntry, ObjectSink, back_up_file, back_up_symlink};
 pub use chunking::{AVERAGE_CHUNK_LEN, Chunker, MIN_CHUNK_LEN};
-pub use encoding::DecodeError;
+pub use encoding::{DecodeError, Writer as CanonicalWriter};
 pub use envelope::{
     ENVELOPE_LEN, EnvelopeBinding, EnvelopeError, KdfParams, open_envelope, read_kdf_params,
     seal_envelope,

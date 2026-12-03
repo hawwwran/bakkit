@@ -6,8 +6,9 @@ encrypted on the client; the server stores ciphertext only. License:
 AGPL-3.0-or-later.
 
 **State: early implementation.** The repository format and its cryptography
-exist as a tested library; there is no account, upload or user interface yet,
-so nothing here backs up a real machine. [PROGRESS.md](PROGRESS.md) says what
+exist as a tested library, and the server has accounts, sessions and device
+keys with a client for them; there is no upload or user interface yet, so
+nothing here backs up a real machine. [PROGRESS.md](PROGRESS.md) says what
 exists, what was verified and what is next.
 
 ## Where things are
@@ -19,7 +20,7 @@ exists, what was verified and what is next.
 | `server/` | PHP server (API, migrations, cron, admin command line tools) |
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM, MariaDB, cron runner |
-| `fixtures/` | Protocol examples and format v1 known-answer vectors with their independent PHP implementation |
+| `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
 | `scripts/` | `verify`, `build-web`, `check-dependency-age`, `browser-probe` |
 | `docs/` | ADRs, gates, MUST checklist, traceability, API draft, evidence |
 | `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
@@ -35,7 +36,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M1 --automated-only   # every automated check up to M1
+scripts/verify --milestone M2 --automated-only   # every automated check up to M2
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```

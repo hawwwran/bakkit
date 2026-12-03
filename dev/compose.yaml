@@ -36,7 +36,7 @@ services:
     volumes: &php-volumes
       - ../server:/srv/bakkit/server:ro
       - ../fixtures:/srv/bakkit/fixtures:ro
-      - ./config.dev.php:/srv/bakkit/dev/config.dev.php:ro
+      - ${BAKKIT_DEV_CONFIG:-./config.dev.php}:/srv/bakkit/dev/config.dev.php:ro
       - storage:/var/lib/bakkit/storage
     depends_on:
       db:

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Bakkit\Server\Tests\Unit;
 
+use Bakkit\Server\Account\ConfiguredAccount;
 use Bakkit\Server\Config;
 use Bakkit\Server\ConfigError;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -85,6 +86,79 @@ final class ConfigTest extends TestCase
             'sqlite dsn' => [['database' => ['dsn' => 'sqlite:/tmp/x', 'user' => 'u', 'password' => '']]],
             'missing database user' => [['database' => ['dsn' => 'mysql:host=db', 'password' => '']]],
             'missing database password' => [['database' => ['dsn' => 'mysql:host=db', 'user' => 'u']]],
+        ];
+    }
+
+    public function testWithoutAccountsThereIsOneImplicitOwner(): void
+    {
+        $config = Config::fromArray(self::valid());
+        self::assertCount(1, $config->accounts);
+        self::assertSame(ConfiguredAccount::IMPLICIT_OWNER_HANDLE, $config->accounts[0]->handle);
+        self::assertSame('', $config->accounts[0]->alias);
+        self::assertTrue($config->accounts[0]->claimable);
+        self::assertSame(60, $config->requestsPerAddressPerMinute);
+        self::assertSame(600, $config->requestsPerMinute);
+        self::assertSame(hex2bin('0123456789abcdef0123456789abcdef'), $config->serverIdBytes());
+    }
+
+    public function testAccountsAndRateLimitsAreRead(): void
+    {
+        $config = Config::fromArray([
+            'accounts' => [
+                ['handle' => 'owner', 'alias' => 'me'],
+                ['handle' => 'karel_2', 'alias' => 'karel-2', 'claimable' => false],
+            ],
+            'rate_limits' => ['per_address_per_minute' => 5],
+        ] + self::valid());
+        self::assertSame(['owner', 'karel_2'], array_column($config->accounts, 'handle'));
+        self::assertSame(['me', 'karel-2'], array_column($config->accounts, 'alias'));
+        self::assertSame([true, false], array_column($config->accounts, 'claimable'));
+        self::assertSame(5, $config->requestsPerAddressPerMinute);
+        self::assertSame(600, $config->requestsPerMinute);
+    }
+
+    /**
+     * An account entry that is misread could hand an account to the wrong
+     * person or drop one, so nothing about it is guessed.
+     *
+     * @param array<string, mixed> $change
+     */
+    #[DataProvider('invalidAccountsAndLimits')]
+    public function testInvalidAccountsAndRateLimitsAreRejected(array $change): void
+    {
+        $this->expectException(ConfigError::class);
+        Config::fromArray($change + self::valid());
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function invalidAccountsAndLimits(): array
+    {
+        $owner = ['handle' => 'owner', 'alias' => ''];
+        return [
+            'accounts not a list' => [['accounts' => 'owner']],
+            'accounts empty' => [['accounts' => []]],
+            'accounts keyed by name' => [['accounts' => ['owner' => $owner]]],
+            'entry not an array' => [['accounts' => ['owner']]],
+            'handle missing' => [['accounts' => [['alias' => '']]]],
+            'alias missing' => [['accounts' => [['handle' => 'owner']]]],
+            'unknown key' => [['accounts' => [$owner + ['quota' => 5]]]],
+            'handle uppercase' => [['accounts' => [['handle' => 'Owner', 'alias' => '']]]],
+            'handle with hyphen' => [['accounts' => [['handle' => 'my-owner', 'alias' => '']]]],
+            'handle too long' => [['accounts' => [['handle' => str_repeat('a', 33), 'alias' => '']]]],
+            'handle with newline' => [['accounts' => [['handle' => "owner\n", 'alias' => '']]]],
+            'alias uppercase' => [['accounts' => [['handle' => 'owner', 'alias' => 'Me']]]],
+            'alias starting with hyphen' => [['accounts' => [['handle' => 'owner', 'alias' => '-me']]]],
+            'alias with underscore' => [['accounts' => [['handle' => 'owner', 'alias' => 'my_name']]]],
+            'alias too long' => [['accounts' => [['handle' => 'owner', 'alias' => str_repeat('a', 33)]]]],
+            'alias not a string' => [['accounts' => [['handle' => 'owner', 'alias' => null]]]],
+            'claimable not a boolean' => [['accounts' => [$owner + ['claimable' => 1]]]],
+            'handle twice' => [['accounts' => [$owner, ['handle' => 'owner', 'alias' => 'second']]]],
+            'alias twice' => [['accounts' => [$owner, ['handle' => 'second', 'alias' => '']]]],
+            'rate limits not an array' => [['rate_limits' => 60]],
+            'rate limit unknown key' => [['rate_limits' => ['per_minute' => 60]]],
+            'rate limit zero' => [['rate_limits' => ['per_address_per_minute' => 0]]],
+            'rate limit as string' => [['rate_limits' => ['total_per_minute' => '600']]],
+            'rate limit too large' => [['rate_limits' => ['total_per_minute' => 1_000_001]]],
         ];
     }
 

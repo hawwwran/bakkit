@@ -2,7 +2,9 @@
 # scripts/verify fails when one of them is missing from the test output, so a
 # test cannot be dropped or renamed away without this file saying so.
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
-# test stands for.
+# test stands for. `package` is a Rust crate, or "server" for a PHPUnit test
+# named `Class::method`. The tests in crates/agent/tests/account_flows.rs run
+# against the live stack of the verification run.
 
 [[test]]
 acceptance = "C01"
@@ -309,3 +311,231 @@ acceptance = "C03"
 milestone = "M1"
 package = "bakkit-agent"
 name = "restore_to_disk::tests::a_file_that_appears_during_the_restore_is_not_overwritten"
+
+[[test]]
+acceptance = "A01"
+milestone = "M2"
+package = "server"
+name = "ClaimTest::testOneClaimWinsAndItsRetryReturnsTheSameRepository"
+
+[[test]]
+acceptance = "A01"
+milestone = "M2"
+package = "server"
+name = "ClaimTest::testTheIdempotencyIdAloneDoesNotMakeARetry"
+
+[[test]]
+acceptance = "A01"
+milestone = "M2"
+package = "bakkit-agent"
+name = "twenty_concurrent_claims_have_one_winner"
+
+[[test]]
+acceptance = "A02"
+milestone = "M2"
+package = "server"
+name = "ClaimTest::testAnUnknownAliasOrAccountCreatesNothing"
+
+[[test]]
+acceptance = "A03"
+milestone = "M2"
+package = "server"
+name = "SessionTest::testAChallengeIssuesAtMostOneSession"
+
+[[test]]
+acceptance = "A03"
+milestone = "M2"
+package = "server"
+name = "SessionTest::testConsumingAChallengeSucceedsOnce"
+
+[[test]]
+acceptance = "A03"
+milestone = "M2"
+package = "bakkit-agent"
+name = "a_challenge_opens_one_session_however_often_it_is_answered"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SessionTest::testASignatureForAnotherBindingIsRejected"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SessionTest::testWrongKeyScopeBytesOrTimeAreRejected"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SessionTest::testAChallengeIsBoundToItsAccount"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SignedMessageFixtureTest::testKeyIdsAndPublicKeysMatch"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SignedMessageFixtureTest::testTheClaimBytesAndSignaturesMatch"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SignedMessageFixtureTest::testSessionBytesAndSignaturesMatch"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "server"
+name = "SignedMessageFixtureTest::testOperationBytesAndSignaturesMatch"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "bakkit-protocol"
+name = "signed_messages_match_the_shared_fixture"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "bakkit-protocol"
+name = "signing::tests::every_bound_field_changes_the_message"
+
+[[test]]
+acceptance = "A04"
+milestone = "M2"
+package = "bakkit-protocol"
+name = "signing::tests::a_signature_verifies_only_for_its_message_and_key"
+
+[[test]]
+acceptance = "A05"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testReadAndDeviceCredentialsCannotChangeAnything"
+
+[[test]]
+acceptance = "A05"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testNoRouteChangesPolicyQuotaOrRemovesData"
+
+[[test]]
+acceptance = "A06"
+milestone = "M2"
+package = "server"
+name = "LifecycleTest::testAClaimResetCutsTheOldOwnerOffAndIsolatesTheNewOne"
+
+[[test]]
+acceptance = "A07"
+milestone = "M2"
+package = "server"
+name = "LifecycleTest::testRenamingTheOwnerKeepsItsIdentityAndKarelIsAnotherAccount"
+
+[[test]]
+acceptance = "A07"
+milestone = "M2"
+package = "bakkit-agent"
+name = "rename_before_the_owner_claims_under_the_empty_alias"
+
+[[test]]
+acceptance = "A07"
+milestone = "M2"
+package = "bakkit-agent"
+name = "rename_after_the_account_keeps_its_identity_and_data"
+
+[[test]]
+acceptance = "A08"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testTheManagementKeyEnrollsAReplacementAndRevokesTheLostDevice"
+
+[[test]]
+acceptance = "A08"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testRevocationInvalidatesPendingChallenges"
+
+[[test]]
+acceptance = "A09"
+milestone = "M2"
+package = "bakkit-agent"
+name = "account_client::tests::no_token_and_no_signed_request_follows_a_redirect_to_another_origin"
+
+[[test]]
+acceptance = "A10"
+milestone = "M2"
+package = "server"
+name = "PublicSurfaceTest::testOnlyTheListedRoutesWorkWithoutACredential"
+
+[[test]]
+acceptance = "A10"
+milestone = "M2"
+package = "server"
+name = "PublicSurfaceTest::testTheLookupSaysNoMoreThanIdentityAndState"
+
+[[test]]
+acceptance = "A10"
+milestone = "M2"
+package = "server"
+name = "PublicSurfaceTest::testRoutesThatWorkBeforeAuthenticationAreRateLimitedPerAddressAndInTotal"
+
+[[test]]
+acceptance = "A11"
+milestone = "M2"
+package = "server"
+name = "LifecycleTest::testAConfigurationThatLostAnAccountFailsClosed"
+
+[[test]]
+acceptance = "A11"
+milestone = "M2"
+package = "server"
+name = "LifecycleTest::testTheImplicitOwnerIsNotRecreatedNextToExistingAccounts"
+
+[[test]]
+acceptance = "A12"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testAnOperationProofIsSingleUseAndBoundToOperationTargetAndGeneration"
+
+[[test]]
+acceptance = "A12"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testAStaleGenerationIsRefused"
+
+[[test]]
+acceptance = "A12"
+milestone = "M2"
+package = "server"
+name = "ManagementTest::testClosureCannotCarryAPolicyOfItsOwn"
+
+[[test]]
+acceptance = "A13"
+milestone = "M2"
+package = "server"
+name = "ClaimTest::testOtherKeysNeitherEnterAClaimedAccountNorCreateAnother"
+
+[[test]]
+acceptance = "A13"
+milestone = "M2"
+package = "bakkit-agent"
+name = "recovery_words_alone_replace_a_lost_device"
+
+[[test]]
+acceptance = "A14"
+milestone = "M2"
+package = "server"
+name = "LifecycleTest::testPendingClosureStopsDevicesAndKeepsReadAndCancelWorking"
+
+[[test]]
+acceptance = "A14"
+milestone = "M2"
+package = "bakkit-agent"
+name = "pending_closure_stops_devices_and_the_recovery_identity_can_cancel"

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Bakkit\Server\Diagnostics;
 
+use Bakkit\Server\Account\Services;
 use Bakkit\Server\Clock;
 use Bakkit\Server\Config;
 use Bakkit\Server\Cron;
@@ -147,6 +148,17 @@ final class Diagnostics
                 : ($storedId === $this->config->serverId
                     ? 'configured server_id matches the database'
                     : 'configured server_id differs from the one this database was initialized with'),
+        );
+
+        // Account routes refuse to work in this state; health and the
+        // administrator's report must say so as well.
+        $unlisted = (new Services($pdo, $this->clock, $this->config))->sync->unconfiguredHandles();
+        $checks[] = new Check(
+            'accounts',
+            $unlisted === [],
+            $unlisted === []
+                ? 'every existing account is listed in the configuration'
+                : 'accounts exist that the configuration does not list: ' . implode(', ', $unlisted),
         );
 
         if ($includeCron) {

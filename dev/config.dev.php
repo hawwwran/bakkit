@@ -13,4 +13,15 @@ return [
         'password' => 'bakkit-dev-only',
     ],
     'deletion_protection_days' => 30,
+    // One account per client test that claims one (crates/agent/tests/account_flows.rs);
+    // "owner" with the empty alias is the single account of an ordinary server.
+    'accounts' => [
+        ['handle' => 'owner', 'alias' => ''],
+        ['handle' => 'race', 'alias' => 'race'],
+        ['handle' => 'replay', 'alias' => 'replay'],
+        ['handle' => 'recovery', 'alias' => 'recovery'],
+        ['handle' => 'closure', 'alias' => 'closure'],
+    ],
+    // The verifier and the client tests send bursts from one address.
+    'rate_limits' => ['per_address_per_minute' => 100000, 'total_per_minute' => 100000],
 ];
