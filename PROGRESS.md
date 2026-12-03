@@ -50,6 +50,22 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: M5-KEYRING, the agent with the real keyring (docs/evidence/M5.md)
 - [ ] **M6 Desktop UX** (B01 to B03, P02, P03)
+  - [ ] ADR 0012: the window and the agent in one process; what needs the recovery words; tray, notifications, close and quit
+  - [x] agent as a service: own thread, status and progress readable while a round runs, pause and quit take effect inside a round
+  - [ ] design tokens (light, dark), typography, spacing; navigation shell with the footer and the issue banner; 820x600
+  - [ ] strings in one place, English and Czech
+  - [ ] onboarding: server and alias, create with the words shown and confirmed, recover access, first folders
+  - [ ] Overview: status card, capacity, folders, recent activity, banners for pending deletion and closure
+  - [ ] Folders: add through the file chooser, remove, unavailable, confirm empty
+  - [ ] Restore: browse the tree and the versions, restore to a new place; deleted files through a filter
+  - [ ] Pending deletion: list with deadlines, recall and release with the recovery words
+  - [ ] Activity: issues with problems/all, action per issue
+  - [ ] Settings: connection, backup, history and protection (read-only policy), security, appearance, about
+  - [ ] tray icon with states, menu, notifications; closing the window keeps the agent, Quit ends it, second start shows the window (F07)
+  - [ ] icon exports and the symbolic tray icon (B01 to B03)
+  - [ ] screenshots of every state from a headless render, light and dark, 100 and 200 percent; keyboard walk
+  - [ ] verifier steps, evidence, review, commit
+  - [ ] owner: real-session checks on GNOME, Cinnamon and KDE (P02, P03, B03), screen reader (G9)
 - [ ] **M7 Browser recovery and account exit** (W01 to W12)
 - [ ] **M8 Distribution and actual hosting** (P01 to P07)
 - [ ] **M9 Release candidate**

@@ -6,16 +6,21 @@
 use std::fmt;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::pipe::{PipeFlags, pipe_with};
 
 use super::control::{self, Request, Response, Then};
 use super::engine::Timing;
 use super::keys::{NoSecret, SecretSource, StateDir};
-use super::{Agent, AgentError};
+use super::{Activity, Agent, AgentError, Status};
 
 /// The longest a request line may be; a path is at most 4096 bytes.
 const REQUEST_LIMIT: u64 = 16 * 1024;
@@ -67,8 +72,350 @@ impl InstanceLock {
     }
 }
 
-/// Runs the agent until it is told to quit. `on_activate` is called when a
-/// second start of the application asks this one to show itself.
+/// The agent on a thread of its own, and the way for the rest of the
+/// process to see it and to tell it things.
+///
+/// The thread works in rounds that can be long. [`Self::status`] does not
+/// wait for one to end, and a request interrupts the round it arrives in.
+pub struct Service {
+    board: Arc<Board>,
+    thread: Mutex<Option<JoinHandle<Result<(), HostError>>>>,
+    /// Releases the state directory when the service is dropped.
+    _lock: InstanceLock,
+}
+
+/// What the agent's thread shares with the others.
+struct Board {
+    status: Mutex<Status>,
+    activity: Activity,
+    requests: Mutex<mpsc::Sender<Asked>>,
+    /// Written to when a request is waiting: ends the thread's sleep.
+    wake: OwnedFd,
+    woken: OwnedFd,
+    /// Its other end is the thread's, closed when the thread ends: what
+    /// the socket's loop sleeps on besides its clients.
+    ended: OwnedFd,
+}
+
+struct Asked {
+    request: Request,
+    answer: mpsc::Sender<Response>,
+    /// Whether the agent took the request up or its sender gave up
+    /// waiting, whichever came first.
+    fate: Arc<AtomicU8>,
+}
+
+const WAITING: u8 = 0;
+const TAKEN: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+/// How long a request waits for the agent's thread: behind the listing of
+/// a folder or a request to the server, which nothing interrupts. Shorter
+/// than a client of the socket waits for its answer.
+const REQUEST_PATIENCE: Duration = Duration::from_secs(100);
+
+impl Service {
+    /// Makes this process the agent of the state directory and starts it.
+    ///
+    /// Returns [`HostError::AlreadyRunning`] without touching anything
+    /// when another agent has the state directory.
+    pub fn start(
+        directory: StateDir,
+        secrets: Box<dyn SecretSource>,
+        timing: Timing,
+    ) -> Result<Self, HostError> {
+        let lock = InstanceLock::take_as_agent(&directory)?;
+        let mut agent = Agent::open(directory, secrets, timing).map_err(HostError::Agent)?;
+        let flags = PipeFlags::CLOEXEC | PipeFlags::NONBLOCK;
+        let (woken, wake) = pipe_with(flags).map_err(|error| HostError::Io(error.into()))?;
+        let (ended, ends) = pipe_with(flags).map_err(|error| HostError::Io(error.into()))?;
+        let (requests, asked) = mpsc::channel();
+        let board = Arc::new(Board {
+            status: Mutex::new(agent.status().map_err(HostError::Agent)?),
+            activity: agent.activity(),
+            requests: Mutex::new(requests),
+            wake,
+            woken,
+            ended,
+        });
+        let shared = Arc::clone(&board);
+        let thread = std::thread::Builder::new()
+            .name("bakkit-agent".to_owned())
+            .spawn(move || {
+                let outcome = work(&mut agent, &shared, &asked);
+                // After the agent, so that whoever this wakes finds the
+                // database closed.
+                drop(agent);
+                drop(ends);
+                outcome
+            })
+            .map_err(HostError::Io)?;
+        Ok(Self {
+            board,
+            thread: Mutex::new(Some(thread)),
+            _lock: lock,
+        })
+    }
+
+    /// The agent's state as of its last round, with what it is reading at
+    /// this moment. Never waits for the agent.
+    pub fn status(&self) -> Status {
+        let mut status = lock(&self.board.status).clone();
+        status.working_on = self.board.activity.working_on();
+        status
+    }
+
+    /// Carries a request out. The round the agent is in ends early for it.
+    /// `quit` is answered when the agent's thread is about to end;
+    /// `activate` is the caller's own business and is refused here.
+    ///
+    /// A request the agent did not get to in time is refused and not
+    /// carried out later.
+    pub fn request(&self, request: Request) -> Response {
+        self.ask(request)
+            .unwrap_or_else(|| refusal("the agent has ended"))
+    }
+
+    /// [`Self::request`], with `None` when there is no agent to ask any
+    /// more.
+    fn ask(&self, request: Request) -> Option<Response> {
+        let refused = |message: &str| Some(refusal(message));
+        match request {
+            Request::Status => return Some(done(Some(self.status()))),
+            Request::Activate => return refused("only a window can be shown"),
+            _ => {}
+        }
+        let (answer, answered) = mpsc::channel();
+        let fate = Arc::new(AtomicU8::new(WAITING));
+        // Counted before the request can be seen: the agent's thread
+        // takes the count back for every request it receives.
+        self.board.activity.interrupt();
+        let asked = Asked {
+            request,
+            answer,
+            fate: Arc::clone(&fate),
+        };
+        if lock(&self.board.requests).send(asked).is_err() {
+            self.board.activity.served();
+            return None;
+        }
+        // A full pipe means the thread has been told already.
+        let _ = rustix::io::write(&self.board.wake, &[1]);
+        match answered.recv_timeout(REQUEST_PATIENCE) {
+            Ok(response) => Some(response),
+            // Dropped unanswered with the thread's end of the channel.
+            Err(mpsc::RecvTimeoutError::Disconnected) => None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let given_up =
+                    fate.compare_exchange(WAITING, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst);
+                match given_up {
+                    Ok(_) => refused("the agent is busy and did not get to the request"),
+                    // Taken up this very moment: its answer is on the way.
+                    Err(_) => answered.recv().ok(),
+                }
+            }
+        }
+    }
+
+    /// Whether the agent's thread has ended, by a request to quit or by an
+    /// error that [`Self::stop`] returns.
+    pub fn is_finished(&self) -> bool {
+        lock(&self.thread)
+            .as_ref()
+            .is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Ends the agent after what it is doing right now, and waits for it.
+    pub fn stop(&self) -> Result<(), HostError> {
+        // Asked until it is taken up: a quit that gave up waiting would
+        // leave the join below waiting for an agent nobody told.
+        while !self.is_finished() && !self.request(Request::Quit).ok {}
+        // Taken out in a statement of its own: the lock is not held while
+        // the thread is waited for, so `is_finished` never waits with it.
+        let thread = lock(&self.thread).take();
+        match thread {
+            Some(thread) => thread
+                .join()
+                .unwrap_or_else(|_| Err(HostError::Io(io::Error::other("the agent panicked")))),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        // The thread owns the agent and would go on working on a state
+        // directory whose lock this drop releases.
+        let _ = self.stop();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    // What these guard is replaced as a whole, never half-written.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The agent's thread: requests first, then a round of work, then sleep
+/// until a folder changes, a request arrives or a pause ends.
+fn work(agent: &mut Agent, board: &Board, asked: &mpsc::Receiver<Asked>) -> Result<(), HostError> {
+    loop {
+        let mut drained = [0u8; 64];
+        while rustix::io::read(&board.woken, &mut drained).is_ok_and(|count| count > 0) {}
+        while let Ok(asked) = asked.try_recv() {
+            board.activity.served();
+            let taken =
+                asked
+                    .fate
+                    .compare_exchange(WAITING, TAKEN, Ordering::SeqCst, Ordering::SeqCst);
+            if taken.is_err() {
+                continue;
+            }
+            let (response, then) = control::apply(agent, &asked.request, true, now());
+            // The state first, so that whoever gets the answer sees what
+            // the request did. The answer goes out even when the state
+            // cannot be read: the request was carried out. Nobody waiting
+            // for the answer is no reason to stop.
+            let refreshed = agent.status();
+            if let Ok(status) = &refreshed {
+                *lock(&board.status) = status.clone();
+            }
+            let _ = asked.answer.send(response);
+            if then == Then::Quit {
+                return Ok(());
+            }
+            refreshed.map_err(HostError::Agent)?;
+        }
+        let wake = agent.run_once(now()).map_err(HostError::Agent)?;
+        *lock(&board.status) = agent.status().map_err(HostError::Agent)?;
+        // A request ended the round: back to the top for it.
+        if board.activity.interrupted() {
+            continue;
+        }
+        wait(agent, &board.woken, wake - now()).map_err(HostError::Io)?;
+    }
+}
+
+/// Sleeps until a watched folder changes, a request arrives or `seconds`
+/// have passed.
+fn wait(agent: &Agent, woken: &OwnedFd, seconds: i64) -> io::Result<()> {
+    // Never zero: a round that asks for the next one at once still lets
+    // the rest of the machine in between.
+    let timeout = Timespec {
+        tv_sec: seconds.clamp(0, 3600),
+        tv_nsec: if seconds <= 0 { 10_000_000 } else { 0 },
+    };
+    let changes = agent.changes_fd();
+    let mut descriptors = vec![PollFd::new(woken, PollFlags::IN)];
+    if let Some(changes) = &changes {
+        descriptors.push(PollFd::new(changes, PollFlags::IN));
+    }
+    match poll(&mut descriptors, Some(&timeout)) {
+        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Answers the control socket for a running service until the agent
+/// ends, by a request to quit or by itself. `on_activate` is called when
+/// a second start of the application asks this one to show itself.
+pub fn serve(
+    service: &Service,
+    directory: &StateDir,
+    mut on_activate: impl FnMut(),
+) -> io::Result<()> {
+    let socket = directory.socket();
+    // Left by an agent that did not get to remove it. Nobody listens on
+    // it: the service holds the lock.
+    let _ = fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)?;
+    fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    let outcome = accept(service, &listener, &mut on_activate);
+    let _ = fs::remove_file(&socket);
+    outcome
+}
+
+fn accept(
+    service: &Service,
+    listener: &UnixListener,
+    on_activate: &mut dyn FnMut(),
+) -> io::Result<()> {
+    std::thread::scope(|clients| {
+        loop {
+            let mut waiting = [
+                PollFd::new(listener, PollFlags::IN),
+                PollFd::new(&service.board.ended, PollFlags::IN),
+            ];
+            match poll(&mut waiting, None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            // The thread closed its end: there is no agent to ask.
+            if !waiting[1].revents().is_empty() {
+                return Ok(());
+            }
+            loop {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => return Err(error),
+                };
+                // A client that hangs up or cannot be read does not stop
+                // the agent.
+                let Ok(request) = read_request(&stream) else {
+                    continue;
+                };
+                match request {
+                    None => {
+                        let _ = send(&stream, &refusal("this agent does not know that request"));
+                    }
+                    Some(Request::Activate) => {
+                        if send(&stream, &done(None)).is_ok() {
+                            on_activate();
+                        }
+                    }
+                    Some(Request::Status) => {
+                        let _ = send(&stream, &done(Some(service.status())));
+                    }
+                    // Anything else can wait for the agent's thread, and
+                    // the clients behind it are not made to wait with it.
+                    Some(request) => {
+                        clients.spawn(move || {
+                            // No answer from an agent that is ending: the
+                            // client then does what it does when none
+                            // runs, instead of being told "no".
+                            if let Some(response) = service.ask(request) {
+                                let _ = send(&stream, &response);
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    })
+}
+
+fn done(status: Option<Status>) -> Response {
+    Response {
+        ok: true,
+        running: true,
+        message: None,
+        status,
+    }
+}
+
+fn refusal(message: &str) -> Response {
+    Response {
+        ok: false,
+        running: true,
+        message: Some(message.to_owned()),
+        status: None,
+    }
+}
+
+/// Runs the agent and its socket until it is told to quit: the whole of a
+/// process that is nothing but the agent.
 ///
 /// Returns [`HostError::AlreadyRunning`] without touching anything when
 /// another agent has the state directory.
@@ -76,92 +423,24 @@ pub fn run(
     directory: StateDir,
     secrets: Box<dyn SecretSource>,
     timing: Timing,
-    mut on_activate: impl FnMut(),
+    on_activate: impl FnMut(),
 ) -> Result<(), HostError> {
-    let _lock = InstanceLock::take_as_agent(&directory)?;
-    let socket = directory.socket();
-    // Left by an agent that did not get to remove it. Nobody listens on
-    // it: the lock says so.
-    let _ = fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).map_err(HostError::Io)?;
-    fs::set_permissions(&socket, Permissions::from_mode(0o600)).map_err(HostError::Io)?;
-    listener.set_nonblocking(true).map_err(HostError::Io)?;
-
-    let mut agent = Agent::open(directory, secrets, timing).map_err(HostError::Agent)?;
-    let outcome = serve(&mut agent, &listener, &mut on_activate);
-    let _ = fs::remove_file(&socket);
-    outcome
+    let service = Service::start(directory.clone(), secrets, timing)?;
+    let served = serve(&service, &directory, on_activate);
+    let stopped = service.stop();
+    served.map_err(HostError::Io)?;
+    stopped
 }
 
-fn serve(
-    agent: &mut Agent,
-    listener: &UnixListener,
-    on_activate: &mut dyn FnMut(),
-) -> Result<(), HostError> {
-    loop {
-        let wake = agent.run_once(now()).map_err(HostError::Agent)?;
-        wait(agent, listener, wake - now()).map_err(HostError::Io)?;
-        loop {
-            let stream = match listener.accept() {
-                Ok((stream, _)) => stream,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) => return Err(HostError::Io(error)),
-            };
-            // A client that hangs up or cannot be answered does not stop
-            // the agent.
-            match answer(agent, stream) {
-                Ok(Then::Quit) => return Ok(()),
-                Ok(Then::Activate) => on_activate(),
-                Ok(Then::GoOn) | Err(_) => {}
-            }
-        }
-    }
-}
-
-/// Sleeps until a watched folder changes, a client connects or `seconds`
-/// have passed.
-fn wait(agent: &Agent, listener: &UnixListener, seconds: i64) -> io::Result<()> {
-    // Never zero: a round that asks for the next one at once still lets a
-    // client in between.
-    let timeout = Timespec {
-        tv_sec: seconds.clamp(0, 3600),
-        tv_nsec: if seconds <= 0 { 10_000_000 } else { 0 },
-    };
-    let changes = agent.changes_fd();
-    let mut descriptors = vec![PollFd::new(listener, PollFlags::IN)];
-    if let Some(changes) = &changes {
-        descriptors.push(PollFd::new(changes, PollFlags::IN));
-    }
-    match poll(&mut descriptors, Some(&timeout)) {
-        Ok(_) => Ok(()),
-        Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn answer(agent: &mut Agent, stream: UnixStream) -> io::Result<Then> {
+/// The request of one client; `None` for a line that is none: another
+/// version's request, or no request at all.
+fn read_request(stream: &UnixStream) -> io::Result<Option<Request>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let mut line = String::new();
-    BufReader::new(io::Read::take(&stream, REQUEST_LIMIT)).read_line(&mut line)?;
-    let request: Request = match serde_json::from_str(&line) {
-        Ok(request) => request,
-        // Another version's request, or no request at all: said, not done.
-        Err(_) => {
-            let refusal = Response {
-                ok: false,
-                running: true,
-                message: Some("this agent does not know that request".to_owned()),
-                status: None,
-            };
-            send(&stream, &refusal)?;
-            return Ok(Then::GoOn);
-        }
-    };
-    let (response, then) = control::apply(agent, &request, true, now());
-    send(&stream, &response)?;
-    Ok(then)
+    BufReader::new(io::Read::take(stream, REQUEST_LIMIT)).read_line(&mut line)?;
+    Ok(serde_json::from_str(&line).ok())
 }
 
 fn send(mut stream: &UnixStream, response: &Response) -> io::Result<()> {

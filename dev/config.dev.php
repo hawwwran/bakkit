@@ -43,6 +43,7 @@ return [
         ['handle' => 'agent_sleep', 'alias' => 'agent-sleep'],
         ['handle' => 'agent_spool', 'alias' => 'agent-spool'],
         ['handle' => 'agent_cli', 'alias' => 'agent-cli'],
+        ['handle' => 'agent_service', 'alias' => 'agent-service'],
         ['handle' => 'agent_quota', 'alias' => 'agent-quota', 'quota_bytes' => 4 << 20],
         ['handle' => 'desk', 'alias' => 'desk'],
     ],

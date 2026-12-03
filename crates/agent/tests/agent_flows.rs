@@ -17,11 +17,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bakkit_agent::agent::{
-    Agent, AgentState, NoSecret, RootError, SecretSource, Server, SetupError, StateDir, Status,
-    Timing, claim_account, enroll_device,
+    Agent, AgentState, NoSecret, Request, RootError, SecretSource, Server, Service, SetupError,
+    StateDir, Status, Timing, claim_account, enroll_device,
 };
 use bakkit_agent::{
     AccountClient, Catalog, Change, Connection, LoopbackHttp, ReadLease, ServerUrl,
@@ -1080,4 +1080,71 @@ fn a_captured_version_that_was_damaged_on_the_device_is_not_sent() {
     );
     assert_eq!(fs::read_dir(&spool).unwrap().count(), 0);
     assert_eq!(station.status().state, AgentState::IdleProtected);
+}
+
+/// The agent as the window has it: on a thread of its own, in real time.
+#[test]
+#[ignore = "needs the development stack"]
+fn a_request_ends_the_reading_of_a_large_file_and_the_state_is_seen_meanwhile() {
+    const SIZE: usize = 96 << 20;
+    let mut station = Station::claim("agent-service");
+    let root = station.root("films");
+    // Nothing in it repeats or compresses: all of it has to be sent.
+    let mut content = File::create(root.join("film.bin")).unwrap();
+    let mut piece = vec![0u8; 1 << 20];
+    for _ in 0..SIZE >> 20 {
+        OsRandom.fill(&mut piece);
+        std::io::Write::write_all(&mut content, &piece).unwrap();
+    }
+    drop(content);
+    station.shut_down();
+
+    let service = Service::start(station.directory.clone(), unlocked(), timing()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let seen = loop {
+        match service.status().working_on {
+            Some(seen) if seen.read > 0 => break seen,
+            _ => assert!(Instant::now() < deadline, "the file was never read"),
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(seen.path, root.join("film.bin").to_str().unwrap());
+    assert_eq!(seen.size, SIZE as u64);
+    assert!(
+        seen.read < seen.size,
+        "the file was read before anyone looked"
+    );
+
+    let asked = Instant::now();
+    assert!(service.request(Request::Pause).ok);
+    assert!(
+        asked.elapsed() < Duration::from_secs(10),
+        "pausing waited for the upload"
+    );
+    let paused = service.status();
+    assert_eq!(paused.state, AgentState::Paused);
+    assert_eq!(paused.working_on, None);
+    // Interrupted is not failed: the file waits, and nothing is reported.
+    assert_eq!(paused.queued_paths, 1);
+    assert_eq!(paused.issues, Vec::new());
+    assert!(station.files_on_server().is_empty());
+
+    fs::write(root.join("film.bin"), b"a short film").unwrap();
+    assert!(service.request(Request::Resume).ok);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while service.status().state != AgentState::IdleProtected
+        || service.status().roots[0].files != 1
+    {
+        assert!(
+            Instant::now() < deadline,
+            "never backed up: {:#?}",
+            service.status()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        station.files_on_server(),
+        BTreeMap::from([("film.bin".to_owned(), 12)])
+    );
+    service.stop().unwrap();
 }

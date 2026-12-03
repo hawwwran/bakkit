@@ -23,6 +23,7 @@ use bakkit_core::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::activity::Activity;
 use crate::tree_listing::{Found, FoundKind};
 
 const MAGIC: &[u8; 4] = b"BKS1";
@@ -68,6 +69,7 @@ impl Spool {
         entry: FileEntry,
         found: &Found,
         room: u64,
+        activity: &Activity,
     ) -> Result<Captured, BackupError<SpoolError>> {
         let mut sink = CaptureSink {
             spool: self,
@@ -75,17 +77,18 @@ impl Spool {
             written: Vec::new(),
             objects: Vec::new(),
         };
-        let stored =
-            match &found.kind {
-                FoundKind::File { .. } => File::open(&found.path)
-                    .map_err(BackupError::Read)
-                    .and_then(|content| {
-                        back_up_file(repository, entry, content, &mut OsRandom, &mut sink)
-                    }),
-                FoundKind::Symlink { target } => {
-                    back_up_symlink(repository, entry, target, &mut OsRandom, &mut sink)
-                }
-            };
+        let stored = match &found.kind {
+            FoundKind::File { size } => File::open(&found.path)
+                .map_err(BackupError::Read)
+                .and_then(|content| {
+                    let content =
+                        activity.reading(content, found.path.display().to_string(), *size);
+                    back_up_file(repository, entry, content, &mut OsRandom, &mut sink)
+                }),
+            FoundKind::Symlink { target } => {
+                back_up_symlink(repository, entry, target, &mut OsRandom, &mut sink)
+            }
+        };
         match stored {
             Ok((manifest_id, manifest)) => Ok(Captured {
                 manifest_id,

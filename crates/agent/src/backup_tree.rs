@@ -30,6 +30,7 @@ use bakkit_core::{
 };
 use bakkit_protocol::{VersionEntry, VersionState};
 
+use crate::activity::Activity;
 use crate::catalog::{Catalog, CatalogError};
 use crate::commit_batch::CommitBatch;
 use crate::connection::Connection;
@@ -178,7 +179,7 @@ fn fill_and_commit(
             mode: found.mode,
             mtime_ns: found.mtime_ns,
         };
-        match batch.store(connection, repository, entry, found) {
+        match batch.store(connection, repository, entry, found, &Activity::default()) {
             Ok((version, manifest)) => {
                 batch.push(version);
                 report.files_backed_up += 1;

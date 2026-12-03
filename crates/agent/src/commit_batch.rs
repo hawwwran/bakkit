@@ -14,6 +14,7 @@ use bakkit_core::{
 };
 use bakkit_protocol::{CommittedVersion, MAX_VERSIONS_PER_COMMIT, VersionEntry};
 
+use crate::activity::Activity;
 use crate::connection::Connection;
 use crate::tree_listing::{Found, FoundKind};
 use crate::upload::{RepositoryIdentity, Upload, UploadError, UploadStats};
@@ -44,13 +45,15 @@ impl CommitBatch {
         repository: &Repository,
         entry: FileEntry,
         found: &Found,
+        activity: &Activity,
     ) -> Result<(VersionEntry, FileManifest), BackupError<UploadError>> {
         let (file_id, root_id) = (entry.file_id, entry.root_id);
         self.used = true;
         let mut sink = self.upload.sink(connection);
         let (manifest_id, manifest) = match &found.kind {
-            FoundKind::File { .. } => {
+            FoundKind::File { size } => {
                 let content = File::open(&found.path).map_err(BackupError::Read)?;
+                let content = activity.reading(content, found.path.display().to_string(), *size);
                 back_up_file(repository, entry, content, &mut OsRandom, &mut sink)?
             }
             FoundKind::Symlink { target } => {

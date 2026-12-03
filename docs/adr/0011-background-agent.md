@@ -51,6 +51,17 @@ back:
 The socket carries no secret and no file content. A request that is not
 one of these gets an error line and changes nothing.
 
+The agent works on a thread of its own (`Service`); the socket, and in M6
+the window, are other threads of the same process. `status` is answered
+from what the agent wrote down after its last round, together with the
+file it is reading at this moment and how far it is, so it never waits for
+an upload. Every other request interrupts the round it arrives in: the
+reading of the current file ends at the next read, nothing of that file is
+committed or reported, and the file stays in the queue. That is what makes
+Pause and Quit take effect while a file of many gigabytes is being sent.
+A request that waits for the agent does not hold up the socket's other
+clients: `status` and `activate` are answered meanwhile.
+
 When no agent runs, a client carries the request out itself, on the state
 directory and under the same lock: selecting folders, pausing and reading
 what the last agent left need no agent. The answer says that none is
@@ -346,11 +357,14 @@ Limits of the agent as it is:
   file is stored in the queue before its first upload, so that a later
   deletion ends the file and not one of two.
 - A full quota stops every upload, also of files that would fit.
-- The agent answers its socket between two rounds of work. A round ends
-  after the file with which it has read 256 MiB, so a request waits for
-  one large file at most, and gives up after two minutes on the client's
-  side. The window of M6 needs the state while that happens; the agent
-  will have to report from inside a round then.
+- A request interrupts the reading of files, not the listing of a folder
+  or a request to the server that is under way: behind a rescan of a very
+  large folder it waits, and after 100 seconds it is refused and not
+  carried out later. The state in
+  `status` is the one of the agent's last round: as old as the round in
+  progress, which ends after the file with which it has read 256 MiB, or
+  as old as the agent's sleep. A drive that came back shows as available
+  when the agent has looked again, within a minute.
 - A path that keeps changing for longer than a minute is read while it
   changes, then again after 5 and 30 seconds, and after that reported and
   left for ten minutes, also when it came to rest in between.

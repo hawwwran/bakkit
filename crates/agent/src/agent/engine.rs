@@ -20,6 +20,7 @@ use super::local_state::{
     DirtyRecord, FileRecord, LocalState, RecordedContent, RootRecord, SpoolEntry, StateError,
 };
 use super::spool::{Spool, SpoolError};
+use crate::activity::Activity;
 use crate::commit_batch::CommitBatch;
 use crate::connection::Connection;
 use crate::http::FetchError;
@@ -131,6 +132,8 @@ pub(crate) struct Engine {
     pub(crate) spool_budget: u64,
     own_directories: Vec<PathBuf>,
     pub(crate) timing: Timing,
+    /// Shared with whoever shows what the agent does and tells it to stop.
+    pub(crate) activity: Activity,
 }
 
 /// What becomes of a queue entry once its version is committed.
@@ -161,6 +164,7 @@ impl Engine {
             spool_budget,
             own_directories,
             timing,
+            activity: Activity::default(),
         };
         engine.sweep_spool()?;
         Ok(engine)
@@ -351,6 +355,10 @@ impl Engine {
         let mut deletions = Vec::new();
         let mut read = 0;
         for mut dirty in due {
+            if self.activity.interrupted() {
+                progress.more = true;
+                break;
+            }
             let Some(root) = roots.get(&dirty.root_id) else {
                 self.state
                     .clear_dirty(dirty.root_id, &dirty.relative_path)?;
@@ -367,7 +375,7 @@ impl Engine {
                 Examined::Gone(file_id) => deletions.push((dirty, file_id)),
                 Examined::Changed(found, file_id) => {
                     let entry = file_entry(&dirty, file_id, &found);
-                    match batch.store(connection, repository, entry, &found) {
+                    match batch.store(connection, repository, entry, &found, &self.activity) {
                         Ok((version, manifest)) if still_as_read(&path, &found) => {
                             read += manifest.size;
                             batch.push(version);
@@ -393,6 +401,13 @@ impl Engine {
                                     .put_back(&dirty, now + self.timing.troubled_path)?;
                             }
                             return Err(trouble.into());
+                        }
+                        // Told to stop in the middle of the file: nothing
+                        // is wrong with it, and it stays where it was in
+                        // the queue.
+                        Err(BackupError::Read(_)) if self.activity.interrupted() => {
+                            progress.more = true;
+                            break;
                         }
                         Err(error) => self.failed(dirty, &path, &error, now)?,
                     }
@@ -639,6 +654,9 @@ impl Engine {
     ) -> Result<(), Stop> {
         let mut pending = Vec::new();
         for entry in self.state.spool_entries(SPOOL_ENTRIES_PER_CALL)? {
+            if self.activity.interrupted() {
+                break;
+            }
             let version = match entry.manifest_id {
                 None => VersionEntry::Tombstone {
                     version_id: random_id(),
@@ -744,6 +762,10 @@ impl Engine {
         progress.more = due.len() == PATHS_PER_CALL;
         let roots = self.roots_by_id()?;
         for mut dirty in due {
+            if self.activity.interrupted() {
+                progress.more = true;
+                break;
+            }
             let Some(root) = roots.get(&dirty.root_id) else {
                 self.state
                     .clear_dirty(dirty.root_id, &dirty.relative_path)?;
@@ -805,8 +827,13 @@ impl Engine {
         let captured = if size > room {
             Err(BackupError::Store(SpoolError::Full))
         } else {
-            self.spool
-                .capture(repository, file_entry(&dirty, file_id, found), found, room)
+            self.spool.capture(
+                repository,
+                file_entry(&dirty, file_id, found),
+                found,
+                room,
+                &self.activity,
+            )
         };
         let captured = match captured {
             Ok(captured) if still_as_read(path, found) => captured,
@@ -832,6 +859,7 @@ impl Engine {
                 self.state.put_back(&dirty, now + self.timing.blocked)?;
                 return Ok(false);
             }
+            Err(BackupError::Read(_)) if self.activity.interrupted() => return Ok(false),
             Err(error) => {
                 self.failed(dirty, path, &error, now)?;
                 return Ok(false);

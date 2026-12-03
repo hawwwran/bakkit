@@ -114,7 +114,7 @@ pub enum NoSecret {
 
 /// The desktop's keyring as the agent sees it: one secret that belongs to
 /// this application, the same at every call.
-pub trait SecretSource {
+pub trait SecretSource: Send {
     fn secret(&self) -> Result<Zeroizing<Vec<u8>>, NoSecret>;
 }
 

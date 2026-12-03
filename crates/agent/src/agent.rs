@@ -28,11 +28,13 @@ use serde::{Deserialize, Serialize};
 
 pub use control::{ControlError, Request, Response, request};
 pub use engine::Timing;
-pub use host::{HostError, InstanceLock, run};
+pub use host::{HostError, InstanceLock, Service, run, serve};
 pub use keys::{AccountRecord, KeyError, NoSecret, SecretSource, StateDir};
 pub use local_state::{Issue, StateError};
 pub use roots::RootError;
 pub use setup::{Server, SetupError, claim_account, enroll_device};
+
+pub use crate::activity::{Activity, WorkingOn};
 
 use crate::account_client::{AccountClient, Session};
 use crate::connection::Connection;
@@ -126,6 +128,10 @@ pub struct Status {
     /// Unix seconds of the server's clock.
     pub next_removal_at: Option<i64>,
     pub issues: Vec<Issue>,
+    /// The file being read at this moment. Only a running agent's own
+    /// process knows.
+    #[serde(default)]
+    pub working_on: Option<WorkingOn>,
 }
 
 #[derive(Debug)]
@@ -311,6 +317,12 @@ impl Agent {
             wake = wake.min(self.next_lifecycle_at.max(now));
         }
         Ok(wake.min(self.next_rescan_at))
+    }
+
+    /// What the agent is reading right now, and the way to interrupt it,
+    /// for another thread.
+    pub fn activity(&self) -> Activity {
+        self.engine.activity.clone()
     }
 
     /// The descriptor that becomes readable when a watched folder changes,
@@ -734,6 +746,7 @@ impl Agent {
             pending_versions: state.integer("pending_versions")?.unwrap_or(0) as u64,
             next_removal_at: state.integer("next_removal_at")?,
             issues,
+            working_on: self.engine.activity.working_on(),
         })
     }
 }
