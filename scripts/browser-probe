@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/*
+ * Opens a URL in headless Chrome with a fresh profile and prints the page's
+ * `data-*` attributes on <html> as JSON once a given one appears.
+ *
+ *   scripts/browser-probe --wait-for kdfMs [--timeout 60] [--screenshot FILE.png] URL
+ *
+ * It speaks the DevTools protocol directly (Node's built-in fetch and
+ * WebSocket), so it needs no package. Chrome's --dump-dom cannot be used for
+ * timings: it needs --virtual-time-budget, under which the page's clock is
+ * not the wall clock.
+ */
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+function usage() {
+  console.error("usage: browser-probe --wait-for DATASET_KEY [--timeout SECONDS] [--screenshot FILE.png] URL");
+  process.exit(2);
+}
+
+const args = process.argv.slice(2);
+let waitFor = null;
+let timeoutSeconds = 60;
+let screenshot = null;
+let url = null;
+while (args.length > 0) {
+  const arg = args.shift();
+  if (arg === "--wait-for") waitFor = args.shift();
+  else if (arg === "--timeout") timeoutSeconds = Number(args.shift());
+  else if (arg === "--screenshot") screenshot = args.shift();
+  else if (url === null && !arg.startsWith("--")) url = arg;
+  else usage();
+}
+if (!waitFor || !url || !Number.isFinite(timeoutSeconds) || screenshot === undefined) usage();
+
+const profile = await mkdtemp(join(tmpdir(), "bakkit-browser-"));
+const chrome = spawn(
+  process.env.CHROME ?? "google-chrome",
+  ["--headless=new", "--no-first-run", "--disable-extensions", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"],
+  { stdio: "ignore" },
+);
+
+async function debuggingPort() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const [port] = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n");
+      if (port) return Number(port);
+    } catch {
+      // Chrome has not written the file yet.
+    }
+    await sleep(100);
+  }
+  throw new Error("Chrome did not open a debugging port");
+}
+
+let nextCallId = 1;
+
+function call(socket, method, params) {
+  return new Promise((resolve, reject) => {
+    const id = nextCallId++;
+    const onMessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id !== id) return;
+      socket.removeEventListener("message", onMessage);
+      if (message.error || message.result.exceptionDetails) reject(new Error(JSON.stringify(message)));
+      else resolve(message.result);
+    };
+    socket.addEventListener("message", onMessage);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(socket, expression) {
+  return (await call(socket, "Runtime.evaluate", { expression, returnByValue: true })).result.value;
+}
+
+let exitCode = 1;
+try {
+  const port = await debuggingPort();
+  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json();
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve);
+    socket.addEventListener("error", () => reject(new Error("cannot connect to the page")));
+  });
+
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  let state = {};
+  while (Date.now() < deadline) {
+    state = JSON.parse(await evaluate(socket, "JSON.stringify({ ...document.documentElement.dataset })"));
+    if (waitFor in state) {
+      exitCode = 0;
+      break;
+    }
+    await sleep(200);
+  }
+  console.log(JSON.stringify(state));
+  if (screenshot) {
+    const { data } = await call(socket, "Page.captureScreenshot", { format: "png" });
+    await writeFile(screenshot, Buffer.from(data, "base64"));
+  }
+  if (exitCode !== 0) console.error(`browser-probe: no data attribute "${waitFor}" within ${timeoutSeconds} s`);
+  socket.close();
+} catch (error) {
+  exitCode = 1;
+  console.error(`browser-probe: ${error.message}`);
+} finally {
+  chrome.kill();
+  await sleep(300);
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+process.exit(exitCode);

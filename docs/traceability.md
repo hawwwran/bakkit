@@ -46,18 +46,18 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 
 | ID | Milestone | Test | Latest result |
 |---|---|---|---|
-| C01 | M1 |  | not implemented |
-| C02 | M1 |  | not implemented |
-| C03 | M1 |  | not implemented |
-| C04 | M1 |  | not implemented |
-| C05 | M1 |  | not implemented |
-| C06 | M1 |  | not implemented |
-| C07 | M1 |  | not implemented |
-| C08 | M3 |  | not implemented |
-| C09 | M1 |  | not implemented |
+| C01 | M1 | `crates/core/src/phrase.rs`, `crates/core/tests/format_fixtures.rs`, `crates/wasm/tests/parity.rs` | pass (2026-12-03): 8 published 256-bit vectors both ways, pinned word list, random round trips natively and in WebAssembly with the system CSPRNG |
+| C02 | M1 | `crates/core/src/phrase.rs`, `crates/core/src/envelope.rs` | pass (2026-12-03): bad checksum refused; other valid words fail authentication and yield no secrets |
+| C03 | M1 | `crates/core/src/{aead,object,envelope,end_to_end}.rs`, `crates/agent/src/restore_to_disk.rs` | pass (2026-12-03): every bit of a blob, each field of an envelope and each stored object; a failed restore publishes no file. 128-bit tag only |
+| C04 | M1 | `crates/core/src/{object,envelope,end_to_end}.rs` | pass (2026-12-03): other account, repository, epoch, type, ID; swapped blobs; reordered, repeated, dropped and wrong-length chunk references |
+| C05 | M1 | `crates/core/src/envelope.rs` | pass (2026-12-03): 1 TiB, `u32::MAX` and zero parameters refused before the KDF runs; in-range changes fail authentication |
+| C06 | M1 | `crates/core/src/object.rs` | pass (2026-12-03): a 256 MiB DEFLATE bomb is cut off at the declared length |
+| C07 | M1, M3 | `crates/core/src/end_to_end.rs` | core level pass (2026-12-03): no canary from content, names, paths or link targets in any stored object or ID. Server database, logs and request payloads: M3 |
+| C08 | M1, M3 | `crates/core/src/end_to_end.rs` | core level pass (2026-12-03): words, public IDs and stored objects restore the bytes. Tree and history through a real server: M3 |
+| C09 | M1, M2 | `crates/core/src/envelope.rs` | pass (2026-12-03) for the client half: rewrap keeps data ciphertext, the old envelope with the old words still opens. Server keeping the envelopes protected data needs: M2 |
 | C10 | M5 |  | not implemented |
-| C11 | M1 |  | not implemented |
-| C12 | M1 |  | not implemented |
+| C11 | M1 | `crates/core/src/{aead,object,end_to_end}.rs`, `fixtures/format-v1/reference.php` | pass (2026-12-03): encryption boundary instrumented in test builds; retries, 4 concurrent devices, repair and rewrap; ledger checked against the per-key rules; the PHP implementation recomputes every nonce of the Rust-sealed fixture |
+| C12 | M1, M3 | `crates/core/src/{envelope,end_to_end}.rs` | pass (2026-12-03) for objects and envelope: no secret in the dump, guessed words and keys fail closed. Auth data in the dump: M3 |
 
 ## Q: Quota, storage and transactional correctness
 

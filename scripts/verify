@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Local verification entry point: ./scripts/verify --milestone M0
+# Local verification entry point: ./scripts/verify --milestone M1
 #
 # Brings up an isolated copy of the development stack on a free loopback port,
-# runs every automated check of the milestone and tears the stack down again.
+# runs every automated check of the milestone and of the milestones before it
+# (their checks are the regression suite) and tears the stack down again.
 # A missing prerequisite or a failed or skipped required check makes the exit
 # status non-zero: the verifier never reports success because Docker or a
 # browser was unavailable.
@@ -18,8 +19,17 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# Compilers, test binaries and the browser of this run share one memory cap
+# without swap, so a step that runs away is killed here and does not push the
+# desktop into its out-of-memory killer. Containers have their own limits in
+# dev/compose.yaml. Without a systemd user session (CI) the run is not capped.
+if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet true 2>/dev/null; then
+    exec systemd-run --user --scope --quiet -p MemoryMax="${BAKKIT_MEMORY_MAX:-6G}" -p MemorySwapMax=0 \
+        env BAKKIT_VERIFY_CAPPED=1 "$ROOT/scripts/verify" "$@"
+fi
+
 usage() {
-    echo "Usage: scripts/verify --milestone M0 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -34,7 +44,11 @@ while [[ $# -gt 0 ]]; do
         *) usage ;;
     esac
 done
-[[ "$MILESTONE" == "M0" ]] || { echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2; }
+case "$MILESTONE" in
+    M0|M1) ;;
+    *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
+esac
+LEVEL="${MILESTONE#M}"
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG_DIR="$ROOT/docs/evidence/logs"
@@ -243,15 +257,91 @@ check_browser_loads_wasm() {
     done
 }
 
+# Every test docs/evidence/required-tests.toml lists for this milestone must
+# have run and passed: a test that was renamed away or deleted fails the run.
+check_required_tests() {
+    local results="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
+    cargo test --locked -j 2 -p bakkit-core -p bakkit-agent >"$results" 2>&1 || { cat "$results"; return 1; }
+    python3 - "$LEVEL" "$results" <<'PY'
+import sys, tomllib
+from pathlib import Path
+
+level = int(sys.argv[1])
+passed = set()
+for line in Path(sys.argv[2]).read_text().splitlines():
+    if line.startswith("test ") and line.endswith(" ... ok"):
+        passed.add(line[len("test "):-len(" ... ok")])
+required = [
+    test for test in tomllib.loads(Path("docs/evidence/required-tests.toml").read_text())["test"]
+    if int(test["milestone"][1:]) <= level
+]
+missing = [test for test in required if test["name"] not in passed]
+for test in missing:
+    print(f"required test did not pass: {test['acceptance']} {test['name']}")
+print(f"{len(required) - len(missing)} of {len(required)} required tests passed")
+sys.exit(1 if missing or not required else 0)
+PY
+}
+
+# The independent PHP implementation, on the pinned PHP image, must still
+# produce the committed vectors and must open what the Rust core sealed.
+check_reference_implementation() {
+    local reference=/srv/bakkit/fixtures/format-v1/reference.php
+    compose exec -T php php "$reference" vectors | cmp - fixtures/format-v1/vectors.json \
+        || { echo "reference.php no longer produces fixtures/format-v1/vectors.json"; return 1; }
+    compose exec -T php php "$reference" check /srv/bakkit/fixtures/format-v1/rust-objects.json
+}
+
+check_wasm_parity() {
+    local output
+    output="$(CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="$ROOT/.tools/bin/wasm-bindgen-test-runner" \
+        cargo test --locked -j 2 -p bakkit-wasm --target wasm32-unknown-unknown --test parity 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output"
+    grep -q 'test result: ok. 3 passed; 0 failed; 0 ignored' <<<"$output"
+}
+
+check_large_round_trip() {
+    local output
+    output="$(BAKKIT_LARGE_TEST_MIB=1024 cargo test --locked -j 2 --release -p bakkit-core \
+        --test large_round_trip -- --nocapture 2>&1)" || { echo "$output"; return 1; }
+    echo "$output"
+    grep -q '^large round trip: 1024 MiB' <<<"$output"
+}
+
+# Recorded, and bounded so that a profile nobody could wait for is noticed.
+# The profile itself is fixed by the format; these checks never lower it.
+check_native_kdf_cost() {
+    local output milliseconds peak
+    output="$(cargo run --locked -j 2 --release -q -p bakkit-cli -- measure-kdf)" || return 1
+    echo "$output"
+    grep -qx 'profile: argon2id memory_kib=65536 iterations=3 parallelism=1' <<<"$output" || return 1
+    milliseconds="$(sed -n 's/^kdf_ms: //p' <<<"$output")"
+    peak="$(sed -n 's/^peak_rss_kib: //p' <<<"$output")"
+    [[ "$milliseconds" -ge 1 && "$milliseconds" -le 5000 && "$peak" -ge 65536 && "$peak" -le 131072 ]]
+}
+
+check_browser_kdf_cost() {
+    local state milliseconds memory
+    state="$(scripts/browser-probe --wait-for kdfMs --timeout 90 "$BASE/?measure=kdf")" || { echo "$state"; return 1; }
+    echo "$state"
+    milliseconds="$(jq -r .kdfMs <<<"$state")"
+    memory="$(jq -r .wasmMemoryBytes <<<"$state")"
+    echo "browser: argon2id 64 MiB, 3 iterations: $milliseconds ms per derivation, WASM memory $memory bytes"
+    [[ "$milliseconds" -ge 1 && "$milliseconds" -le 20000 && "$memory" -ge 67108864 && "$memory" -le 268435456 ]]
+}
+
+# Real-environment checks of this milestone and of earlier ones that are not
+# recorded as passed, one per line, prefixed with the milestone they belong to.
 pending_manual_checks() {
-    python3 - "$MILESTONE" <<'PY'
+    python3 - "$LEVEL" <<'PY'
 import sys, tomllib
 from pathlib import Path
 
 checks = tomllib.loads(Path("docs/evidence/manual-checks.toml").read_text())["check"]
 for check in checks:
-    if check["milestone"] == sys.argv[1] and check["status"] != "passed":
-        print(f"{check['id']}: {check['title']} [{check['status']}]")
+    if int(check["milestone"][1:]) <= int(sys.argv[1]) and check["status"] != "passed":
+        print(f"{check['milestone']} {check['id']}: {check['title']} [{check['status']}]")
 PY
 }
 
@@ -280,6 +370,17 @@ step "cron runner advances the heartbeat" check_cron_runner
 step "rust cli against the php server" check_cli_against_server
 step "fresh browser loads the wasm core" check_browser_loads_wasm
 
+if [[ "$LEVEL" -ge 1 ]]; then
+    step "M1 required acceptance tests ran and passed" check_required_tests
+    step "M1 independent php implementation agrees in both directions" check_reference_implementation
+    step "M1 clippy for the browser target" cargo clippy --locked -j 2 -p bakkit-wasm \
+        --target wasm32-unknown-unknown --all-targets -- -D warnings
+    step "M1 webassembly produces and accepts the same bytes" check_wasm_parity
+    step "M1 1 GiB file streams in bounded memory" check_large_round_trip
+    step "M1 native argon2id cost" check_native_kdf_cost
+    step "M1 browser argon2id cost, fresh profile" check_browser_kdf_cost
+fi
+
 say
 say "automated checks: $PASSED passed, $FAILED failed, 0 skipped"
 for name in "${FAILED_NAMES[@]:-}"; do
@@ -287,6 +388,7 @@ for name in "${FAILED_NAMES[@]:-}"; do
 done
 
 PENDING="$(pending_manual_checks)" || { say "cannot read docs/evidence/manual-checks.toml"; exit 1; }
+OWN_PENDING="$(grep "^$MILESTONE " <<<"$PENDING" || true)"
 if [[ -n "$PENDING" ]]; then
     say "real-environment checks not passed yet:"
     while IFS= read -r line; do say "  $line"; done <<<"$PENDING"
@@ -296,12 +398,16 @@ if [[ "$FAILED" -gt 0 ]]; then
     say "RESULT: FAILED"
     exit 1
 fi
-if [[ -n "$PENDING" ]]; then
+if [[ -n "$OWN_PENDING" ]]; then
     if [[ "$AUTOMATED_ONLY" == 1 ]]; then
         say "RESULT: automated checks passed; milestone $MILESTONE is NOT complete (manual checks pending)"
         exit 0
     fi
     say "RESULT: milestone $MILESTONE is NOT complete (manual checks pending)"
     exit 1
+fi
+if [[ -n "$PENDING" ]]; then
+    say "RESULT: milestone $MILESTONE passed its own checks; an earlier milestone still has real-environment checks pending"
+    exit 0
 fi
 say "RESULT: milestone $MILESTONE passed"

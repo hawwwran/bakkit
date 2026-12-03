@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Lean over fast: this project is built on a desktop that runs other things.
+# Two compiler jobs and two test threads keep the peak memory of a build or a
+# test run in the hundreds of megabytes; the test suite is not slower for it.
+[build]
+jobs = 2
+
+[env]
+RUST_TEST_THREADS = "2"

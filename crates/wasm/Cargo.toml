@@ -15,5 +15,11 @@ bakkit-core.workspace = true
 bakkit-protocol.workspace = true
 wasm-bindgen.workspace = true
 
+# The parity tests exist only for the browser target.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen-test.workspace = true
+
 [lints]
 workspace = true

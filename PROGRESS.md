@@ -8,8 +8,9 @@ next. Details per milestone are in `docs/evidence/`.
 | Milestone | State |
 |---|---|
 | M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 6 real-environment checks pending |
-| M1 Format and crypto | In progress |
-| M2 to M9 | Not started |
+| M1 Format and crypto | Automated checks pass (28/28, the 21 of M0 included). C10 and the server halves of C07, C08, C09 and C12 are carried to M2, M3 and M5 |
+| M2 Accounts and authorization | Next |
+| M3 to M9 | Not started |
 
 ## M0
 
@@ -45,14 +46,36 @@ Decisions taken without asking, all reversible:
 - Format v1 design: one AES-256-GCM key per object ID, nonce derived from the
   encrypted input, raw DEFLATE, FastCDC (ADR 0007).
 
+## M1
+
+Verified with:
+
+```
+scripts/verify --milestone M1 --automated-only   # 28 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence, measurements and what is carried forward:
+[docs/evidence/M1.md](docs/evidence/M1.md).
+
+Decisions taken without asking, all reversible before real data exists:
+
+- Format v1 as in ADR 0007, with the manifest rules added to its section 7
+  during implementation.
+- A second implementation of the format in PHP (`fixtures/format-v1/reference.php`)
+  as the source of known-answer vectors.
+- Restore to disk never overwrites and refuses paths through symlinks.
+
+Open question for the owner, not blocking: file names that are not valid
+UTF-8 cannot be stored in a format v1 manifest. Options are to skip and
+report them (current intent) or to change the path field to raw bytes before
+any real backup exists.
+
 ## Next step
 
-M1: implement ADR 0007 in `bakkit-core` (canonical encoding, recovery phrase,
-envelope, object encryption, chunking, manifests, restore), with acceptance
-tests C01 to C06, C09, C11 and C12 at core level, published vectors, the same
-tests on wasm32, property tests of the parsers, and measured Argon2id cost
-native and in the browser. C07, C08 and C10 need the server path and the
-agent and stay with M3 and M5.
+M2: accounts and authorization. Start with the ADR for gate G6 (canonical
+signed messages, roles, credential delegation), then the server tables and
+endpoints for claim, challenge and envelope retrieval, the Rust client for
+them, and acceptance tests A01 to A14.
 
 ## Resuming
 

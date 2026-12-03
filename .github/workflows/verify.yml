@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  m0:
+  automated:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -26,8 +26,8 @@ jobs:
           wasm_bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
           cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version "$wasm_bindgen"
           (cd web && npm ci)
-      - name: Verify M0 (automated checks)
-        run: scripts/verify --milestone M0 --automated-only
+      - name: Verify up to M1 (automated checks)
+        run: scripts/verify --milestone M1 --automated-only
       - name: Keep the verifier log
         if: always()
         # actions/upload-artifact v7.0.2 (2026-10-07), pinned by commit.

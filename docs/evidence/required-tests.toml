@@ -1,0 +1,311 @@
+# Tests a milestone's verification requires to have run and passed.
+# scripts/verify fails when one of them is missing from the test output, so a
+# test cannot be dropped or renamed away without this file saying so.
+# `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
+# test stands for.
+
+[[test]]
+acceptance = "C01"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::published_bip39_vectors_encode_and_decode"
+
+[[test]]
+acceptance = "C01"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::the_word_list_is_the_pinned_english_list"
+
+[[test]]
+acceptance = "C01"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::generated_secrets_round_trip_through_their_words"
+
+[[test]]
+acceptance = "C01"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::generated_secrets_differ"
+
+[[test]]
+acceptance = "C01"
+milestone = "M1"
+package = "bakkit-core"
+name = "recovery_words_match_published_vectors_and_round_trip"
+
+[[test]]
+acceptance = "C02"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::a_changed_word_fails_the_checksum"
+
+[[test]]
+acceptance = "C02"
+milestone = "M1"
+package = "bakkit-core"
+name = "phrase::tests::malformed_phrases_are_rejected_with_the_reason"
+
+[[test]]
+acceptance = "C02"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::another_recovery_secret_does_not_open_the_envelope"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "aead::tests::any_flipped_bit_and_any_truncated_tag_fail_authentication"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::any_flipped_bit_in_a_blob_is_rejected"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::truncated_and_extended_blobs_are_rejected"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::a_flipped_bit_in_any_field_is_rejected"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::a_flipped_bit_in_any_object_fails_the_restore"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::a_late_failure_is_an_error_even_though_output_was_written"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::a_failed_restore_publishes_nothing"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::an_object_does_not_open_under_another_account_repository_type_or_id"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::a_validly_encrypted_chunk_under_the_wrong_id_is_rejected"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::the_envelope_opens_only_for_its_account_repository_and_epoch"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::swapped_objects_fail_authentication"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::an_authentic_manifest_that_does_not_fit_its_chunks_is_refused"
+
+[[test]]
+acceptance = "C04"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::a_chunk_list_that_differs_from_its_reference_is_refused"
+
+[[test]]
+acceptance = "C05"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::out_of_range_cost_parameters_are_refused_before_any_work"
+
+[[test]]
+acceptance = "C05"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::changed_cost_parameters_within_range_fail_authentication"
+
+[[test]]
+acceptance = "C05"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::wrong_length_magic_and_kdf_are_refused"
+
+[[test]]
+acceptance = "C06"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::a_decompression_bomb_is_rejected_at_the_declared_length"
+
+[[test]]
+acceptance = "C06"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::content_shorter_than_declared_and_unknown_compression_are_rejected"
+
+[[test]]
+acceptance = "C07"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::stored_objects_contain_no_plaintext_canaries"
+
+[[test]]
+acceptance = "C08"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::recovery_needs_only_the_words_and_what_the_server_holds"
+
+[[test]]
+acceptance = "C09"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::rewrapping_keeps_the_secrets_and_does_not_revoke_the_old_envelope"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "aead::tests::the_audit_ledger_detects_reuse_with_a_different_input"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::sealing_again_and_sealing_on_another_device_give_the_same_blob"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::a_different_input_under_the_same_object_id_gets_a_different_nonce"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::every_object_id_and_type_has_its_own_key"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::concurrent_sealing_is_deterministic_and_never_reuses_a_nonce"
+
+[[test]]
+acceptance = "C11"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::retries_concurrent_devices_repairs_and_rewraps_never_reuse_a_nonce"
+
+[[test]]
+acceptance = "C12"
+milestone = "M1"
+package = "bakkit-core"
+name = "envelope::tests::the_envelope_contains_no_secret_in_the_clear"
+
+[[test]]
+acceptance = "C12"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::a_full_server_dump_does_not_contain_what_decrypts_it"
+
+[[test]]
+acceptance = "vectors"
+milestone = "M1"
+package = "bakkit-core"
+name = "reference_vectors_from_the_php_implementation_hold"
+
+[[test]]
+acceptance = "vectors"
+milestone = "M1"
+package = "bakkit-core"
+name = "sealed_objects_are_the_committed_fixture"
+
+[[test]]
+acceptance = "vectors"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::object_keys_match_the_reference_vectors"
+
+[[test]]
+acceptance = "round trips"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::files_of_every_size_round_trip"
+
+[[test]]
+acceptance = "round trips"
+milestone = "M1"
+package = "bakkit-core"
+name = "end_to_end::a_large_file_uses_chunk_lists_and_round_trips"
+
+[[test]]
+acceptance = "round trips"
+milestone = "M1"
+package = "bakkit-core"
+name = "a_large_file_streams_through_backup_and_restore_in_bounded_memory"
+
+[[test]]
+acceptance = "parser fuzzing"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::arbitrary_bytes_never_open"
+
+[[test]]
+acceptance = "parser fuzzing"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::a_corrupted_blob_never_opens"
+
+[[test]]
+acceptance = "parser fuzzing"
+milestone = "M1"
+package = "bakkit-core"
+name = "manifest::tests::whatever_decodes_is_valid_and_canonical"
+
+[[test]]
+acceptance = "parser fuzzing"
+milestone = "M1"
+package = "bakkit-core"
+name = "manifest::tests::a_mutated_manifest_is_refused_or_canonical"
+
+[[test]]
+acceptance = "parser fuzzing"
+milestone = "M1"
+package = "bakkit-core"
+name = "manifest::tests::arbitrary_chunk_list_bytes_never_panic"
+
+[[test]]
+acceptance = "published vectors"
+milestone = "M1"
+package = "bakkit-core"
+name = "aead::tests::published_aes_256_gcm_vectors_hold"
+
+[[test]]
+acceptance = "published vectors"
+milestone = "M1"
+package = "bakkit-core"
+name = "object::tests::published_hkdf_sha256_vector_holds"
+
+[[test]]
+acceptance = "C03"
+milestone = "M1"
+package = "bakkit-agent"
+name = "restore_to_disk::tests::a_file_that_appears_during_the_restore_is_not_overwritten"
