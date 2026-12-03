@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Local development and CI stack: nginx + PHP-FPM + MariaDB + a cron runner.
 # Bound to loopback only. Production is shared hosting without Docker.
+# Every service has a memory limit and no swap on top of it: the stack runs
+# next to a desktop session and must fail inside its container before it
+# takes memory from that.
 name: bakkit-dev
 
 services:
   db:
+    mem_limit: 768m
+    memswap_limit: 768m
     image: mariadb:10.11.18@sha256:8020e05c4c498d06c87f0a1db010eb79bd6f8fb30e9b763d4690c34ce1e61008
     environment:
       MARIADB_DATABASE: bakkit
@@ -21,6 +26,8 @@ services:
       retries: 40
 
   php:
+    mem_limit: 512m
+    memswap_limit: 512m
     build:
       context: ./docker
       dockerfile: php.Dockerfile
@@ -42,6 +49,8 @@ services:
       dockerfile: php.Dockerfile
     # The shell loop is PID 1 and would ignore the stop signal without an init.
     init: true
+    mem_limit: 256m
+    memswap_limit: 256m
     environment:
       BAKKIT_CONFIG: /srv/bakkit/dev/config.dev.php
       BAKKIT_CRON_INTERVAL: ${BAKKIT_CRON_INTERVAL:-60}
@@ -52,6 +61,8 @@ services:
         condition: service_healthy
 
   web:
+    mem_limit: 128m
+    memswap_limit: 128m
     image: nginx:1.30.6-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
     ports:
       - "127.0.0.1:${BAKKIT_DEV_PORT:-18480}:8080"

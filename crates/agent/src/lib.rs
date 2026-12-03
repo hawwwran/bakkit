@@ -4,7 +4,9 @@
 //! CLI drive this crate; neither talks to the server on its own.
 
 mod http;
+mod restore_to_disk;
 mod server_url;
 
 pub use http::{FetchError, fetch_capabilities};
+pub use restore_to_disk::{RestoreToDiskError, restore_to_directory};
 pub use server_url::{LoopbackHttp, ServerUrl, ServerUrlError};

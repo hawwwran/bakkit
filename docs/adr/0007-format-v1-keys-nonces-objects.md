@@ -1,8 +1,8 @@
 # ADR 0007: Repository format v1: canonical encoding, keys, nonces, objects, envelope
 
 Status: accepted (2026-12-03). Settles gate G5. Normative for `bakkit-core`.
-Known-answer vectors computed by an independent implementation are added
-under `fixtures/format-v1/` with the M1 code and then belong to this decision.
+The known-answer vectors under `fixtures/format-v1/`, computed by an
+independent PHP implementation, belong to this decision.
 
 Primitives come from maintained libraries only: AES-256-GCM (`aes-gcm`),
 HKDF-SHA-256 (`hkdf`), HMAC-SHA-256 (`hmac`), SHA-256 (`sha2`), Argon2id
@@ -98,7 +98,7 @@ Per-key limits, checked by the model test for C11:
 
 | Limit | Value | Reason |
 |---|---|---|
-| input per encryption | at most 16 MiB (`MAX_OBJECT_INPUT`) | far below the GCM limit of 2^36 − 32 bytes per nonce |
+| input per encryption | at most 16 MiB (`aead::MAX_INPUT`) | far below the GCM limit of 2^36 − 32 bytes per nonce |
 | distinct inputs under one object key | at most 2^20 by design, in practice a handful | a 96-bit PRF output collides with probability below 2^-57 at 2^20 inputs |
 | objects per `content_master` | unbounded | HKDF outputs are independent per `info` |
 
@@ -129,7 +129,8 @@ u32 format (1) ‖ fixed[16] account_id ‖ fixed[16] repository_id ‖ u8 type 
 Reading an object, in this order, stopping at the first failure:
 
 1. Length within the bound for its type; magic, type and compression known;
-   `plain_len` within the bound for its type.
+   `plain_len` within the bound for its type; the input length equal to
+   `plain_len` without compression and shorter than `plain_len` with it.
 2. AES-GCM decryption with the AAD built from the expected account,
    repository, type and ID.
 3. Decompression into a buffer capped at `plain_len`; the result must be
@@ -139,8 +140,8 @@ Reading an object, in this order, stopping at the first failure:
 No plaintext leaves the function unless all four steps passed.
 
 Bounds: chunk plaintext at most 4 MiB; manifest and chunk-list plaintext at
-most 8 MiB; compressed input at most `plain_len` (compression is used only
-when it makes the input smaller, otherwise the object is stored with
+most 8 MiB; compressed input shorter than `plain_len` (compression is used
+only when it makes the input smaller, otherwise the object is stored with
 compression 0).
 
 ## 6. Chunking and compression
@@ -174,6 +175,23 @@ chunk_list_ref  = fixed[16] chunk_list_id ‖ u32 chunk_count ‖ u64 plain_byte
 
 A chunk list's plaintext is
 `"bakkit/v1/chunk-list" 0x00 ‖ list<chunk_ref>` with 1 to 65536 entries.
+
+Rules a writer follows and a reader enforces, each a reason to reject:
+
+- A `chunk_ref` has `plain_len` from 1 to 4 MiB. An empty file has no chunks.
+- A `chunk_list_ref` has `chunk_count` from 1 to 65536 and `plain_bytes`
+  between `chunk_count` and `chunk_count` times 4 MiB.
+- `size` equals the sum of the `plain_len` (layout 0) or `plain_bytes`
+  (layout 1) values.
+- A symlink (kind 2) has a target of 1 to 4096 bytes without NUL, `size` 0,
+  `content_sha256` of the empty string and no chunks. A file (kind 1) has an
+  empty `symlink_target`.
+- A writer uses layout 0 up to 4096 chunks and layout 1 above. A reader
+  accepts either layout for any count within the bounds.
+
+`relative_path` is UTF-8. A file name that is not valid UTF-8 cannot be
+represented in format v1; what the agent does with one (skip and report) is
+decided with the scanner in M3.
 
 Restoring a file checks, besides every object: each chunk's length equals its
 `plain_len`, each list's count and byte total equal its reference, the lengths

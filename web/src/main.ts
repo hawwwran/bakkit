@@ -15,11 +15,27 @@ function show(state: "ready" | "failed", text: string): void {
   status!.textContent = text;
 }
 
+// `?measure=kdf` times the recovery key derivation on this device and puts
+// the result in `data-kdf-ms` and `data-wasm-memory-bytes`.
+const measureKdf = new URLSearchParams(location.search).get("measure") === "kdf";
+
+function send(request: WorkerRequest): void {
+  worker.postMessage(request);
+}
+
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
 worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
   const reply = event.data;
   if (reply.kind === "versions") {
     show("ready", `Recovery engine loaded: repository format ${reply.repositoryFormat}, API ${reply.api}.`);
+    if (measureKdf) {
+      send({ kind: "measure-kdf" });
+    }
+  } else if (reply.kind === "kdf-measured") {
+    const milliseconds = Math.round(reply.millisecondsPerDerivation);
+    document.documentElement.dataset["kdfMs"] = String(milliseconds);
+    document.documentElement.dataset["wasmMemoryBytes"] = String(reply.wasmMemoryBytes);
+    status!.textContent = `Unlocking with recovery words takes about ${milliseconds} ms on this device.`;
   } else {
     show("failed", `The recovery engine could not start: ${reply.reason}`);
   }
@@ -27,5 +43,4 @@ worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => {
 worker.addEventListener("error", (event) => {
   show("failed", `The recovery engine could not start: ${event.message}`);
 });
-const request: WorkerRequest = { kind: "versions" };
-worker.postMessage(request);
+send({ kind: "versions" });

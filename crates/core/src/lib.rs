@@ -6,6 +6,43 @@
 //! not depend on GUI, filesystem-watch, HTTP or other platform crates. The
 //! browser recovery app and the desktop client share it; neither may carry a
 //! second implementation of the format or the cryptography.
+//!
+//! The format is specified in `docs/adr/0007-format-v1-keys-nonces-objects.md`.
+
+mod aead;
+mod backup;
+mod chunking;
+mod encoding;
+#[cfg(test)]
+mod end_to_end;
+mod envelope;
+mod ids;
+mod manifest;
+mod object;
+mod phrase;
+mod random;
+mod restore;
+mod secrets;
+
+pub use backup::{BackupError, FileEntry, ObjectSink, back_up_file, back_up_symlink};
+pub use chunking::{AVERAGE_CHUNK_LEN, Chunker, MIN_CHUNK_LEN};
+pub use encoding::DecodeError;
+pub use envelope::{
+    ENVELOPE_LEN, EnvelopeBinding, EnvelopeError, KdfParams, open_envelope, read_kdf_params,
+    seal_envelope,
+};
+pub use ids::{
+    AccountId, ChunkId, ChunkListId, FileId, ManifestId, ObjectId, ObjectType, RepositoryId, RootId,
+};
+pub use manifest::{
+    ChunkLayout, ChunkListRef, ChunkRef, FileKind, FileManifest, ManifestError, PathError,
+    validate_relative_path,
+};
+pub use object::{MAX_CHUNK_LEN, OpenError, Repository, SealError};
+pub use phrase::{PhraseError, RECOVERY_WORD_COUNT, RecoverySecret};
+pub use random::{OsRandom, RandomSource};
+pub use restore::{Inconsistency, ObjectSource, RestoreError, read_manifest, restore_content};
+pub use secrets::RepositorySecrets;
 
 /// Version of the on-server repository format this build reads and writes.
 /// Versioned separately from the HTTP API (`bakkit_protocol::API_VERSION`).

@@ -14,8 +14,8 @@ open decisions are in [gates.md](gates.md).
 |---|---|---|---|---|
 | MUST-01 | Full local Linux application in Rust; no Tauri, Electron or desktop webview [1] | P01, P04, build checks | M0, M6 | skeleton builds |
 | MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | open |
-| MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | open |
-| MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | open |
+| MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); version retention open |
+| MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | core level done (M1); server path open |
 | MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | open |
 | MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | dev stack only |
 | MUST-07 | AGPL-3.0-or-later: LICENSE, SPDX identifiers, THIRD_PARTY_NOTICES, license review, SBOM, corresponding-source links in desktop and web [1] | P04, verifier header check | M0, M9 | LICENSE and SPDX headers done |
@@ -24,17 +24,17 @@ open decisions are in [gates.md](gates.md).
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
-| MUST-10 | Client-generated random 256-bit secrets; AES-256-GCM for content and recovery protection; full 128-bit tag [2.1, 6] | C03, C04, C11 | M1 | open |
-| MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | open |
-| MUST-12 | Confidentiality holds when the whole server dump leaks [2.1] | C12 | M1, M3 | open |
+| MUST-10 | Client-generated random 256-bit secrets; AES-256-GCM for content and recovery protection; full 128-bit tag [2.1, 6] | C03, C04, C11 | M1 | format v1 core: done and tested (M1) |
+| MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | client half done (M1); server path open |
+| MUST-12 | Confidentiality holds when the whole server dump leaks [2.1] | C12 | M1, M3 | objects and envelope done (M1); auth data open |
 | MUST-13 | No claim of absolute or whole-application post-quantum security; limits of a compromised host stated honestly [2.1, 2.2] | threat model review | M9 | open |
-| MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | open |
-| MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | open |
+| MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | done and tested (M1) |
+| MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | binding and KDF bounds done (M1); retrieval and rate limits open |
 | MUST-16 | Secrets never in URLs, logs, telemetry, crash reports or shell arguments [5] | C07, W07, URL policy tests | M0 onward | server URL with credentials refused |
 | MUST-17 | Unattended start through the Secret portal and keyring; locked or missing keyring means LOCKED, never a plaintext fallback [5] | C10, P01 | M5 | open |
-| MUST-18 | The same key and nonce never encrypt different input, across retries, concurrent writers, repairs and rewraps [6] | C11 | M1 | open |
+| MUST-18 | The same key and nonce never encrypt different input, across retries, concurrent writers, repairs and rewraps [6] | C11 | M1 | done and tested (M1) |
 | MUST-19 | Objects are immutable; no overwrite of ciphertext, manifest or catalog under an existing ID [6] | Q04 | M3 | open |
-| MUST-20 | Restore verifies AEAD, lengths, chunk IDs and order and the whole-file digest before publishing a file [6] | C03, C04, C06 | M1 | open |
+| MUST-20 | Restore verifies AEAD, lengths, chunk IDs and order and the whole-file digest before publishing a file [6] | C03, C04, C06 | M1 | done and tested (M1) |
 
 ## Accounts and authorization
 

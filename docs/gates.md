@@ -10,7 +10,7 @@ gate. Source: plan section 17 and the milestone table in section 15.
 | G2 | Exact hosting limits: SQL server and version, cron availability and interval, request size and time limits, storage path outside the web root | Supported-version claims, upload chunk limits (M3), P06 | Owner runs `server/tools/hosting-probe.php` on the host and reports the SQL version and cron options | open |
 | G3 | Supported POSIX metadata: are xattrs and ACLs in scope beyond mode and mtime? | Manifest format details (M1), agent scanning (M5) | Owner decision; default is mode and mtime only | open |
 | G4 | Desktop and portal support matrix: do folder grants from the file chooser persist and allow recursive background access; Secret and Background portals; tray hosts | Flatpak as the packaging choice (M5, M6, M8) | Portal spike run on GNOME, Cinnamon and KDE (`M0-PORTAL-*` manual checks) | open |
-| G5 | Normative object key derivation, nonce allocation and per-key limits | M1 encryption code | | settled: [ADR 0007](adr/0007-format-v1-keys-nonces-objects.md); its known-answer vectors arrive with the M1 implementation |
+| G5 | Normative object key derivation, nonce allocation and per-key limits | M1 encryption code | | settled: [ADR 0007](adr/0007-format-v1-keys-nonces-objects.md), with known-answer vectors in `fixtures/format-v1/` |
 | G6 | Canonical signed messages, roles and credential delegation format | M2 authentication code | ADR written before M2 | open |
 | G7 | Browser export limits: streaming memory budget and the batch size of the no-install fallback | M7 exit | Measurements in M7 | open |
 | G8 | Final publisher namespace | Packaging | | settled: `com.hawwwran.bakkit`, [ADR 0004](adr/0004-application-id.md) |

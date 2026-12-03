@@ -7,5 +7,26 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+bip39.workspace = true
+fastcdc.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+miniz_oxide.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+
+# In the browser the only randomness is crypto.getRandomValues.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[dev-dependencies]
+proptest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
 [lints]
 workspace = true

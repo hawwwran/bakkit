@@ -40,8 +40,21 @@ ashpd = { version = "=0.14.0", default-features = false, features = [
     "secret",
 ] }
 tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
-sha2 = "=0.11.1"
 wasm-bindgen = "=0.2.130"
+
+# Format v1 primitives (docs/adr/0007-format-v1-keys-nonces-objects.md).
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
+bip39 = { version = "=3.0.0", default-features = false, features = ["std", "zeroize"] }
+fastcdc = "=5.0.0"
+getrandom = "=0.4.3"
+hkdf = "=0.13.0"
+hmac = "=0.13.0"
+miniz_oxide = "=0.9.1"
+sha2 = "=0.11.1"
+zeroize = "=1.9.1"
+proptest = "=1.12.0"
+wasm-bindgen-test = "=0.3.80"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -53,3 +66,20 @@ unimplemented = "deny"
 
 [profile.release]
 lto = "thin"
+
+# The tests run the real KDF (64 MiB Argon2id) and encrypt megabytes; the
+# inner loops of these crates are unusably slow without optimization.
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.fastcdc]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
