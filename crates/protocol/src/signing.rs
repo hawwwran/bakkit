@@ -270,6 +270,18 @@ impl ChallengeBinding {
                 3
             }
             Operation::CancelClosure => 4,
+            Operation::ScheduleRemoval { version_id } => {
+                parameters.extend_from_slice(version_id);
+                5
+            }
+            Operation::RecallVersion { version_id } => {
+                parameters.extend_from_slice(version_id);
+                6
+            }
+            Operation::ReleaseHold { version_id } => {
+                parameters.extend_from_slice(version_id);
+                7
+            }
         };
         Message(
             CanonicalWriter::new("bakkit/v1/operation")
@@ -361,7 +373,7 @@ impl Commit<'_> {
 }
 
 /// What the management key can authorize. None of these sets a policy value
-/// or removes data.
+/// or removes data: the most one of them does is start the server's delay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
     EnrollDevice {
@@ -376,6 +388,19 @@ pub enum Operation {
         deletion_protection_days: u32,
     },
     CancelClosure,
+    /// Starts the deletion-protection delay for one version.
+    ScheduleRemoval {
+        version_id: [u8; 16],
+    },
+    /// Takes a pending version out of removal and holds it.
+    RecallVersion {
+        version_id: [u8; 16],
+    },
+    /// Ends a hold: the version is normal history again if the retention
+    /// policy keeps it, and starts a full delay otherwise.
+    ReleaseHold {
+        version_id: [u8; 16],
+    },
 }
 
 #[cfg(test)]
@@ -521,6 +546,30 @@ mod tests {
                 1,
                 &Operation::RevokeDevice {
                     device_key_id: KeyId::from_bytes([2; 16]),
+                },
+            ),
+            base.operation(
+                1,
+                &Operation::ScheduleRemoval {
+                    version_id: [1; 16],
+                },
+            ),
+            base.operation(
+                1,
+                &Operation::ScheduleRemoval {
+                    version_id: [2; 16],
+                },
+            ),
+            base.operation(
+                1,
+                &Operation::RecallVersion {
+                    version_id: [1; 16],
+                },
+            ),
+            base.operation(
+                1,
+                &Operation::ReleaseHold {
+                    version_id: [1; 16],
                 },
             ),
         ];

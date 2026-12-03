@@ -21,6 +21,11 @@ final class FixedClock implements Clock
         return $this->now;
     }
 
+    public function moveTo(string $utc): void
+    {
+        $this->now = new \DateTimeImmutable($utc, new \DateTimeZone('UTC'));
+    }
+
     public function advanceSeconds(int $seconds): void
     {
         $this->now = $this->now->modify(sprintf('%+d seconds', $seconds));

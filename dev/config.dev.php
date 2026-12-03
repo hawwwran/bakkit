@@ -27,6 +27,9 @@ return [
         ['handle' => 'quota', 'alias' => 'quota', 'quota_bytes' => 4 << 20],
         ['handle' => 'canary', 'alias' => 'canary'],
         ['handle' => 'empty', 'alias' => 'empty'],
+        ['handle' => 'resave', 'alias' => 'resave'],
+        ['handle' => 'lifecycle', 'alias' => 'lifecycle'],
+        ['handle' => 'exit', 'alias' => 'exit'],
         ['handle' => 'cli', 'alias' => 'cli'],
     ],
     // The verifier and the client tests send bursts from one address.

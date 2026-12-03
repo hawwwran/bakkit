@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::hex::{Hex, HexBytes};
+use crate::lifecycle::{RemovalReason, VersionState};
 use crate::signing::{SIGNATURE_LEN, VersionEntry};
 
 /// Limits of one plan request and of one object (ADR 0009, section 3).
@@ -189,6 +190,10 @@ pub struct VersionRecord {
     pub key_id: Hex<16>,
     /// Server time of receipt, UTC, `YYYY-MM-DD hh:mm:ss.ffffff`.
     pub received_at: String,
+    pub state: VersionState,
+    pub reason: Option<RemovalReason>,
+    /// When a pending version may be removed, Unix seconds of the server's clock.
+    pub eligible_at: Option<i64>,
 }
 
 impl VersionRecord {
@@ -298,8 +303,18 @@ mod tests {
             "root_id": "03".repeat(16), "kind": "tombstone", "manifest_id": null,
             "reference_digest": null, "key_id": "04".repeat(16),
             "received_at": "2026-01-01 12:00:00.000000",
+            "state": "pending", "reason": "source_deleted", "eligible_at": 1_769_817_600,
+            "deletion_generation": 1,
         }))
         .unwrap();
+        assert_eq!(
+            (record.state, record.reason, record.eligible_at),
+            (
+                VersionState::Pending,
+                Some(RemovalReason::SourceDeleted),
+                Some(1_769_817_600)
+            )
+        );
         assert_eq!(record.content(), None);
         assert_eq!(record.file_id(), FileId::from_bytes([2; 16]));
     }

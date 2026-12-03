@@ -14,7 +14,7 @@ open decisions are in [gates.md](gates.md).
 |---|---|---|---|---|
 | MUST-01 | Full local Linux application in Rust; no Tauri, Electron or desktop webview [1] | P01, P04, build checks | M0, M6 | skeleton builds |
 | MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | upload to a configured server done (M3, command line); watching folders open (M5) |
-| MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); versions kept and restorable by commit done (M3); retention rules open (M4) |
+| MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); versions kept and restorable by commit done (M3); retention rules done and switched off (M4, gate G1) |
 | MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | done (M3): no canary in the traffic, the database, the storage or the logs |
 | MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | open |
 | MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | dev stack only |
@@ -43,7 +43,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-30 | Stable account and repository IDs separate from the public alias; rename keeps identity [4.1] | A07 | M2 | done and tested (M2) |
 | MUST-31 | Exactly one implicit account when none is configured; configuration errors after initialization fail closed [4.1] | A11 | M2 | done and tested (M2) |
 | MUST-32 | First claim of a pre-authorized account needs no invite or password; unknown aliases cannot create accounts; claim is atomic [4.2] | A01, A02 | M2 | done and tested (M2) |
-| MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | keys, sessions and envelope isolated (M2); stored data and delayed deletion open |
+| MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | done (M4): keys, sessions and envelope isolated (M2); the old repository is quarantined for the delay and purged then. No way back for the old owner during the quarantine (ADR 0010, section 15) |
 | MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | done and tested (M2); on the real host still `M0-HOST-PROBE` |
 | MUST-35 | Production HTTPS mandatory; HTTP only in explicit loopback development mode [4.3] | agent URL tests | M0 | done for the client |
 | MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | done and tested for the account, session and device routes (M2); later routes join the role tests as they appear |
@@ -52,20 +52,20 @@ open decisions are in [gates.md](gates.md).
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
-| MUST-40 | Retention is computed by the server from server time and opaque IDs; clients cannot shorten protection [7] | R07, R10, R11, R12 | M4 | open |
-| MUST-41 | Removing a watched folder never schedules deletion; only an explicit committed tombstone denotes source deletion [7] | R09, D16, F04 | M4, M5 | open |
-| MUST-42 | No client-facing operation immediately destroys committed data: removal, retention, GC, closure, admin API reset and envelope retirement are all delayed by server policy [8.1] | D01, D02, D06, D09, R11 | M4 | open |
-| MUST-43 | The delay is server configuration (14 to 30 days); a later reduction never shortens an established deadline [8.1] | D07 | M0, M4 | range validation done |
-| MUST-44 | Pending, held and closure-frozen data stays recoverable and counts toward quota; full quota never accelerates cleanup [8.1, 9] | D08, Q12 | M3, M4 | reservations stay charged and a full quota refuses only new data (M3); pending, held and frozen data open (M4) |
-| MUST-45 | Recall creates a hold that the next retention scan cannot undo; recall is valid until the purge transition and then answers TOO_LATE [8.2] | D03, D05 | M4 | open |
-| MUST-46 | Account closure blocks writes, keeps recovery, and is cancellable until purge begins; cancellation does not re-enable devices [8.3] | D10 to D13, D17, A14, W11 | M4, M7 | open |
-| MUST-47 | Destructive GC suspends on a suspicious clock jump [12] | D18 | M4 | open |
+| MUST-40 | Retention is computed by the server from server time and opaque IDs; clients cannot shorten protection [7] | R07, R10, R11, R12 | M4 | done (M4); automatic pruning is off until gate G1 is settled |
+| MUST-41 | Removing a watched folder never schedules deletion; only an explicit committed tombstone denotes source deletion [7] | R09, D16, F04 | M4, M5 | server done (M4): only a committed tombstone starts anything, and no route schedules for a root; the agent's half open (M5) |
+| MUST-42 | No client-facing operation immediately destroys committed data: removal, retention, GC, closure, admin API reset and envelope retirement are all delayed by server policy [8.1] | D01, D02, D06, D09, R11 | M4 | done (M4) |
+| MUST-43 | The delay is server configuration (14 to 30 days); a later reduction never shortens an established deadline [8.1] | D07 | M0, M4 | done (M4) |
+| MUST-44 | Pending, held and closure-frozen data stays recoverable and counts toward quota; full quota never accelerates cleanup [8.1, 9] | D08, Q12 | M3, M4 | done (M4) |
+| MUST-45 | Recall creates a hold that the next retention scan cannot undo; recall is valid until the purge transition and then answers TOO_LATE [8.2] | D03, D05 | M4 | done (M4) |
+| MUST-46 | Account closure blocks writes, keeps recovery, and is cancellable until purge begins; cancellation does not re-enable devices [8.3] | D10 to D13, D17, A14, W11 | M4, M7 | done (M4) on the server and the command line; browser export during a pending closure open (M7) |
+| MUST-47 | Destructive GC suspends on a suspicious clock jump [12] | D18 | M4 | done (M4): a step of more than 24 hours between two cron runs stops removal until the administrator confirms the clock |
 
 ## Storage and quota
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
-| MUST-50 | Per-account quota and global cap over physical ciphertext, protected data, metadata, temporary files and reservations [9] | Q01, Q02, Q12 | M3 | done (M3) for stored objects, their rows and reservations; protected data open (M4) |
+| MUST-50 | Per-account quota and global cap over physical ciphertext, protected data, metadata, temporary files and reservations [9] | Q01, Q02, Q12 | M3 | done (M4): stored objects, their rows, reservations and pending, held, frozen and quarantined data |
 | MUST-51 | A file is protected only after server commit acknowledgment; an acknowledged commit survives crashes [9, 10] | Q05, Q06 | M3 | done (M3) |
 | MUST-52 | Private storage outside the web root; direct URL fetch cannot bypass authorization [12] | verifier private-path check, P06 | M0, M8 | dev stack check done |
 | MUST-53 | Corruption is detected and reported; repair of unique historical data is not promised [13] | W12, scrub tests | M3, M7 | a lost object is detected, reported and kept on record (M3); scrub and browser report open (M7) |

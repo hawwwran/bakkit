@@ -6,6 +6,7 @@ namespace Bakkit\Server;
 
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Api\AccountApi;
+use Bakkit\Server\Api\LifecycleApi;
 use Bakkit\Server\Api\StorageApi;
 use Bakkit\Server\Auth\Scope;
 use Bakkit\Server\Diagnostics\Diagnostics;
@@ -26,6 +27,8 @@ final class App
     private ?AccountApi $accountApi = null;
     private ?Services $services = null;
     private ?StorageApi $storageApi = null;
+    private ?StorageServices $storage = null;
+    private ?LifecycleApi $lifecycleApi = null;
 
     public function __construct(
         private readonly Config $config,
@@ -74,6 +77,7 @@ final class App
         $account = '/api/v1/accounts/{account_id}';
         $api = $this->accountApi(...);
         $storage = $this->storageApi(...);
+        $lifecycle = $this->lifecycleApi(...);
         $session = fn (Scope $scope, \Closure $handler): \Closure =>
             fn (Request $request, array $path): Response =>
                 $handler($api()->authenticate($request, $path['account_id'], $scope), $request, $path);
@@ -91,8 +95,8 @@ final class App
             new Route('GET', "$account/devices", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $api()->devices($s))),
             new Route('POST', "$account/devices", Access::Signature, fn (Request $r, array $p): Response => $api()->enrollDevice($r, $p)),
             new Route('POST', "$account/devices/{key_id}/revoke", Access::Signature, fn (Request $r, array $p): Response => $api()->revokeDevice($r, $p)),
-            new Route('POST', "$account/closure/schedule", Access::Signature, fn (Request $r, array $p): Response => $api()->scheduleClosure($r, $p)),
-            new Route('POST', "$account/closure/cancel", Access::Signature, fn (Request $r, array $p): Response => $api()->cancelClosure($r, $p)),
+            new Route('POST', "$account/closure/schedule", Access::Signature, fn (Request $r, array $p): Response => $lifecycle()->scheduleClosure($r, $p)),
+            new Route('POST', "$account/closure/cancel", Access::Signature, fn (Request $r, array $p): Response => $lifecycle()->cancelClosure($r, $p)),
             new Route('POST', "$upload/plan", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->plan($s, $r, $p))),
             new Route('POST', "$upload/objects/{type}/{object_id}", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->storeObject($s, $r, $p))),
             new Route('POST', "$upload/commit", Access::BackupSession, $session(Scope::Backup, fn ($s, $r, $p): Response => $storage()->commit($s, $r, $p))),
@@ -100,6 +104,14 @@ final class App
             new Route('GET', "$account/versions", Access::ReadSession, $session(Scope::Read, fn ($s, $r): Response => $storage()->versions($s, $r))),
             new Route('GET', "$account/objects/{type}/{object_id}", Access::ReadSession, $session(Scope::Read, fn ($s, $r, $p): Response => $storage()->object($s, $p))),
             new Route('GET', "$account/usage", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $storage()->usage($s))),
+            new Route('POST', "$account/versions/{version_id}/removal", Access::Signature, fn (Request $r, array $p): Response => $lifecycle()->scheduleRemoval($r, $p)),
+            new Route('POST', "$account/versions/{version_id}/recall", Access::Signature, fn (Request $r, array $p): Response => $lifecycle()->recall($r, $p)),
+            new Route('POST', "$account/versions/{version_id}/release", Access::Signature, fn (Request $r, array $p): Response => $lifecycle()->releaseHold($r, $p)),
+            new Route('GET', "$account/lifecycle", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $lifecycle()->status($s))),
+            new Route('GET', "$account/events", Access::ReadSession, $session(Scope::Read, fn ($s, $r): Response => $lifecycle()->events($s, $r))),
+            new Route('POST', "$account/leases", Access::ReadSession, $session(Scope::Read, fn ($s): Response => $lifecycle()->openLease($s))),
+            new Route('POST', "$account/leases/{lease_id}/renew", Access::ReadSession, $session(Scope::Read, fn ($s, $r, $p): Response => $lifecycle()->renewLease($s, $p))),
+            new Route('POST', "$account/leases/{lease_id}/release", Access::ReadSession, $session(Scope::Read, fn ($s, $r, $p): Response => $lifecycle()->releaseLease($s, $p))),
         ];
     }
 
@@ -147,10 +159,34 @@ final class App
         );
     }
 
+    private function storage(): StorageServices
+    {
+        return $this->storage ??= new StorageServices($this->pdo(), $this->clock, $this->config, $this->services());
+    }
+
+    private function lifecycleApi(): LifecycleApi
+    {
+        $storage = $this->storage();
+        return $this->lifecycleApi ??= new LifecycleApi(
+            $this->clock,
+            $this->config->deletionProtectionDays,
+            $this->config->retentionEnabled,
+            $storage->quotaBytes,
+            $storage->lifecycle,
+            $storage->versionOperations,
+            $storage->closure,
+            $storage->leases,
+            $storage->events,
+            $storage->footprint,
+            $storage->usage,
+            $storage->clockGuard,
+        );
+    }
+
     private function storageApi(): StorageApi
     {
         if ($this->storageApi === null) {
-            $storage = new StorageServices($this->pdo(), $this->clock, $this->config, $this->services());
+            $storage = $this->storage();
             $this->storageApi = new StorageApi(
                 $storage->quotaBytes,
                 $storage->uploads,

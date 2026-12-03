@@ -15,7 +15,7 @@ use bakkit_core::{
     FileId, FileManifest, ManifestId, ObjectId, ObjectSource, ReferenceDigest, Repository,
     RestoreError, RootId, read_manifest,
 };
-use bakkit_protocol::{VersionKind, VersionRecord};
+use bakkit_protocol::{Hex, VersionKind, VersionRecord, VersionState};
 
 use crate::connection::Connection;
 use crate::http::FetchError;
@@ -33,11 +33,17 @@ impl ObjectSource for Connection<'_> {
 pub struct CatalogVersion {
     /// Orders all versions of the repository; assigned by the server.
     pub commit_seq: u64,
+    /// What the owner's operations on a version name it by.
+    pub version_id: Hex<16>,
     /// Server time of receipt as the server wrote it.
     pub received_at: String,
     pub root_id: RootId,
     pub file_id: FileId,
     pub change: Change,
+    /// Normal history, waiting to be removed, or held by the owner.
+    pub state: VersionState,
+    /// When a pending version may be removed, Unix seconds of the server's clock.
+    pub eligible_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,10 +211,13 @@ fn open_record(
     };
     Ok(CatalogVersion {
         commit_seq,
+        version_id: record.version_id,
         received_at: record.received_at.clone(),
         root_id: record.root_id(),
         file_id: record.file_id(),
         change,
+        state: record.state,
+        eligible_at: record.eligible_at,
     })
 }
 
@@ -266,7 +275,7 @@ mod tests {
                 ("null".to_owned(), "null".to_owned())
             };
             format!(
-                r#"{{"commit_seq":{commit_seq},"version_id":"{}","file_id":"{}","root_id":"{}","kind":"{kind}","manifest_id":{manifest_id},"reference_digest":{digest},"key_id":"{}","received_at":"2026-12-03 10:00:00.000000"}}"#,
+                r#"{{"commit_seq":{commit_seq},"version_id":"{}","file_id":"{}","root_id":"{}","kind":"{kind}","manifest_id":{manifest_id},"reference_digest":{digest},"key_id":"{}","received_at":"2026-12-03 10:00:00.000000","state":"retained","reason":null,"eligible_at":null,"deletion_generation":0}}"#,
                 format!("{commit_seq:02x}").repeat(16),
                 file.repeat(16),
                 "01".repeat(16),
@@ -351,7 +360,10 @@ mod tests {
         let (root_id, file_id) = (RootId::from_bytes([1; 16]), FileId::from_bytes([file; 16]));
         CatalogVersion {
             commit_seq,
+            version_id: Hex([commit_seq as u8; 16]),
             received_at: String::new(),
+            state: VersionState::Retained,
+            eligible_at: None,
             root_id,
             file_id,
             change: Change::Content {

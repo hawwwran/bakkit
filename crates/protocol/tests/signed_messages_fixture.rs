@@ -111,6 +111,27 @@ fn fixture() -> Value {
             json!(30),
         ),
         ("cancel_closure", Operation::CancelClosure, Value::Null),
+        (
+            "schedule_removal",
+            Operation::ScheduleRemoval {
+                version_id: [0x14; 16],
+            },
+            json!(hex(&[0x14; 16])),
+        ),
+        (
+            "recall_version",
+            Operation::RecallVersion {
+                version_id: [0x14; 16],
+            },
+            json!(hex(&[0x14; 16])),
+        ),
+        (
+            "release_hold",
+            Operation::ReleaseHold {
+                version_id: [0x18; 16],
+            },
+            json!(hex(&[0x18; 16])),
+        ),
     ]
     .map(|(name, operation, target)| {
         let message = binding(management).operation(generation, &operation);

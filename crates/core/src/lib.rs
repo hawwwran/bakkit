@@ -27,7 +27,7 @@ mod secrets;
 
 pub use backup::{
     BackupError, FileEntry, MAX_REFERENCES_PER_OBJECT, ObjectSink, SealedObject, back_up_file,
-    back_up_symlink,
+    back_up_symlink, content_sha256,
 };
 pub use chunking::{AVERAGE_CHUNK_LEN, Chunker, MIN_CHUNK_LEN};
 pub use encoding::{DecodeError, Writer as CanonicalWriter};

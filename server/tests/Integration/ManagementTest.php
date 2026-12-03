@@ -207,12 +207,23 @@ final class ManagementTest extends AccountTestCase
             ]);
             self::assertError(403, 'SCOPE_NOT_SUFFICIENT', $this->post($path, [], $tokens['read']), $route->pattern);
         }
-        $mutating = array_diff_key($changing, $uploading);
-        self::assertCount(4, $mutating, 'enroll, revoke, schedule closure, cancel closure');
+        // A lease delays removal for a bounded time and changes nothing
+        // else; whoever may read may take one.
+        $leasing = array_filter($changing, static fn (Route $route): bool => str_contains($route->pattern, '/leases'));
+        self::assertCount(3, $leasing, 'open, renew, release');
+        foreach ($leasing as $route) {
+            self::assertSame(Access::ReadSession, $route->access, $route->pattern);
+        }
+        $mutating = array_diff_key($changing, $uploading, $leasing);
+        self::assertCount(7, $mutating, 'enroll, revoke, schedule and cancel closure, schedule removal, recall, release');
 
         foreach ($mutating as $route) {
             self::assertSame(Access::Signature, $route->access, $route->pattern);
-            $path = strtr($route->pattern, ['{account_id}' => $account, '{key_id}' => bin2hex($owner->keyId(Role::Device))]);
+            $path = strtr($route->pattern, [
+                '{account_id}' => $account,
+                '{key_id}' => bin2hex($owner->keyId(Role::Device)),
+                '{version_id}' => str_repeat('ef', 16),
+            ]);
             foreach ($tokens as $who => $token) {
                 // A session token is not an authorization for an operation.
                 $response = $this->post($path, ['deletion_protection_days' => 30], $token);
@@ -263,6 +274,14 @@ final class ManagementTest extends AccountTestCase
             'GET /api/v1/accounts/{account_id}/versions',
             'GET /api/v1/accounts/{account_id}/objects/{type}/{object_id}',
             'GET /api/v1/accounts/{account_id}/usage',
+            'POST /api/v1/accounts/{account_id}/versions/{version_id}/removal',
+            'POST /api/v1/accounts/{account_id}/versions/{version_id}/recall',
+            'POST /api/v1/accounts/{account_id}/versions/{version_id}/release',
+            'GET /api/v1/accounts/{account_id}/lifecycle',
+            'GET /api/v1/accounts/{account_id}/events',
+            'POST /api/v1/accounts/{account_id}/leases',
+            'POST /api/v1/accounts/{account_id}/leases/{lease_id}/renew',
+            'POST /api/v1/accounts/{account_id}/leases/{lease_id}/release',
         ], $patterns, 'a new route belongs in this list and in the tests that walk the table');
     }
 

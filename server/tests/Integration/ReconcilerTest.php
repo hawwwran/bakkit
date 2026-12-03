@@ -217,14 +217,12 @@ final class ReconcilerTest extends StorageTestCase
         $client = $this->claimed();
         $token = $this->backupToken($client);
         [$chunk] = $this->backUp($client, $token, chunks: 1);
-        $reconciler = $this->storage()->reconciler;
         $row = $this->pdo->query(
             'SELECT o.repository_id, o.object_type, o.object_id, r.account_id FROM objects o
                JOIN repositories r ON r.repository_id = o.repository_id WHERE o.object_type = 1'
         )->fetch();
 
-        $finishPurge = new \ReflectionMethod($reconciler, 'finishPurge');
-        self::assertSame(0, $finishPurge->invoke($reconciler, $row));
+        self::assertSame(0, $this->storage()->purge->finish($row));
         $this->assertReadable($token, $chunk);
         $this->assertConsistent(settled: true);
     }

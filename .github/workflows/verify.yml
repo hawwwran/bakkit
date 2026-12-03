@@ -26,8 +26,8 @@ jobs:
           wasm_bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
           cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version "$wasm_bindgen"
           (cd web && npm ci)
-      - name: Verify up to M3 (automated checks)
-        run: scripts/verify --milestone M3 --automated-only
+      - name: Verify up to M4 (automated checks)
+        run: scripts/verify --milestone M4 --automated-only
       - name: Keep the verifier log
         if: always()
         # actions/upload-artifact v7.0.2 (2026-10-07), pinned by commit.

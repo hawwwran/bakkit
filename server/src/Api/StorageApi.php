@@ -10,6 +10,7 @@ use Bakkit\Server\Auth\SignedMessage;
 use Bakkit\Server\Http\Input;
 use Bakkit\Server\Http\Request;
 use Bakkit\Server\Http\Response;
+use Bakkit\Server\Lifecycle\VersionLifecycle;
 use Bakkit\Server\Storage\ObjectRef;
 use Bakkit\Server\Storage\ObjectStore;
 use Bakkit\Server\Storage\PlannedObject;
@@ -142,8 +143,8 @@ final class StorageApi
 
     public function versions(Session $session, Request $request): Response
     {
-        $after = self::queryInt($request, 'after', 0, PHP_INT_MAX, 0);
-        $limit = self::queryInt($request, 'limit', 1, Versions::MAX_PAGE, Versions::MAX_PAGE);
+        $after = Input::queryInt($request, 'after', 0, PHP_INT_MAX, 0);
+        $limit = Input::queryInt($request, 'limit', 1, Versions::MAX_PAGE, Versions::MAX_PAGE);
         $rows = $this->versions->page((string) $session->account->repositoryId, $after, $limit);
         return new Response(200, [
             'versions' => array_map(static fn (array $row): array => [
@@ -156,7 +157,7 @@ final class StorageApi
                 'reference_digest' => $row['reference_digest'] === null ? null : bin2hex((string) $row['reference_digest']),
                 'key_id' => bin2hex((string) $row['key_id']),
                 'received_at' => (string) $row['received_at'],
-            ], $rows),
+            ] + VersionLifecycle::describe($row), $rows),
             // More may follow exactly when the page is full.
             'more' => count($rows) === $limit,
         ]);
@@ -207,18 +208,6 @@ final class StorageApi
     /** @param array<string, string> $path */
     private static function id(array $path, string $name): string
     {
-        return Input::decodeHex($path[$name] ?? null, SignedMessage::ID_LEN) ?? throw new ApiError(404, 'NOT_FOUND');
-    }
-
-    private static function queryInt(Request $request, string $name, int $min, int $max, int $default): int
-    {
-        $value = $request->query[$name] ?? null;
-        if ($value === null) {
-            return $default;
-        }
-        if (!ctype_digit($value) || strlen($value) > 18 || (int) $value < $min || (int) $value > $max) {
-            throw ApiError::invalidRequest();
-        }
-        return (int) $value;
+        return Input::pathId($path, $name);
     }
 }

@@ -9,10 +9,47 @@ next. Details per milestone are in `docs/evidence/`.
 |---|---|
 | M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 6 real-environment checks pending |
 | M1 Format and crypto | Automated checks pass (28/28, the 21 of M0 included). C10 and the server halves of C07, C08, C09 and C12 are carried to M2, M3 and M5 |
-| M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A05, A06, A10, A12 and A14 that need object, recall or export routes are carried to M3, M4 and M7 |
-| M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). The parts of Q08, Q10 and Q12 that need deletion protection are carried to M4 |
-| M4 History and protected deletion | Next |
-| M5 to M9 | Not started |
+| M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A10 and A14 that need export are carried to M7 |
+| M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). Q08, Q10 and Q12 are finished in M4 |
+| M4 History and protected deletion | Automated checks pass (41/41, the 37 of M0 to M3 included). Automatic pruning is implemented and off until gate G1 is settled. The browser halves of D11 and A14 are carried to M7, the agent's half of D16 to M5 |
+| M5 Background agent | Next |
+| M6 to M9 | Not started |
+
+## Plan and where it stands
+
+The milestones of plan section 15, each with the slices it is built in. A
+box is ticked when the slice is in the repository with its tests passing; a
+milestone is ticked when `scripts/verify --milestone Mx --automated-only`
+passes on the committed tree. "owner" marks what only the owner can do.
+
+- [x] **M0 Contract and integration spikes** (automated part)
+  - [ ] owner: six real-environment checks, see "M0" below
+- [x] **M1 Format and crypto**
+- [x] **M2 Accounts and authorization**
+- [x] **M3 Transactional backup and restore**
+- [x] **M4 History and protected deletion**
+  - [x] server: retention policy, version states, collector, leases, closure, quarantine, clock guard, events, footprint
+  - [x] client: operations, status, events, leases in restore, command line
+  - [x] ADR 0010, API description, traceability, evidence
+  - [x] three review rounds and their fixes
+  - [x] verifier passes on the final tree; committed
+  - [ ] owner: gate G1 (retention windows), then switch retention on
+- [ ] **M5 Background agent** (F01 to F10, C10)
+  - [ ] ADR: roots, local state, queue, spool, keyring, single instance
+  - [ ] several roots with stable IDs; overlapping roots refused (F01)
+  - [ ] local state database: what was backed up, so unchanged files are not read again
+  - [ ] scanner rules: unavailable root is not a deletion (F04), symlinks (F05), cache exclusion (F08), file changing while read (F09)
+  - [ ] watcher with rescan on overflow (F02, F03)
+  - [ ] durable queue and bounded encrypted spool; offline and restart (F06)
+  - [ ] device enrollment and key in the keyring; locked keyring means LOCKED (C10)
+  - [ ] agent process: single instance, runs without the GUI, clean quit (F07)
+  - [ ] restore and archive path safety (F10)
+  - [ ] closure stops writes; lifecycle events reach the user
+  - [ ] verifier steps, evidence, commit
+- [ ] **M6 Desktop UX** (B01 to B03, P02, P03)
+- [ ] **M7 Browser recovery and account exit** (W01 to W12)
+- [ ] **M8 Distribution and actual hosting** (P01 to P07)
+- [ ] **M9 Release candidate**
 
 ## M0
 
@@ -33,7 +70,7 @@ Blocked on the owner or on other machines (none of it blocks M1 to M3):
    left for the owner.
 3. `M0-PORTAL-CINNAMON`, `M0-PORTAL-KDE`: the same on those desktops.
 4. `M0-SCREEN-READER`: Iced skeleton with Orca.
-5. `M0-GATE-RETENTION`: fixed buckets or rolling window (blocks pruning in M4 only).
+5. `M0-GATE-RETENTION`: fixed buckets or rolling window. The fixed-window policy is built and tested (M4) and stays off until this is settled.
 
 Decisions taken without asking, all reversible:
 
@@ -124,15 +161,55 @@ Open for the owner (none of it blocks M4):
 - A file name that is not UTF-8 is skipped and `bakkit backup` exits with an
   error (the question from M1).
 - A file whose latest version is unreadable is named by every later restore
-  until retention closes that history (M4).
+  until its owner asks for the removal of that version (`bakkit remove-version`).
+
+## M4
+
+Verified with:
+
+```
+scripts/verify --milestone M4 --automated-only   # 41 passed, 0 failed, 0 skipped, exit 0
+```
+
+Run `20261203T211949Z`. Inside it: PHPUnit 268 tests, the seven live tests of
+`crates/agent/tests/storage_flows.rs`, the command line walk through
+removal, recall, release, closure and cancellation, and a check that the
+server of the run removed nothing before a deadline.
+
+Evidence, limits found and what is carried forward: [docs/evidence/M4.md](docs/evidence/M4.md).
+Design: [ADR 0010](docs/adr/0010-history-and-protected-deletion.md).
+
+Decisions taken without asking, all reversible before real backups exist:
+
+- Retention, version states, collection, leases, closure, quarantine and the
+  clock guard as in ADR 0010.
+- Automatic pruning is off by default until gate G1 is settled. A server of
+  this state removes a version only when its owner asked and the delay is
+  over.
+- Removing one version is a signed operation that starts the delay; while a
+  closure is pending, operations on single versions are refused.
+- A closed account stays unclaimable until the administrator resets its
+  claim. A reset cannot be undone; the old repository is kept for the delay.
+- A clock step of more than 24 hours between two cron runs stops removal
+  until `php bin/admin.php accept-clock --yes`. A host that was down for
+  more than a day stops the same way.
+
+Open for the owner (none of it blocks M5):
+
+- Gate G1: confirm the fixed 24-hour windows or ask for a rolling one.
+- Plan section 4.2 wants a way back for the old owner of a reset account
+  during the quarantine, or an administrator's undo. Neither exists.
+- The command line cannot enroll a device, so after `cancel-closure` an
+  existing state directory cannot back up again. Enrollment comes with the
+  agent in M5.
 
 ## Next step
 
-M4, history and protected deletion (R01 to R12, D01 to D18): read its part
-of `IMPLEMENTATION_PLAN.md` and `ACCEPTANCE_TESTS.md`, write the ADR for
-retention, tombstones, the pending and held lifecycle, recall and bounded
-collection, then the server side first. Gate G1 (`M0-GATE-RETENTION`) is
-still open and decides the pruning buckets.
+M5, the background agent (F01 to F10 and C10): read its part of
+`IMPLEMENTATION_PLAN.md` and `ACCEPTANCE_TESTS.md`, then several roots,
+watching and rescanning, a durable queue, the bounded encrypted spool and
+the unattended keyring, with device enrollment and the events of ADR 0010
+shown to the user. Gates G3 (metadata) and G4 (portals) touch it.
 
 ## Resuming
 

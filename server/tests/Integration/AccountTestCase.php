@@ -32,7 +32,7 @@ abstract class AccountTestCase extends DatabaseTestCase
      * minute than the default limits allow. The rate-limit test in
      * PublicSurfaceTest sets its own.
      */
-    private const ROOMY_LIMITS = ['rate_limits' => ['per_address_per_minute' => 10000, 'total_per_minute' => 10000]];
+    protected const ROOMY_LIMITS = ['rate_limits' => ['per_address_per_minute' => 10000, 'total_per_minute' => 10000]];
 
     protected function setUp(): void
     {

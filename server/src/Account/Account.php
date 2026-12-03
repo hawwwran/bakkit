@@ -17,6 +17,9 @@ final readonly class Account
         public ?string $repositoryId,
         public ?string $claimIdempotencyId,
         public ?string $claimRequest,
+        public ?string $closureScheduledAt = null,
+        public ?int $closureEligibleAt = null,
+        public int $closureGeneration = 0,
     ) {
     }
 
@@ -33,6 +36,9 @@ final readonly class Account
             $row['repository_id'] === null ? null : (string) $row['repository_id'],
             $row['claim_idempotency_id'] === null ? null : (string) $row['claim_idempotency_id'],
             $row['claim_request'] === null ? null : (string) $row['claim_request'],
+            $row['closure_scheduled_at'] === null ? null : (string) $row['closure_scheduled_at'],
+            ($row['closure_eligible_at'] ?? null) === null ? null : (int) $row['closure_eligible_at'],
+            (int) ($row['closure_generation'] ?? 0),
         );
     }
 }

@@ -8,8 +8,9 @@ namespace Bakkit\Server;
  * The periodic job a shared host runs through its cron panel. Each run does a
  * bounded amount of work and exits: there is no daemon and no long-lived
  * worker. A run removes what has expired on its own (challenges, session
- * tokens, rate-limit windows) and records that it happened; reservation
- * cleanup, retention and collection batches join it in later milestones.
+ * tokens, rate-limit windows), runs the batches `bin/cron.php` hands it
+ * (the reconciler, lease expiry and, behind the clock guard, retention and
+ * the collector) and records that it happened.
  */
 final class Cron
 {

@@ -150,7 +150,7 @@ final class Sessions
             return false;
         }
         return match ($account->state) {
-            AccountState::Unclaimed => false,
+            AccountState::Unclaimed, AccountState::Purging, AccountState::Closed => false,
             AccountState::Active => true,
             AccountState::ClosurePending => $key->role === Role::Read && $scope === Scope::Read,
         };

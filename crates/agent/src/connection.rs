@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use bakkit_core::{AccountId, ObjectId, SealedObject};
 use bakkit_protocol::{
-    CommitRequest, CommitResponse, Credential, MAX_OBJECT_BYTES, PlanRequest, PlanResponse, Scope,
-    StoredObjectResponse, Usage, VersionRecord, VersionsPage,
+    CommitRequest, CommitResponse, Credential, EventsPage, Hex, Lease, LifecycleEvent,
+    LifecycleStatus, MAX_OBJECT_BYTES, PlanRequest, PlanResponse, Scope, StoredObjectResponse,
+    Usage, VersionRecord, VersionsPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,9 @@ const RETRIES: u32 = 2;
 const RETRY_PAUSE: Duration = Duration::from_millis(500);
 /// A page of 1000 versions is about a third of this.
 const VERSIONS_BODY_LIMIT: u64 = 1024 * 1024;
+
+#[derive(Serialize)]
+struct NoParameters {}
 
 pub struct Connection<'a> {
     accounts: &'a AccountClient,
@@ -108,12 +112,48 @@ impl<'a> Connection<'a> {
     }
 
     pub fn usage(&mut self) -> Result<Usage, FetchError> {
-        self.send(|accounts, session| {
-            accounts.transport().get(
-                &accounts.account_endpoint(session.account_id, "usage"),
-                Some(session.token()),
-            )
-        })
+        self.get("usage")
+    }
+
+    /// What is retained, pending and held, the deadlines and the policy.
+    pub fn lifecycle(&mut self) -> Result<LifecycleStatus, FetchError> {
+        self.get("lifecycle")
+    }
+
+    /// What happened to the account's data after the event `after`, oldest
+    /// first. Zero asks for everything the server still has.
+    pub fn events_after(&mut self, mut after: u64) -> Result<Vec<LifecycleEvent>, FetchError> {
+        let mut events: Vec<LifecycleEvent> = Vec::new();
+        loop {
+            let page: EventsPage = self.get(&format!("events?after={after}"))?;
+            let last = page.events.last().map_or(after, |event| event.event_id);
+            // A page that does not move forward would loop for ever.
+            if page.more && last <= after {
+                return Err(FetchError::Status(502));
+            }
+            after = last;
+            events.extend(page.events);
+            if !page.more {
+                return Ok(events);
+            }
+        }
+    }
+
+    /// A request for a lease that is sent twice opens two. The second one
+    /// ends by itself within the hour.
+    pub(crate) fn open_lease(&mut self) -> Result<Lease, FetchError> {
+        self.post("leases", &NoParameters {})
+    }
+
+    pub(crate) fn renew_lease(&mut self, lease_id: Hex<16>) -> Result<Lease, FetchError> {
+        self.post(&format!("leases/{lease_id}/renew"), &NoParameters {})
+    }
+
+    pub(crate) fn release_lease(&mut self, lease_id: Hex<16>) -> Result<(), FetchError> {
+        #[derive(Deserialize)]
+        struct Released {}
+        self.post::<Released>(&format!("leases/{lease_id}/release"), &NoParameters {})
+            .map(drop)
     }
 
     pub(crate) fn plan(
@@ -148,12 +188,19 @@ impl<'a> Connection<'a> {
     }
 
     pub(crate) fn abort(&mut self, upload_id: &[u8; 16]) -> Result<(), FetchError> {
-        #[derive(Serialize)]
-        struct NoParameters {}
         #[derive(Deserialize)]
         struct Aborted {}
         self.post::<Aborted>(&upload_route(upload_id, "abort"), &NoParameters {})
             .map(drop)
+    }
+
+    fn get<T: serde::de::DeserializeOwned>(&mut self, route: &str) -> Result<T, FetchError> {
+        self.send(|accounts, session| {
+            accounts.transport().get(
+                &accounts.account_endpoint(session.account_id, route),
+                Some(session.token()),
+            )
+        })
     }
 
     fn post<T: serde::de::DeserializeOwned>(
@@ -388,6 +435,65 @@ mod tests {
             .unwrap();
         assert_eq!(object, whole.as_bytes());
         assert_eq!(requests.load(Ordering::SeqCst), 4);
+    }
+
+    fn event(event_id: u64) -> String {
+        format!(
+            r#"{{"event_id":{event_id},"kind":"removal_requested","reason":"requested","version_id":"{}","version_count":1,"eligible_at":9,"created_at":8}}"#,
+            "ab".repeat(16)
+        )
+    }
+
+    /// Serves the event list from `pages`, by the `after` a request names.
+    fn serving_events(pages: Vec<(u64, Vec<u64>, bool)>) -> AccountClient {
+        use crate::test_server::{account_route, sign_in};
+
+        let server = serve(move |request| {
+            if let Some(answer) = sign_in(request) {
+                return answer;
+            }
+            let route = account_route(request);
+            let Some((_, events, more)) = pages
+                .iter()
+                .find(|(after, ..)| route == format!("events?after={after}"))
+            else {
+                return refusal(404, "NOT_FOUND");
+            };
+            let events: Vec<String> = events.iter().copied().map(event).collect();
+            let body = format!(r#"{{"events":[{}],"more":{more}}}"#, events.join(","));
+            (200, body)
+        });
+        AccountClient::new(server, ServerId::from_bytes([1; 16]))
+    }
+
+    #[test]
+    fn events_are_read_page_after_page_from_the_last_one_seen() {
+        let client = serving_events(vec![(4, vec![5, 6], true), (6, vec![9], false)]);
+        let credential = Credential::from_seed(Role::Read, &[3; 32]);
+        let mut connection = open(&client, &credential);
+
+        let events = connection.events_after(4).unwrap();
+        let numbers: Vec<u64> = events.iter().map(|event| event.event_id).collect();
+        assert_eq!(numbers, [5, 6, 9]);
+        assert_eq!(events[0].kind, "removal_requested");
+        assert_eq!(events[0].version_id, Some(Hex([0xab; 16])));
+    }
+
+    #[test]
+    fn an_event_list_that_does_not_move_forward_is_an_error() {
+        for pages in [
+            vec![(0, vec![], true)],
+            vec![(0, vec![3], true), (3, vec![3], true)],
+        ] {
+            let client = serving_events(pages);
+            let credential = Credential::from_seed(Role::Read, &[3; 32]);
+            let mut connection = open(&client, &credential);
+            let outcome = connection.events_after(0);
+            assert!(
+                matches!(outcome, Err(FetchError::Status(502))),
+                "{outcome:?}"
+            );
+        }
     }
 
     #[test]

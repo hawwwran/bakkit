@@ -22,6 +22,12 @@ return [
     // Days before any committed data may be physically removed: 14 to 30.
     'deletion_protection_days' => 30,
 
+    // Whether old versions leave the normal history by themselves: the last
+    // ten of the current 24 hours, one per earlier day for 30 days and one
+    // older stay, the others wait out deletion_protection_days and are then
+    // removed. Off, every version stays until its owner asks for its removal.
+    'retention' => ['enabled' => false],
+
     // How much all accounts together may store, and how much free space of
     // the disk that holds storage_dir is left alone for SQL, logs and
     // recovery: below it the server takes no new uploads and still serves

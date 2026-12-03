@@ -203,7 +203,9 @@ even though the data itself verified.
 
 A version is unique by `version_id`. `commit_seq` is one counter per
 repository, assigned in the commit transaction; it orders versions for every
-later decision, and client clocks order nothing.
+later decision, and client clocks order nothing. The counter is kept with
+the repository and a number is given once: the number of a version that was
+removed (ADR 0010, section 4) does not come back.
 
 ## 7. Reconciler
 
@@ -246,7 +248,8 @@ holds those locks. Files below a directory that is no repository of this
 server are left alone.
 
 Purging of data that a version ever referred to belongs to deletion
-protection (M4) and is not done by this reconciler.
+protection ([ADR 0010](0010-history-and-protected-deletion.md), section 4)
+and is not done by this reconciler.
 
 ## 8. Reading
 
@@ -314,8 +317,8 @@ do the same to be safe:
   there and restore of everything else go on, and a restore names what it
   could not read. The next backup stores such a file as a new file, because
   its path was in the lost manifest; the unreadable version stays the last
-  one of the old file ID, so a restore keeps naming it. Closing such a
-  history is left to the retention rules of M4.
+  one of the old file ID, so a restore keeps naming it. Its owner can ask
+  for the removal of that version (ADR 0010, section 3).
 - A path holds one file. When the latest versions of several file IDs name
   the same path (the old manifest of the case above can be read again), the
   one committed last is the file: restore writes that one, and the next

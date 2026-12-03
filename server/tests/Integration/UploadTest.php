@@ -54,6 +54,10 @@ final class UploadTest extends StorageTestCase
             'reference_digest' => bin2hex($manifest['digest']),
             'key_id' => bin2hex($client->keyId(Role::Device)),
             'received_at' => '2026-01-01 12:00:00.000000',
+            'state' => 'retained',
+            'reason' => null,
+            'eligible_at' => null,
+            'deletion_generation' => 0,
         ]], $versions->body['versions']);
         foreach ($objects as $object) {
             $this->assertReadable($read, $object);

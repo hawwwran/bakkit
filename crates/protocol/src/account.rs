@@ -17,6 +17,24 @@ pub enum AccountState {
     Active,
     /// Backups and device sessions have stopped; reading and cancelling work.
     ClosurePending,
+    /// The closure's delay is over and the data is being removed. Nothing
+    /// can be read or cancelled.
+    Purging,
+    /// Removed. The alias stays taken until the server's administrator
+    /// resets the claim.
+    Closed,
+}
+
+impl fmt::Display for AccountState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unclaimed => "unclaimed",
+            Self::Active => "active",
+            Self::ClosurePending => "closure_pending",
+            Self::Purging => "purging",
+            Self::Closed => "closed",
+        })
+    }
 }
 
 /// What the public lookup says about an alias.
@@ -178,6 +196,10 @@ pub struct OperationResponse {
     pub generation: u64,
     pub device_key_id: Option<Hex<16>>,
     pub state: Option<AccountState>,
+    /// With a scheduled closure: when the server may begin to remove the
+    /// account, Unix seconds of its clock.
+    #[serde(default)]
+    pub eligible_at: Option<i64>,
 }
 
 /// The body of every refusal: a stable code and nothing about the server.
@@ -261,6 +283,19 @@ mod tests {
             serde_json::from_str::<Role>("\"management\"").unwrap(),
             Role::Management
         );
-        assert!(serde_json::from_str::<AccountState>("\"closed\"").is_err());
+        for (word, state) in [
+            ("unclaimed", AccountState::Unclaimed),
+            ("active", AccountState::Active),
+            ("closure_pending", AccountState::ClosurePending),
+            ("purging", AccountState::Purging),
+            ("closed", AccountState::Closed),
+        ] {
+            assert_eq!(
+                serde_json::from_str::<AccountState>(&format!("\"{word}\"")).unwrap(),
+                state
+            );
+            assert_eq!(state.to_string(), word);
+        }
+        assert!(serde_json::from_str::<AccountState>("\"deleted\"").is_err());
     }
 }

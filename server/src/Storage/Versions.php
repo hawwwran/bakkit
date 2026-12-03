@@ -16,13 +16,16 @@ final class Versions
     }
 
     /**
+     * A version whose removal has begun is not listed: its objects are going.
+     *
      * @return list<array<string, mixed>> rows with `commit_seq` above `$after`, ascending
      */
     public function page(string $repositoryId, int $after, int $limit): array
     {
         $select = $this->pdo->prepare(sprintf(
-            'SELECT commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest, key_id, received_at
-               FROM versions WHERE repository_id = ? AND commit_seq > ? ORDER BY commit_seq LIMIT %d',
+            "SELECT commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest, key_id, received_at,
+                    state, reason, eligible_at, deletion_generation
+               FROM versions WHERE repository_id = ? AND commit_seq > ? AND state <> 'purging' ORDER BY commit_seq LIMIT %d",
             max(1, min($limit, self::MAX_PAGE)),
         ));
         $select->execute([$repositoryId, $after]);

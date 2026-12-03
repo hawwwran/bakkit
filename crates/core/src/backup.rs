@@ -66,6 +66,21 @@ pub enum BackupError<E> {
     Seal(SealError),
 }
 
+/// The SHA-256 of `content` read to its end: what a file's manifest records
+/// as `content_sha256`.
+pub fn content_sha256(mut content: impl Read) -> io::Result<[u8; 32]> {
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match content.read(&mut buffer) {
+            Ok(0) => return Ok(digest.finalize().into()),
+            Ok(length) => digest.update(&buffer[..length]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Reads `content` to its end and stores it as one file version. The
 /// manifest is stored last, so a sink that failed half-way holds chunks that
 /// nothing refers to and never a manifest with missing chunks.

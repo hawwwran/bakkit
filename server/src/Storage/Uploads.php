@@ -6,6 +6,7 @@ namespace Bakkit\Server\Storage;
 
 use Bakkit\Server\Account\Accounts;
 use Bakkit\Server\Account\Keys;
+use Bakkit\Server\Account\Repositories;
 use Bakkit\Server\Account\Session;
 use Bakkit\Server\ApiError;
 use Bakkit\Server\Auth\SignedMessage;
@@ -48,6 +49,7 @@ final class Uploads
         private readonly int $globalLimitBytes,
         private readonly int $operationalReserveBytes,
         private readonly Accounts $accounts,
+        private readonly Repositories $repositories,
         private readonly Keys $keys,
         private readonly ObjectStore $store,
         private readonly Usage $usage,
@@ -216,9 +218,7 @@ final class Uploads
             }
 
             $this->checkVersions($repositoryId, $versions);
-            $next = $this->pdo->prepare('SELECT COALESCE(MAX(commit_seq), 0) + 1 FROM versions WHERE repository_id = ?');
-            $next->execute([$repositoryId]);
-            $first = (int) $next->fetchColumn();
+            $first = $this->repositories->takeCommitNumbers($repositoryId, count($versions));
             $insert = $this->pdo->prepare(
                 'INSERT INTO versions
                     (repository_id, commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest,
@@ -235,6 +235,10 @@ final class Uploads
                 ]);
             }
 
+            $this->markCommitted($repositoryId, array_values(array_filter(array_map(
+                static fn (VersionRequest $v): ?string => $v->kind === VersionRequest::KIND_CONTENT ? $v->manifestId : null,
+                $versions,
+            ))));
             $this->step('versions-inserted');
             $this->close($session->account->accountId, $upload, 'committed');
             $this->pdo->prepare(
@@ -258,6 +262,37 @@ final class Uploads
                 $this->close($session->account->accountId, $upload, 'aborted');
             }
         });
+    }
+
+    /**
+     * Closes every open upload of the account, for a caller that holds the
+     * account's row lock: an account whose closure is scheduled takes no
+     * further data, and what was reserved for it is free at once.
+     */
+    public function abortAll(string $accountId): void
+    {
+        $this->usage->lock($accountId);
+        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE account_id = ? AND state = 'open' FOR UPDATE");
+        $open->execute([$accountId]);
+        foreach ($open->fetchAll() as $upload) {
+            $this->close($accountId, $upload, 'aborted');
+        }
+    }
+
+    /**
+     * Removes every trace of the uploads of a repository that is purged as
+     * a whole. For a caller that holds the account's row lock and the
+     * usage locks.
+     */
+    public function forgetRepository(string $accountId, string $repositoryId): void
+    {
+        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE repository_id = ? AND state = 'open' FOR UPDATE");
+        $open->execute([$repositoryId]);
+        foreach ($open->fetchAll() as $upload) {
+            $this->close($accountId, $upload, 'aborted');
+        }
+        $this->pdo->prepare('DELETE FROM upload_objects WHERE repository_id = ?')->execute([$repositoryId]);
+        $this->pdo->prepare('DELETE FROM uploads WHERE repository_id = ?')->execute([$repositoryId]);
     }
 
     /**
@@ -423,6 +458,45 @@ final class Uploads
         // already reserved has to fit as well as the new batch.
         if ($this->store->freeBytes() - $usage['server']['reserved'] - $needed < $this->operationalReserveBytes) {
             throw new ApiError(507, 'STORAGE_UNAVAILABLE');
+        }
+    }
+
+    /**
+     * Records that versions refer to these manifests and to everything the
+     * manifests reach: from now on these objects are removed only by a
+     * collection that names them (ADR 0010, section 4). A manifest refers
+     * to chunks and chunk lists, a chunk list to chunks, so two steps down
+     * reach everything.
+     *
+     * @param list<string> $manifestIds
+     */
+    private function markCommitted(string $repositoryId, array $manifestIds): void
+    {
+        $manifest = $this->pdo->prepare(
+            'UPDATE objects SET committed = 1 WHERE repository_id = ? AND object_type = ? AND object_id = ? AND committed = 0'
+        );
+        $children = $this->pdo->prepare(
+            'UPDATE objects c JOIN object_references e
+                 ON e.repository_id = c.repository_id AND e.child_type = c.object_type AND e.child_id = c.object_id
+                SET c.committed = 1
+              WHERE e.repository_id = ? AND e.parent_type = ? AND e.parent_id = ? AND c.committed = 0'
+        );
+        $grandchildren = $this->pdo->prepare(
+            'UPDATE objects c
+               JOIN object_references lower
+                 ON lower.repository_id = c.repository_id AND lower.child_type = c.object_type AND lower.child_id = c.object_id
+               JOIN object_references upper
+                 ON upper.repository_id = lower.repository_id AND upper.child_type = lower.parent_type AND upper.child_id = lower.parent_id
+                SET c.committed = 1
+              WHERE upper.repository_id = ? AND upper.parent_type = ? AND upper.parent_id = ? AND c.committed = 0'
+        );
+        foreach ($manifestIds as $manifestId) {
+            $manifest->execute([$repositoryId, ObjectRef::MANIFEST, $manifestId]);
+            // A manifest committed before has had its objects marked then.
+            if ($manifest->rowCount() === 1) {
+                $grandchildren->execute([$repositoryId, ObjectRef::MANIFEST, $manifestId]);
+                $children->execute([$repositoryId, ObjectRef::MANIFEST, $manifestId]);
+            }
         }
     }
 

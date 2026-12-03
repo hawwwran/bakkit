@@ -41,13 +41,14 @@ final class PublicSurfaceTest extends AccountTestCase
             $routes,
             static fn (Route $route): bool => $route->access === Access::ReadSession || $route->access === Access::BackupSession,
         );
-        self::assertCount(9, $withSession);
+        self::assertCount(14, $withSession);
         foreach ($withSession as $route) {
             $path = strtr($route->pattern, [
                 '{account_id}' => $account,
                 '{upload_id}' => str_repeat('ab', 16),
                 '{type}' => '1',
                 '{object_id}' => str_repeat('cd', 32),
+                '{lease_id}' => str_repeat('ef', 16),
             ]);
             foreach ([null, str_repeat('00', 32), 'not-hex', bin2hex($client->keyId(Role::Read))] as $token) {
                 $response = $route->method === 'GET' ? $this->get($path, [], $token) : $this->post($path, [], $token);

@@ -41,6 +41,7 @@ final class Config
         public readonly int $requestsPerMinute,
         public readonly int $globalStorageLimitBytes,
         public readonly int $operationalReserveBytes,
+        public readonly bool $retentionEnabled,
     ) {
     }
 
@@ -123,7 +124,29 @@ final class Config
             self::requestLimit($values, 'total_per_minute', self::DEFAULT_REQUESTS_TOTAL),
             $globalLimit,
             $reserve,
+            self::retentionEnabled($values),
         );
+    }
+
+    /**
+     * Whether versions leave the normal history by the retention policy.
+     * Off unless the configuration says otherwise: the policy's windows are
+     * a draft the owner has not confirmed (gate G1), and without it every
+     * version stays until someone asks for its removal.
+     *
+     * @param array<array-key, mixed> $values
+     * @throws ConfigError
+     */
+    private static function retentionEnabled(array $values): bool
+    {
+        if (!array_key_exists('retention', $values)) {
+            return false;
+        }
+        $retention = $values['retention'];
+        if (!is_array($retention) || array_keys($retention) !== ['enabled'] || !is_bool($retention['enabled'])) {
+            throw new ConfigError('retention must be an array with the one entry enabled, true or false');
+        }
+        return $retention['enabled'];
     }
 
     /**

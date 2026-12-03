@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Local verification entry point: ./scripts/verify --milestone M3
+# Local verification entry point: ./scripts/verify --milestone M4
 #
 # Brings up an isolated copy of the development stack on a free loopback port,
 # runs every automated check of the milestone and of the milestones before it
@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2|M3 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3) ;;
+    M0|M1|M2|M3|M4) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -440,13 +440,16 @@ check_browser_kdf_cost() {
 # client restores tree and history (C08), a full quota and twenty backups at
 # once (Q01, Q02), and a recording of everything that crosses the wire (C07,
 # C12). The last one leaves the list that check_server_dump searches for.
+# The same run has M4's lifecycle over HTTP (R05, D01, D03, D10, D11). The
+# count is checked so that a test that was deleted or is no longer run with
+# `--ignored` fails the step.
 check_storage_flows() {
     local output
     output="$(BAKKIT_TEST_SERVER="$BASE" BAKKIT_TEST_NEEDLES="$STACK_DIR/needles.tsv" \
         cargo test --locked -j 2 -p bakkit-agent --test storage_flows -- --ignored 2>&1)" \
         || { echo "$output"; return 1; }
     echo "$output" | tee -a "$LIVE_RESULTS"
-    grep -q 'test result: ok. 4 passed; 0 failed' <<<"$output"
+    grep -q 'test result: ok. 7 passed; 0 failed' <<<"$output"
 }
 
 # C07 and C12, the server's half: what somebody who copied the whole server
@@ -503,6 +506,7 @@ check_cli_backup_and_restore() {
     echo "$output"
     grep -qx 'files_backed_up: 4' <<<"$output" || return 1
     first_commit="$(sed -n 's/^last_commit_seq: //p' <<<"$output")"
+    echo "$first_commit" >"$work/first-commit"
     cp -a "$work/source" "$work/before"
 
     printf 'second\n' >>"$work/source/notes.txt"
@@ -535,6 +539,135 @@ check_cli_backup_and_restore() {
         echo "words of another repository were accepted"
         return 1
     fi
+}
+
+# M4 with the real command line, on the account check_cli_backup_and_restore
+# left: the owner's operations need the words and nothing else, so each runs
+# in the empty environment. What must hold throughout is that nothing a
+# command does makes a version unreadable.
+check_cli_lifecycle() {
+    local work="$STACK_DIR/cli" bakkit="$ROOT/target/debug/bakkit" output history version first_commit
+    local -a server=(--allow-loopback-http --alias cli "$BASE")
+    local -a clean=(env -i "PATH=$PATH" "HOME=$STACK_DIR/cli/empty-home")
+    first_commit="$(cat "$work/first-commit")" || return 1
+
+    output="$("${clean[@]}" "$bakkit" status "${server[@]}" <"$work/words")" || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'account_state: active' <<<"$output" && grep -qx 'deletion_protection_days: 30' <<<"$output" \
+        && grep -qx 'versions_retained: 6' <<<"$output" && grep -qx 'versions_pending: 0' <<<"$output" \
+        && grep -qx 'removal_suspended: no' <<<"$output" || return 1
+
+    # The first version of notes.txt, which the second backup replaced.
+    history="$("${clean[@]}" "$bakkit" history "${server[@]}" <"$work/words")" || return 1
+    version="$(awk -F'\t' '$10 == "notes.txt" { print $5; exit }' <<<"$history")"
+    [[ "$version" =~ ^[0-9a-f]{32}$ ]] || { echo "no version of notes.txt in the history"; return 1; }
+
+    output="$("${clean[@]}" "$bakkit" remove-version "${server[@]}" "$version" <"$work/words")" \
+        || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'state: pending' <<<"$output" && grep -qx 'reason: requested' <<<"$output" \
+        && grep -Eqx 'removal_not_before: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' <<<"$output" || return 1
+    local deadline
+    deadline="$(sed -n 's/^removal_not_before: //p' <<<"$output")"
+    # Asked again, the same deadline.
+    output="$("${clean[@]}" "$bakkit" remove-version "${server[@]}" "$version" <"$work/words")" || return 1
+    grep -qx "removal_not_before: $deadline" <<<"$output" || { echo "a second request moved the deadline"; return 1; }
+    local now
+    now="$(date -u +%s)"
+    (( $(date -u -d "$deadline" +%s) - now > 29 * 86400 )) || { echo "deadline $deadline is not 30 days ahead"; return 1; }
+
+    history="$("${clean[@]}" "$bakkit" history "${server[@]}" <"$work/words")" || return 1
+    echo "$history"
+    [[ "$(wc -l <<<"$history")" == 6 ]] || return 1
+    awk -F'\t' -v version="$version" -v deadline="$deadline" \
+        '$5 == version && $6 == "pending" && $7 == deadline { found = 1 } END { exit !found }' <<<"$history" \
+        || { echo "the history does not show the version as pending"; return 1; }
+    # A version on its way out is still read, byte for byte.
+    "${clean[@]}" "$bakkit" restore --as-of "$first_commit" "${server[@]}" "$work/pending" <"$work/words" || return 1
+    same_tree "$work/before" "$work"/pending/* || return 1
+
+    output="$("${clean[@]}" "$bakkit" recall "${server[@]}" "$version" <"$work/words")" || { echo "$output"; return 1; }
+    grep -qx 'state: held' <<<"$output" && grep -qx 'removal_not_before: -' <<<"$output" || return 1
+    if "${clean[@]}" "$bakkit" remove-version "${server[@]}" "$version" <"$work/words"; then
+        echo "a held version was scheduled for removal"
+        return 1
+    fi
+    output="$("${clean[@]}" "$bakkit" release "${server[@]}" "$version" <"$work/words")" || { echo "$output"; return 1; }
+    grep -qx 'state: retained' <<<"$output" || return 1
+
+    # The owner has to sign the server's delay, not one of their own.
+    if "${clean[@]}" "$bakkit" close-account --delay-days 14 "${server[@]}" <"$work/words"; then
+        echo "a closure with another delay than the server's was accepted"
+        return 1
+    fi
+    if "${clean[@]}" "$bakkit" close-account "${server[@]}" <"$work/words"; then
+        echo "a closure without the delay was accepted"
+        return 1
+    fi
+    output="$("${clean[@]}" "$bakkit" close-account --delay-days 30 "${server[@]}" <"$work/words")" \
+        || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'account_state: closure_pending' <<<"$output" || return 1
+    if "${clean[@]}" "$bakkit" close-account --delay-days 30 "${server[@]}" <"$work/words"; then
+        echo "a pending closure was scheduled again"
+        return 1
+    fi
+    printf 'third\n' >>"$work/source/notes.txt"
+    if "$bakkit" backup --state "$work/state" "${server[@]}" "$work/source" <"$work/words"; then
+        echo "a closing account took a backup"
+        return 1
+    fi
+    if "${clean[@]}" "$bakkit" remove-version "${server[@]}" "$version" <"$work/words"; then
+        echo "a version of a closing account was changed"
+        return 1
+    fi
+    output="$("${clean[@]}" "$bakkit" status "${server[@]}" <"$work/words")" || { echo "$output"; return 1; }
+    echo "$output"
+    grep -qx 'account_state: closure_pending' <<<"$output" && grep -qx 'versions_retained: 6' <<<"$output" \
+        && grep -Eqx 'closure_removal_not_before: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' <<<"$output" || return 1
+    # Everything is still there for somebody who has only the words.
+    "${clean[@]}" "$bakkit" restore --as-of "$first_commit" "${server[@]}" "$work/closing" <"$work/words" || return 1
+    same_tree "$work/before" "$work"/closing/* || return 1
+
+    output="$("${clean[@]}" "$bakkit" cancel-closure "${server[@]}" <"$work/words")" || { echo "$output"; return 1; }
+    grep -qx 'account_state: active' <<<"$output" || return 1
+    if "${clean[@]}" "$bakkit" cancel-closure "${server[@]}" <"$work/words"; then
+        echo "a closure that is not pending was cancelled"
+        return 1
+    fi
+    # Cancelling gives no device its key back (ADR 0010, section 6).
+    if "$bakkit" backup --state "$work/state" "${server[@]}" "$work/source" <"$work/words"; then
+        echo "a device key the closure revoked was accepted again"
+        return 1
+    fi
+    history="$("${clean[@]}" "$bakkit" history "${server[@]}" <"$work/words")" || return 1
+    [[ "$(wc -l <<<"$history")" == 6 && "$(grep -c $'\tretained\t' <<<"$history")" == 6 ]] || return 1
+
+    output="$("${clean[@]}" "$bakkit" events "${server[@]}" <"$work/words")" || { echo "$output"; return 1; }
+    echo "$output"
+    [[ "$(cut -f3 <<<"$output" | paste -sd' ')" \
+        == 'removal_requested version_recalled hold_released closure_scheduled closure_cancelled' ]] || return 1
+    # A client that has seen the first event is told the rest.
+    [[ "$("${clean[@]}" "$bakkit" events --after "$(head -n1 <<<"$output" | cut -f1)" "${server[@]}" <"$work/words" | wc -l)" == 4 ]]
+}
+
+# The server of this run has taken removal requests, a closure and its
+# cancellation from the live tests and from the command line, with cron
+# running every two seconds beside them. None of it may have removed
+# anything: no version is on its way out, the collector recorded no removal,
+# and every deadline that exists is the whole delay away.
+check_nothing_left_early() {
+    local purging removed earliest closing now
+    purging="$(sql "SELECT COUNT(*) FROM versions WHERE state = 'purging'")" || return 1
+    # Kinds 5, 8, 9 and 11: versions collected, purge started, account closed, repository purged.
+    removed="$(sql "SELECT COUNT(*) FROM lifecycle_events WHERE kind IN (5, 8, 9, 11)")" || return 1
+    earliest="$(sql "SELECT COALESCE(MIN(eligible_at), 0) FROM versions WHERE state = 'pending'")" || return 1
+    closing="$(sql "SELECT COALESCE(MIN(closure_eligible_at), 0) FROM accounts WHERE state = 'closure_pending'")" || return 1
+    now="$(date -u +%s)"
+    echo "versions purging: $purging; removal events: $removed; earliest pending deadline: $earliest; earliest closure deadline: $closing; now: $now"
+    [[ "$purging" == 0 && "$removed" == 0 ]] || return 1
+    [[ "$earliest" == 0 || $((earliest - now)) -gt $((29 * 86400)) ]] || return 1
+    [[ "$closing" == 0 || $((closing - now)) -gt $((29 * 86400)) ]]
 }
 
 # After all the live traffic, with the reconciler running every two seconds
@@ -611,11 +744,18 @@ if [[ "$LEVEL" -ge 2 ]]; then
 fi
 
 if [[ "$LEVEL" -ge 3 ]]; then
-    step "M3 client backup and restore against the live server" check_storage_flows
+    step "M3 client backup, restore and lifecycle against the live server" check_storage_flows
     step "M3 a copy of the whole server holds no plaintext and no client secret" check_server_dump
     step "M3 command line: claim, backup, restore on a clean client" check_cli_backup_and_restore
     step "M3 storage accounting matches the files" check_storage_accounting
     step "M3 required acceptance tests ran and passed" check_required_tests M3
+fi
+
+if [[ "$LEVEL" -ge 4 ]]; then
+    step "M4 command line: removal, recall, release, closure and its cancellation" check_cli_lifecycle
+    step "M4 nothing left the server before its deadline" check_nothing_left_early
+    step "M4 storage accounting still matches the files" check_storage_accounting
+    step "M4 required acceptance tests ran and passed" check_required_tests M4
 fi
 
 say
