@@ -46,6 +46,7 @@ final class DiagnosticsTest extends DatabaseTestCase
         self::assertSame([
             'php-version' => true,
             'ed25519-verification' => true,
+            'request-body' => true,
             'private-storage' => true,
             'database' => true,
             'schema' => true,

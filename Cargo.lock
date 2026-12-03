@@ -339,6 +339,8 @@ version = "0.0.0"
 dependencies = [
  "bakkit-agent",
  "bakkit-core",
+ "bakkit-protocol",
+ "zeroize",
 ]
 
 [[package]]

@@ -7,9 +7,13 @@
 //! `BAKKIT_WRITE_FIXTURES=1 cargo test -p bakkit-protocol --test signed_messages_fixture`
 //! rewrites the file; a change of it is a change of the protocol.
 
-use bakkit_core::{AccountId, RepositoryId};
+use bakkit_core::{
+    AccountId, ChunkId, ChunkListId, FileId, ManifestId, ObjectId, RepositoryId, RootId,
+    reference_digest,
+};
 use bakkit_protocol::{
-    ChallengeBinding, Claim, Credential, KeyId, Operation, Role, Scope, ServerId,
+    ChallengeBinding, Claim, Commit, Credential, KeyId, Operation, Role, Scope, ServerId,
+    VersionEntry,
 };
 use serde_json::{Value, json};
 
@@ -118,6 +122,75 @@ fn fixture() -> Value {
         })
     });
 
+    // A file version through one chunk list (ADR 0009, section 2), then
+    // the commit that names it together with a tombstone (section 6).
+    let chunks = [
+        ChunkId::from_bytes([0x11; 32]),
+        ChunkId::from_bytes([0x12; 32]),
+    ];
+    let list = ChunkListId::from_bytes([0x13; 16]);
+    let manifest_id = ManifestId::from_bytes([0x14; 16]);
+    let chunk_digests: Vec<_> = chunks
+        .iter()
+        .map(|chunk| {
+            (
+                ObjectId::from(*chunk),
+                reference_digest((*chunk).into(), &[]),
+            )
+        })
+        .collect();
+    let list_digest = reference_digest(list.into(), &chunk_digests);
+    let manifest_digest = reference_digest(manifest_id.into(), &[(list.into(), list_digest)]);
+    let object = |id: ObjectId, children: &[ObjectId], digest: [u8; 32]| {
+        json!({
+            "type": id.object_type() as u8,
+            "id": hex(id.as_bytes()),
+            "references": children.iter().map(|child| json!({
+                "type": child.object_type() as u8,
+                "id": hex(child.as_bytes()),
+            })).collect::<Vec<_>>(),
+            "digest": hex(&digest),
+        })
+    };
+    let objects = [
+        object(chunks[0].into(), &[], chunk_digests[0].1),
+        object(chunks[1].into(), &[], chunk_digests[1].1),
+        object(
+            list.into(),
+            &[chunks[0].into(), chunks[1].into()],
+            list_digest,
+        ),
+        object(manifest_id.into(), &[list.into()], manifest_digest),
+    ];
+
+    let upload_id = [0x15; 16];
+    let file_id = FileId::from_bytes([0x16; 16]);
+    let root_id = RootId::from_bytes([0x17; 16]);
+    let tombstone_id = [0x18; 16];
+    let deleted_file = FileId::from_bytes([0x19; 16]);
+    let commit = Commit {
+        server_id,
+        account_id,
+        repository_id,
+        epoch,
+        key_id: device.key_id(),
+        upload_id,
+        versions: &[
+            VersionEntry::Content {
+                file_id,
+                root_id,
+                manifest_id,
+                reference_digest: manifest_digest,
+            },
+            VersionEntry::Tombstone {
+                version_id: tombstone_id,
+                file_id: deleted_file,
+                root_id,
+            },
+        ],
+    }
+    .message();
+
     json!({
         "note": "Public test data. Written by crates/protocol/tests/signed_messages_fixture.rs.",
         "server_id": server_id.to_string(),
@@ -148,6 +221,28 @@ fn fixture() -> Value {
         "sessions": sessions,
         "generation": generation,
         "operations": operations,
+        "objects": objects,
+        "commit": {
+            "upload_id": hex(&upload_id),
+            "versions": [
+                {
+                    "kind": "content",
+                    "version_id": manifest_id.to_string(),
+                    "file_id": file_id.to_string(),
+                    "root_id": root_id.to_string(),
+                    "manifest_id": manifest_id.to_string(),
+                    "reference_digest": hex(&manifest_digest),
+                },
+                {
+                    "kind": "tombstone",
+                    "version_id": hex(&tombstone_id),
+                    "file_id": deleted_file.to_string(),
+                    "root_id": root_id.to_string(),
+                },
+            ],
+            "message": hex(commit.as_bytes()),
+            "signature": hex(&device.sign(&commit)),
+        },
     })
 }
 

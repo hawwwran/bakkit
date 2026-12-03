@@ -18,14 +18,18 @@ final class Input
     {
     }
 
-    /** @throws ApiError */
-    public static function fromRequest(Request $request): self
+    /**
+     * @param int $maxBytes what this route accepts; most take a small document
+     * @param int $depth how deeply the document may nest
+     * @throws ApiError
+     */
+    public static function fromRequest(Request $request, int $maxBytes = Request::MAX_BODY_BYTES, int $depth = 4): self
     {
-        if ($request->body === null) {
+        if ($request->body === null || strlen($request->body) > $maxBytes) {
             throw new ApiError(413, 'REQUEST_TOO_LARGE');
         }
         try {
-            $values = json_decode($request->body, true, 4, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+            $values = json_decode($request->body, true, $depth, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (\JsonException) {
             throw ApiError::invalidRequest();
         }
@@ -73,6 +77,32 @@ final class Input
             throw ApiError::invalidRequest();
         }
         return new self($value);
+    }
+
+    /**
+     * A list of objects with at most `$max` entries.
+     *
+     * @return list<self>
+     * @throws ApiError
+     */
+    public function objects(string $name, int $max): array
+    {
+        $value = $this->values[$name] ?? null;
+        if (!is_array($value) || !array_is_list($value) || count($value) > $max) {
+            throw ApiError::invalidRequest();
+        }
+        return array_map(static function (mixed $entry): self {
+            if (!is_array($entry) || array_is_list($entry)) {
+                throw ApiError::invalidRequest();
+            }
+            return new self($entry);
+        }, $value);
+    }
+
+    /** @throws ApiError */
+    public function raw(string $name): mixed
+    {
+        return $this->values[$name] ?? throw ApiError::invalidRequest();
     }
 
     /** Raw bytes for exactly `$bytes` bytes of lowercase hex, null for anything else. */

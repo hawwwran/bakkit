@@ -13,7 +13,9 @@ return [
         'password' => 'bakkit-dev-only',
     ],
     'deletion_protection_days' => 30,
-    // One account per client test that claims one (crates/agent/tests/account_flows.rs);
+    'storage' => ['global_limit_bytes' => 8 << 30, 'operational_reserve_bytes' => 256 << 20],
+    // One account per client test that claims one (crates/agent/tests/account_flows.rs
+    // and storage_flows.rs) and one for the command line check of scripts/verify;
     // "owner" with the empty alias is the single account of an ordinary server.
     'accounts' => [
         ['handle' => 'owner', 'alias' => ''],
@@ -21,6 +23,11 @@ return [
         ['handle' => 'replay', 'alias' => 'replay'],
         ['handle' => 'recovery', 'alias' => 'recovery'],
         ['handle' => 'closure', 'alias' => 'closure'],
+        ['handle' => 'backup', 'alias' => 'backup'],
+        ['handle' => 'quota', 'alias' => 'quota', 'quota_bytes' => 4 << 20],
+        ['handle' => 'canary', 'alias' => 'canary'],
+        ['handle' => 'empty', 'alias' => 'empty'],
+        ['handle' => 'cli', 'alias' => 'cli'],
     ],
     // The verifier and the client tests send bursts from one address.
     'rate_limits' => ['per_address_per_minute' => 100000, 'total_per_minute' => 100000],

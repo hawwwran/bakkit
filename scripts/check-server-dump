@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Fail when a copy of everything the server holds contains what it must not.
+
+    check-server-dump NEEDLES FILE...
+
+NEEDLES is the list crates/agent/tests/storage_flows.rs writes after a backup
+with plaintext canaries: one `label<TAB>hex` per line. Each FILE is one part
+of the server's side: a database dump, the database's own files, the storage
+directory, the logs.
+
+A needle may appear in no file, neither as it is nor as hex or Base64 (at any
+of the three alignments). The lines labelled `control` are the account's and
+the repository's IDs, which the server does hold: every file must contain one
+of them, or the search looked at the wrong thing and proves nothing.
+
+This shows that the canaries and the client's secrets are absent from the
+dump. It says nothing about the strength of the encryption (C12).
+"""
+
+from __future__ import annotations
+
+import base64
+import mmap
+import sys
+from pathlib import Path
+
+
+def base64_forms(needle: bytes) -> list[bytes]:
+    """The characters that needle produces wherever it starts in encoded data."""
+    forms = []
+    for lead in range(3):
+        encoded = base64.b64encode(bytes(lead) + needle).rstrip(b"=")
+        # The first characters mix in the bytes before the needle and the
+        # last one, unless the needle ends on a boundary, the bytes after it.
+        start = (lead * 8 + 5) // 6
+        end = len(encoded) if (lead + len(needle)) % 3 == 0 else len(encoded) - 1
+        forms.append(encoded[start:end])
+    return forms
+
+
+def forms(needle: bytes) -> list[bytes]:
+    text = needle.hex().encode()
+    return [needle, text, text.upper(), *base64_forms(needle)]
+
+
+def main() -> int:
+    needles_path, *paths = sys.argv[1:]
+    controls, forbidden = [], []
+    for line in Path(needles_path).read_text().splitlines():
+        label, encoded = line.split("\t")
+        (controls if label == "control" else forbidden).append((label, bytes.fromhex(encoded)))
+    if not controls or not forbidden or not paths:
+        print("check-server-dump: needs controls, needles and at least one file")
+        return 2
+
+    failed = False
+    for path in paths:
+        with open(path, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as content:
+            if not any(content.find(form) >= 0 for _, control in controls for form in forms(control)[:3]):
+                print(f"{path}: none of the IDs the server holds is in it; this is not the server's data")
+                failed = True
+            found = [label for label, needle in forbidden if any(content.find(form) >= 0 for form in forms(needle))]
+            for label in found:
+                print(f"{path}: contains the {label}")
+            failed = failed or bool(found)
+            print(f"{path}: {len(content)} bytes, {len(forbidden) - len(found)} of {len(forbidden)} needles absent")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,10 +6,13 @@ encrypted on the client; the server stores ciphertext only. License:
 AGPL-3.0-or-later.
 
 **State: early implementation.** The repository format and its cryptography
-exist as a tested library, and the server has accounts, sessions and device
-keys with a client for them; there is no upload or user interface yet, so
-nothing here backs up a real machine. [PROGRESS.md](PROGRESS.md) says what
-exists, what was verified and what is next.
+exist as a tested library; the server has accounts, sessions, device keys,
+uploads with signed commits, quota and a reconciler; and the command line
+can claim an account, back a directory up and restore it on another machine
+from the recovery words. Nothing deletes or expires old versions yet, there
+is no background agent and no user interface, so this is not ready to be the
+backup of a real machine. [PROGRESS.md](PROGRESS.md) says what exists, what
+was verified and what is next.
 
 ## Where things are
 
@@ -21,7 +24,7 @@ exists, what was verified and what is next.
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM, MariaDB, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
-| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `browser-probe` |
+| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe` |
 | `docs/` | ADRs, gates, MUST checklist, traceability, API draft, evidence |
 | `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
 
@@ -36,10 +39,25 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M2 --automated-only   # every automated check up to M2
+scripts/verify --milestone M3 --automated-only   # every automated check up to M3
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```
+
+Against the dev stack, with dummy data (`target/debug/bakkit` after
+`cargo build -p bakkit-cli`; `bakkit` alone prints the usage):
+
+```bash
+bakkit claim   --allow-loopback-http --state ~/.local/state/bakkit-dev http://127.0.0.1:18480 > words.txt
+bakkit backup  --allow-loopback-http --state ~/.local/state/bakkit-dev http://127.0.0.1:18480 ~/some/directory < words.txt
+bakkit history --allow-loopback-http http://127.0.0.1:18480 < words.txt
+bakkit restore --allow-loopback-http http://127.0.0.1:18480 /tmp/restored < words.txt
+```
+
+`claim` prints the words before it sends the claim; its exit status says
+whether the claim was made. `backup` records no deletion for a directory
+that is empty while its last backup had files (an unmounted drive looks like
+that) unless it is run with `--empty-is-deleted`.
 
 The project is built on a desktop that runs other things, so it is kept
 small: `.cargo/config.toml` limits cargo to two compiler jobs and two test

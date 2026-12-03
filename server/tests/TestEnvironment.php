@@ -30,6 +30,7 @@ final class TestEnvironment
                 'password' => self::env('BAKKIT_TEST_DB_PASSWORD'),
             ],
             'deletion_protection_days' => 30,
+            'storage' => ['global_limit_bytes' => 1 << 30, 'operational_reserve_bytes' => 0],
         ]);
     }
 

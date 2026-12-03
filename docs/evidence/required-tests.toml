@@ -3,8 +3,8 @@
 # test cannot be dropped or renamed away without this file saying so.
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
 # test stands for. `package` is a Rust crate, or "server" for a PHPUnit test
-# named `Class::method`. The tests in crates/agent/tests/account_flows.rs run
-# against the live stack of the verification run.
+# named `Class::method`. The tests in crates/agent/tests/account_flows.rs and
+# storage_flows.rs run against the live stack of the verification run.
 
 [[test]]
 acceptance = "C01"
@@ -539,3 +539,291 @@ acceptance = "A14"
 milestone = "M2"
 package = "bakkit-agent"
 name = "pending_closure_stops_devices_and_the_recovery_identity_can_cancel"
+
+[[test]]
+acceptance = "C07"
+milestone = "M3"
+package = "bakkit-agent"
+name = "plaintext_and_client_secrets_do_not_leave_the_client"
+
+[[test]]
+acceptance = "C08"
+milestone = "M3"
+package = "bakkit-agent"
+name = "a_clean_client_restores_the_tree_and_its_history"
+
+[[test]]
+acceptance = "C12"
+milestone = "M3"
+package = "bakkit-agent"
+name = "plaintext_and_client_secrets_do_not_leave_the_client"
+
+[[test]]
+acceptance = "Q01"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testAFullQuotaRefusesNewReservationsAndNothingElse"
+
+[[test]]
+acceptance = "Q01"
+milestone = "M3"
+package = "bakkit-agent"
+name = "a_full_quota_refuses_new_data_and_nothing_else"
+
+[[test]]
+acceptance = "Q02"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testConcurrentReservationsNeverExceedTheAccountsQuota"
+
+[[test]]
+acceptance = "Q02"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testConcurrentReservationsOfSeveralAccountsNeverExceedTheServersLimit"
+
+[[test]]
+acceptance = "Q02"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testTheServersLimitHoldsAcrossAccounts"
+
+[[test]]
+acceptance = "Q02"
+milestone = "M3"
+package = "bakkit-agent"
+name = "a_full_quota_refuses_new_data_and_nothing_else"
+
+[[test]]
+acceptance = "Q03"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testABodyLongerThanPlannedIsRefusedAfterABoundedRead"
+
+[[test]]
+acceptance = "Q03"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testBytesThatDoNotHashToThePlanAreNotStored"
+
+[[test]]
+acceptance = "Q04"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testAnExistingObjectIsNeverOverwrittenOrChargedTwice"
+
+[[test]]
+acceptance = "Q04"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testWhatTheRepositoryHasIsNotSentOrChargedAgain"
+
+[[test]]
+acceptance = "Q05"
+milestone = "M3"
+package = "server"
+name = "CrashRecoveryTest::testACrashWhileAnObjectIsPublished"
+
+[[test]]
+acceptance = "Q05"
+milestone = "M3"
+package = "server"
+name = "CrashRecoveryTest::testACrashWhileAnUploadIsCommitted"
+
+[[test]]
+acceptance = "Q05"
+milestone = "M3"
+package = "server"
+name = "CrashRecoveryTest::testACrashWhileAnUploadIsAborted"
+
+[[test]]
+acceptance = "Q05"
+milestone = "M3"
+package = "server"
+name = "CrashRecoveryTest::testACrashWhileAnOrphanIsPurged"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testAnUploadOutlivesItsSessionAndCommitsOnce"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testACommitRepeatedWithTheSameBytesReturnsTheFirstAnswer"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "bakkit-agent"
+name = "connection::tests::an_expired_session_is_opened_again_and_the_request_repeated"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "bakkit-agent"
+name = "connection::tests::a_session_that_stays_refused_is_renewed_once"
+
+[[test]]
+acceptance = "Q07"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testAnOrphansCapacityIsReleasedOnlyOnceItsBytesAreGone"
+
+[[test]]
+acceptance = "Q07"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testAnUploadNobodyTouchedForADayIsClosed"
+
+[[test]]
+acceptance = "Q08"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testNothingAVersionOrAnOpenUploadNeedsIsCollected"
+
+[[test]]
+acceptance = "Q09"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testADiskFullerThanTheAccountingKnowsStopsIntakeAndNothingElse"
+
+[[test]]
+acceptance = "Q09"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testAnObjectThatCannotBeWrittenIsRefusedWholeAndCanBeSentAgain"
+
+[[test]]
+acceptance = "Q10"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testNothingAVersionOrAnOpenUploadNeedsIsCollected"
+
+[[test]]
+acceptance = "Q11"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testRequestsAndUploadsHaveBoundedCounts"
+
+[[test]]
+acceptance = "Q11"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testTheScansGoThroughEverythingInBoundedBatches"
+
+[[test]]
+acceptance = "Q12"
+milestone = "M3"
+package = "server"
+name = "QuotaTest::testAFullQuotaRefusesNewReservationsAndNothingElse"
+
+[[test]]
+acceptance = "M3 reference digest"
+milestone = "M3"
+package = "bakkit-core"
+name = "end_to_end::writer_server_and_restorer_compute_the_same_reference_digest"
+
+[[test]]
+acceptance = "M3 reference digest"
+milestone = "M3"
+package = "server"
+name = "SignedMessageFixtureTest::testReferenceDigestsMatch"
+
+[[test]]
+acceptance = "M3 signed commit"
+milestone = "M3"
+package = "server"
+name = "SignedMessageFixtureTest::testCommitBytesAndSignatureMatch"
+
+[[test]]
+acceptance = "M3 signed commit"
+milestone = "M3"
+package = "bakkit-protocol"
+name = "signed_messages_match_the_shared_fixture"
+
+[[test]]
+acceptance = "M3 signed commit"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testACommitNamesStoredManifestsAndIsSignedByTheUploadsDevice"
+
+[[test]]
+acceptance = "M3 lost object"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testALostFileIsReportedKeptOnRecordAndReplacedByItsNextUpload"
+
+[[test]]
+acceptance = "M3 unknown file"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testAFileWithoutARowIsRemovedAfterTheGracePeriodAndStagingWithoutAnUploadAtOnce"
+
+[[test]]
+acceptance = "M3 deletion-only commit"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testDeletionsAloneAreCommittedWithoutAPlan"
+
+[[test]]
+acceptance = "M3 upload ID rotation"
+milestone = "M3"
+package = "bakkit-agent"
+name = "upload::tests::an_upload_that_outgrows_its_id_continues_under_another_and_keeps_the_first_open"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "bakkit-agent"
+name = "connection::tests::a_failing_server_is_asked_again_and_a_refusal_is_final"
+
+[[test]]
+acceptance = "M3 lost object"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testAFileThatIsBackAfterAnOutageIsServedAtOnceAndItsRowPutBack"
+
+[[test]]
+acceptance = "M3 lost object"
+milestone = "M3"
+package = "bakkit-agent"
+name = "catalog::tests::a_lost_or_damaged_manifest_makes_its_version_unreadable_and_nothing_else"
+
+[[test]]
+acceptance = "M3 lost object"
+milestone = "M3"
+package = "bakkit-agent"
+name = "catalog::tests::a_server_that_cannot_be_asked_is_an_error_and_not_a_lost_manifest"
+
+[[test]]
+acceptance = "Q08"
+milestone = "M3"
+package = "server"
+name = "ReconcilerTest::testAPurgeBegunFromAnOldListLeavesAnObjectStoredSinceThenAlone"
+
+[[test]]
+acceptance = "M3 reference digest"
+milestone = "M3"
+package = "server"
+name = "UploadTest::testAStoredObjectCannotBePlannedWithOtherReferences"
+
+[[test]]
+acceptance = "M3 empty root"
+milestone = "M3"
+package = "bakkit-agent"
+name = "an_empty_root_is_not_taken_for_everything_deleted"
+
+[[test]]
+acceptance = "M3 lost object"
+milestone = "M3"
+package = "bakkit-agent"
+name = "catalog::tests::a_path_named_by_several_file_ids_is_the_file_committed_last"
+
+[[test]]
+acceptance = "Q06"
+milestone = "M3"
+package = "bakkit-agent"
+name = "connection::tests::an_answer_cut_off_in_the_middle_is_asked_for_again"

@@ -12,6 +12,7 @@ use Bakkit\Server\Database;
 use Bakkit\Server\Ed25519SelfTest;
 use Bakkit\Server\Migrator;
 use Bakkit\Server\ServerState;
+use Bakkit\Server\Storage\Uploads;
 
 /**
  * Checks that the hosting can actually run the server: each one does the
@@ -42,7 +43,7 @@ final class Diagnostics
      */
     public function serving(): array
     {
-        $checks = [$this->phpVersion(), $this->ed25519(), $this->storage(probeWrite: false)];
+        $checks = [$this->phpVersion(), $this->ed25519(), $this->requestBody(), $this->storage(probeWrite: false)];
         array_push($checks, ...$this->database(includeCron: false));
         return $checks;
     }
@@ -50,7 +51,7 @@ final class Diagnostics
     /** @return list<Check> everything, for the administrator */
     public function all(): array
     {
-        $checks = [$this->phpVersion(), $this->ed25519(), $this->storage(probeWrite: true)];
+        $checks = [$this->phpVersion(), $this->ed25519(), $this->requestBody(), $this->storage(probeWrite: true)];
         array_push($checks, ...$this->database(includeCron: true));
         return $checks;
     }
@@ -76,8 +77,23 @@ final class Diagnostics
     }
 
     /**
+     * PHP hands a larger body to the application as an empty one. The value
+     * is the one of the SAPI that runs the check: the health route sees the
+     * web server's, the doctor the command line's.
+     */
+    private function requestBody(): Check
+    {
+        $name = 'request-body';
+        $limit = ini_parse_quantity((string) ini_get('post_max_size'));
+        if ($limit !== 0 && $limit < Uploads::MAX_OBJECT_BYTES) {
+            return new Check($name, false, 'post_max_size is below the largest object, ' . Uploads::MAX_OBJECT_BYTES . ' bytes');
+        }
+        return new Check($name, true, 'post_max_size admits the largest object');
+    }
+
+    /**
      * Storage must be outside the directory the web server publishes, and a
-     * file must survive the write, sync and rename sequence uploads will use.
+     * file must survive the write, sync and hard link sequence uploads use.
      */
     private function storage(bool $probeWrite): Check
     {
@@ -95,6 +111,7 @@ final class Diagnostics
                 ? new Check($name, true, 'outside the published directory and writable')
                 : new Check($name, false, 'storage_dir is not writable');
         }
+        // The steps an object takes when it is published (ADR 0009, section 4).
         $temporary = $dir . '/.doctor-' . bin2hex(random_bytes(8)) . '.tmp';
         $final = substr($temporary, 0, -4);
         try {
@@ -104,14 +121,17 @@ final class Diagnostics
             }
             $written = fwrite($handle, 'bakkit') === 6 && fflush($handle) && fsync($handle);
             fclose($handle);
-            if (!$written || !@rename($temporary, $final) || @file_get_contents($final) !== 'bakkit') {
-                return new Check($name, false, 'write, sync, rename or read-back failed in storage_dir');
+            if (!$written || !@link($temporary, $final) || @file_get_contents($final) !== 'bakkit') {
+                return new Check($name, false, 'write, sync, hard link or read-back failed in storage_dir');
+            }
+            if (@link($temporary, $final)) {
+                return new Check($name, false, 'a hard link replaced an existing file in storage_dir');
             }
         } finally {
             @unlink($temporary);
             @unlink($final);
         }
-        return new Check($name, true, 'outside the published directory; write, sync, rename and read-back work');
+        return new Check($name, true, 'outside the published directory; write, sync, hard link and read-back work');
     }
 
     /** @return list<Check> */

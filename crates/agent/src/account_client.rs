@@ -260,15 +260,29 @@ impl AccountClient {
         Ok((binding, challenge))
     }
 
-    fn account_endpoint(&self, account_id: AccountId, route: &str) -> String {
+    pub(crate) fn account_endpoint(&self, account_id: AccountId, route: &str) -> String {
         self.server
             .endpoint(&format!("accounts/{account_id}/{route}"))
+    }
+
+    pub fn server_id(&self) -> ServerId {
+        self.server_id
+    }
+
+    pub(crate) fn transport(&self) -> &Transport {
+        &self.transport
+    }
+}
+
+impl Session {
+    pub(crate) fn token(&self) -> &SessionToken {
+        &self.token
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -279,6 +293,7 @@ mod tests {
 
     use super::*;
     use crate::LoopbackHttp;
+    use crate::test_server::read_request;
 
     /// Answers every request with `status` and a `Location` on another
     /// origin, and keeps what it was sent.
@@ -305,29 +320,6 @@ mod tests {
             ServerUrl::parse(&url, LoopbackHttp::Allow).unwrap(),
             requests,
         )
-    }
-
-    /// The head and, when the head announces one, the whole body.
-    fn read_request(stream: &mut impl Read) -> String {
-        let mut received = Vec::new();
-        let mut buffer = [0; 4096];
-        loop {
-            let text = String::from_utf8_lossy(&received).to_lowercase();
-            if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                let announced = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .map_or(0, |length| length.trim().parse::<usize>().unwrap());
-                if body.len() >= announced {
-                    break;
-                }
-            }
-            match stream.read(&mut buffer) {
-                Ok(count) if count > 0 => received.extend_from_slice(&buffer[..count]),
-                _ => break,
-            }
-        }
-        String::from_utf8_lossy(&received).into_owned()
     }
 
     /// Counts connections; a client that followed a redirect would show up here.

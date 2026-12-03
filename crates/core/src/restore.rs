@@ -16,6 +16,7 @@ use crate::encoding::DecodeError;
 use crate::ids::{ManifestId, ObjectId};
 use crate::manifest::{self, ChunkLayout, ChunkRef, FileManifest};
 use crate::object::{OpenError, Repository};
+use crate::references::{self, ContentReferences};
 
 /// Supplies stored objects by ID, from a server or a test map.
 pub trait ObjectSource {
@@ -69,21 +70,28 @@ pub fn read_manifest<S: ObjectSource>(
 /// Writes the file's content to `output` and returns only after the size and
 /// SHA-256 in the manifest have been confirmed. For a symlink there is no
 /// content and nothing is written.
+///
+/// The answer is what the version referred to, for the caller to compare
+/// with the reference digest in the version's record
+/// ([`ContentReferences::digest`]).
 pub fn restore_content<S: ObjectSource, W: Write>(
     repository: &Repository,
     source: &mut S,
     manifest: &FileManifest,
     output: &mut W,
-) -> Result<(), RestoreError<S::Error>> {
+) -> Result<ContentReferences, RestoreError<S::Error>> {
     let mut restored = Restored {
         digest: Sha256::new(),
         bytes: 0,
         output,
     };
+    let leaf = |chunk: &ChunkRef| (chunk.id.into(), references::chunk_digest(chunk.id));
+    let mut children = Vec::new();
     match &manifest.layout {
         ChunkLayout::Inline(chunks) => {
             for chunk in chunks {
                 restored.append(repository, source, chunk)?;
+                children.push(leaf(chunk));
             }
         }
         ChunkLayout::ChunkLists(lists) => {
@@ -105,6 +113,11 @@ pub fn restore_content<S: ObjectSource, W: Write>(
                 if restored.bytes - before != list.plain_bytes {
                     return Err(RestoreError::Inconsistent(Inconsistency::ChunkListBytes));
                 }
+                let listed: Vec<_> = chunks.iter().map(leaf).collect();
+                children.push((
+                    list.id.into(),
+                    references::reference_digest(list.id.into(), &listed),
+                ));
             }
         }
     }
@@ -114,7 +127,7 @@ pub fn restore_content<S: ObjectSource, W: Write>(
     if <[u8; 32]>::from(restored.digest.finalize()) != manifest.content_sha256 {
         return Err(RestoreError::Inconsistent(Inconsistency::ContentDigest));
     }
-    Ok(())
+    Ok(ContentReferences(children))
 }
 
 struct Restored<'a, W: Write> {

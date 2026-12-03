@@ -34,15 +34,23 @@ final class PublicSurfaceTest extends AccountTestCase
             array_map(static fn (Route $route): string => $route->pattern, $open),
         );
 
-        // Everything else that can be read needs a session token.
+        // Everything else that can be read, and every upload route, needs a session token.
         $client = $this->claimed();
         $account = $this->lookup()['account_id'];
-        $readable = array_filter($routes, static fn (Route $route): bool => $route->access === Access::ReadSession);
-        self::assertNotEmpty($readable);
-        foreach ($readable as $route) {
-            $path = str_replace('{account_id}', $account, $route->pattern);
+        $withSession = array_filter(
+            $routes,
+            static fn (Route $route): bool => $route->access === Access::ReadSession || $route->access === Access::BackupSession,
+        );
+        self::assertCount(9, $withSession);
+        foreach ($withSession as $route) {
+            $path = strtr($route->pattern, [
+                '{account_id}' => $account,
+                '{upload_id}' => str_repeat('ab', 16),
+                '{type}' => '1',
+                '{object_id}' => str_repeat('cd', 32),
+            ]);
             foreach ([null, str_repeat('00', 32), 'not-hex', bin2hex($client->keyId(Role::Read))] as $token) {
-                $response = $this->get($path, [], $token);
+                $response = $route->method === 'GET' ? $this->get($path, [], $token) : $this->post($path, [], $token);
                 self::assertError(401, 'AUTHENTICATION_FAILED', $response, $route->pattern);
                 self::assertSame('Bearer', $response->headers['WWW-Authenticate']);
             }
@@ -67,7 +75,9 @@ final class PublicSurfaceTest extends AccountTestCase
             return [$response->status, $response->body['error']['code']];
         })();
 
-        self::assertSame([413, 'REQUEST_TOO_LARGE'], $send(null), 'a body over the limit arrives as null');
+        self::assertSame([413, 'REQUEST_TOO_LARGE'], $send(null), 'a body over the largest limit arrives as null');
+        // Only a plan or a commit may be larger than 64 KiB.
+        self::assertSame([413, 'REQUEST_TOO_LARGE'], $send('{"padding":"' . str_repeat('a', Request::MAX_BODY_BYTES) . '"}'));
         foreach (['', 'null', '[]', '[1]', '"text"', '{"key_id":', '{"a":{"b":{"c":{"d":1}}}}'] as $body) {
             self::assertSame([400, 'INVALID_REQUEST'], $send($body), $body);
         }
@@ -78,10 +88,14 @@ final class PublicSurfaceTest extends AccountTestCase
 
     public function testRequestBodiesAreCappedAtTheSapiBoundary(): void
     {
-        $over = Request::fromGlobals(['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/x', 'CONTENT_LENGTH' => (string) (Request::MAX_BODY_BYTES + 1)]);
+        // A body beyond what any JSON route takes is not read into memory at all.
+        $over = Request::fromGlobals(['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/x', 'CONTENT_LENGTH' => (string) (Request::MAX_JSON_BYTES + 1)]);
         self::assertNull($over->body);
+        self::assertSame(Request::MAX_JSON_BYTES + 1, $over->contentLength);
         $within = Request::fromGlobals(['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/x', 'CONTENT_LENGTH' => '2']);
         self::assertSame('', $within->body, 'php://input is empty under the command line');
+        self::assertNull(Request::fromGlobals(['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/x'])->contentLength);
+        self::assertNull(Request::fromGlobals(['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/x', 'CONTENT_LENGTH' => '-1'])->contentLength);
     }
 
     public function testUnknownPathsAndMethodsAnswerWithoutTouchingAccounts(): void

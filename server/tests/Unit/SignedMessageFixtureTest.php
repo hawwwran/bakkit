@@ -9,6 +9,9 @@ use Bakkit\Server\Auth\Operation;
 use Bakkit\Server\Auth\Role;
 use Bakkit\Server\Auth\Scope;
 use Bakkit\Server\Auth\SignedMessage;
+use Bakkit\Server\Storage\ObjectRef;
+use Bakkit\Server\Storage\ReferenceDigest;
+use Bakkit\Server\Storage\VersionRequest;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -101,6 +104,57 @@ final class SignedMessageFixtureTest extends TestCase
             self::assertSame($entry['message'], bin2hex($message), $entry['operation']);
             $this->assertSignedBy('management', $message, $entry['signature']);
         }
+    }
+
+    /** ADR 0009, section 2: the server's digest of each object from its declared references. */
+    public function testReferenceDigestsMatch(): void
+    {
+        self::assertSame([1, 1, 3, 2], array_column($this->fixture['objects'], 'type'));
+        $digests = [];
+        foreach ($this->fixture['objects'] as $object) {
+            $ref = ObjectRef::fromHex($object['type'], $object['id']);
+            self::assertNotNull($ref);
+            $children = [];
+            foreach ($object['references'] as $reference) {
+                $child = ObjectRef::fromHex($reference['type'], $reference['id']);
+                self::assertNotNull($child);
+                self::assertTrue($ref->mayReferTo($child));
+                $children[] = [$child, $digests[$child->packed()]];
+            }
+            $digests[$ref->packed()] = ReferenceDigest::of($ref, $children);
+            self::assertSame($object['digest'], bin2hex($digests[$ref->packed()]), "object {$object['id']}");
+        }
+        self::assertSame($this->fixture['objects'][0]['digest'], bin2hex(ReferenceDigest::ofLeaf(
+            ObjectRef::fromHex(1, $this->fixture['objects'][0]['id']),
+        )));
+    }
+
+    /** ADR 0009, section 6. */
+    public function testCommitBytesAndSignatureMatch(): void
+    {
+        $commit = $this->fixture['commit'];
+        self::assertSame(['content', 'tombstone'], array_column($commit['versions'], 'kind'));
+        $versions = array_map(static fn (array $version): VersionRequest => new VersionRequest(
+            (string) hex2bin($version['version_id']),
+            (string) hex2bin($version['file_id']),
+            (string) hex2bin($version['root_id']),
+            $version['kind'] === 'content' ? VersionRequest::KIND_CONTENT : VersionRequest::KIND_TOMBSTONE,
+            (string) hex2bin($version['manifest_id'] ?? str_repeat('00', 16)),
+            (string) hex2bin($version['reference_digest'] ?? str_repeat('00', 32)),
+        ), $commit['versions']);
+        $message = SignedMessage::commit(
+            $this->serverId(),
+            (string) hex2bin($this->fixture['account_id']),
+            (string) hex2bin($this->fixture['repository_id']),
+            $this->fixture['epoch'],
+            (string) hex2bin($this->keys['device']['key_id']),
+            (string) hex2bin($commit['upload_id']),
+            $versions,
+        );
+        self::assertSame($commit['message'], bin2hex($message));
+        $this->assertSignedBy('device', $message, $commit['signature']);
+        // The manifest's digest in the commit is the one the object list ends with.
+        self::assertSame($this->fixture['objects'][3]['digest'], $commit['versions'][0]['reference_digest']);
     }
 
     public function testMalformedKeysAndSignaturesFailWithoutAnException(): void

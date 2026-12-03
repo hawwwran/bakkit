@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use bakkit_core::{
-    FileKind, FileManifest, ManifestError, ObjectSource, OsRandom, RandomSource, Repository,
-    RestoreError, restore_content,
+    ContentReferences, FileKind, FileManifest, ManifestError, ObjectSource, OsRandom, RandomSource,
+    Repository, RestoreError, restore_content,
 };
 
 #[derive(Debug)]
@@ -46,15 +46,16 @@ pub enum RestoreToDiskError<E> {
     },
 }
 
-/// Restores one file version below `directory` and returns its path. On an
-/// error this call left nothing under that path, with one exception: when
-/// only the final sync of the parent directory failed, the entry is there.
+/// Restores one file version below `directory` and returns its path with
+/// the objects the version referred to. On an error this call left nothing
+/// under that path, with one exception: when only the final sync of the
+/// parent directory failed, the entry is there.
 pub fn restore_to_directory<S: ObjectSource>(
     repository: &Repository,
     source: &mut S,
     manifest: &FileManifest,
     directory: &Path,
-) -> Result<PathBuf, RestoreToDiskError<S::Error>> {
+) -> Result<(PathBuf, ContentReferences), RestoreToDiskError<S::Error>> {
     // The struct can be built by hand, so its rules are checked again here.
     manifest.validate().map_err(RestoreToDiskError::Manifest)?;
     let destination = directory.join(&manifest.relative_path);
@@ -66,25 +67,27 @@ pub fn restore_to_directory<S: ObjectSource>(
         return Err(RestoreToDiskError::AlreadyExists(destination));
     }
 
-    match &manifest.kind {
+    let references = match &manifest.kind {
         FileKind::Symlink { target } => {
             std::os::unix::fs::symlink(OsStr::from_bytes(target), &destination)
                 .map_err(|error| taken_or_io(&destination, error))?;
+            ContentReferences::default()
         }
         FileKind::File => {
             let temporary = TemporaryFile::create(parent)?;
             let mut writer = BufWriter::new(&temporary.file);
-            restore_content(repository, source, manifest, &mut writer)
+            let references = restore_content(repository, source, manifest, &mut writer)
                 .map_err(RestoreToDiskError::Restore)?;
             writer
                 .flush()
                 .map_err(|error| io_error(&temporary.path, error))?;
             drop(writer);
             temporary.publish(manifest, &destination)?;
+            references
         }
-    }
+    };
     sync_directory(parent)?;
-    Ok(destination)
+    Ok((destination, references))
 }
 
 fn create_parents<E>(directory: &Path, parent: &Path) -> Result<(), RestoreToDiskError<E>> {
@@ -212,7 +215,7 @@ mod tests {
 
     use bakkit_core::{
         AccountId, ChunkLayout, FileEntry, FileId, ObjectId, ObjectSink, PathError, RepositoryId,
-        RepositorySecrets, RootId, back_up_file, back_up_symlink,
+        RepositorySecrets, RootId, SealedObject, back_up_file, back_up_symlink,
     };
 
     use super::*;
@@ -226,7 +229,7 @@ mod tests {
 
     impl ObjectSink for MemoryStore {
         type Error = String;
-        fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> Result<(), String> {
+        fn put(&mut self, SealedObject { id, blob, .. }: SealedObject) -> Result<(), String> {
             self.0.insert(key(id), blob);
             Ok(())
         }
@@ -317,7 +320,8 @@ mod tests {
         )
         .unwrap();
 
-        let path = restore_to_directory(&repository, &mut store, &manifest, &scratch.0).unwrap();
+        let (path, _) =
+            restore_to_directory(&repository, &mut store, &manifest, &scratch.0).unwrap();
         assert_eq!(path, scratch.0.join("a/b/report.bin"));
         assert_eq!(fs::read(&path).unwrap(), original);
         let metadata = fs::metadata(&path).unwrap();
@@ -448,7 +452,7 @@ mod tests {
             &mut store,
         )
         .unwrap();
-        let path = restore_to_directory(&repository, &mut store, &link, &scratch.0).unwrap();
+        let (path, _) = restore_to_directory(&repository, &mut store, &link, &scratch.0).unwrap();
         assert_eq!(fs::read_link(&path).unwrap(), outside.0);
 
         // A later file whose path goes through the restored link stays out.
@@ -518,7 +522,8 @@ mod tests {
         };
         let (_, manifest) =
             back_up_file(&repository, old, &b"x"[..], &mut OsRandom, &mut store).unwrap();
-        let path = restore_to_directory(&repository, &mut store, &manifest, &scratch.0).unwrap();
+        let (path, _) =
+            restore_to_directory(&repository, &mut store, &manifest, &scratch.0).unwrap();
         assert_eq!(fs::metadata(path).unwrap().mtime(), -86_400);
     }
 }

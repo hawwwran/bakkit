@@ -21,10 +21,14 @@ mod manifest;
 mod object;
 mod phrase;
 mod random;
+mod references;
 mod restore;
 mod secrets;
 
-pub use backup::{BackupError, FileEntry, ObjectSink, back_up_file, back_up_symlink};
+pub use backup::{
+    BackupError, FileEntry, MAX_REFERENCES_PER_OBJECT, ObjectSink, SealedObject, back_up_file,
+    back_up_symlink,
+};
 pub use chunking::{AVERAGE_CHUNK_LEN, Chunker, MIN_CHUNK_LEN};
 pub use encoding::{DecodeError, Writer as CanonicalWriter};
 pub use envelope::{
@@ -41,6 +45,7 @@ pub use manifest::{
 pub use object::{MAX_CHUNK_LEN, OpenError, Repository, SealError};
 pub use phrase::{PhraseError, RECOVERY_WORD_COUNT, RecoverySecret};
 pub use random::{OsRandom, RandomSource};
+pub use references::{ContentReferences, REFERENCE_DIGEST_LEN, ReferenceDigest, reference_digest};
 pub use restore::{Inconsistency, ObjectSource, RestoreError, read_manifest, restore_content};
 pub use secrets::RepositorySecrets;
 

@@ -181,13 +181,33 @@ final class ManagementTest extends AccountTestCase
             'read' => $this->token($owner, Role::Read, Scope::Read),
             'device' => $this->token($owner, Role::Device, Scope::Backup),
         ];
-        $mutating = array_filter(
+        $changing = array_filter(
             $this->routes(),
             static fn (Route $route): bool => $route->method !== 'GET'
                 && !str_ends_with($route->pattern, '/claim')
                 && !str_ends_with($route->pattern, '/challenges')
                 && !str_ends_with($route->pattern, '/sessions'),
         );
+        // Uploading is what a device is for; everything else that changes
+        // something is a management operation.
+        $uploading = array_filter($changing, static fn (Route $route): bool => $route->access === Access::BackupSession);
+        self::assertSame(
+            ['plan', 'objects/{type}/{object_id}', 'commit', 'abort'],
+            array_values(array_map(
+                static fn (Route $route): string => substr($route->pattern, strlen('/api/v1/accounts/{account_id}/uploads/{upload_id}/')),
+                $uploading,
+            )),
+        );
+        foreach ($uploading as $route) {
+            $path = strtr($route->pattern, [
+                '{account_id}' => $account,
+                '{upload_id}' => str_repeat('ab', 16),
+                '{type}' => '1',
+                '{object_id}' => str_repeat('cd', 32),
+            ]);
+            self::assertError(403, 'SCOPE_NOT_SUFFICIENT', $this->post($path, [], $tokens['read']), $route->pattern);
+        }
+        $mutating = array_diff_key($changing, $uploading);
         self::assertCount(4, $mutating, 'enroll, revoke, schedule closure, cancel closure');
 
         foreach ($mutating as $route) {
@@ -236,6 +256,13 @@ final class ManagementTest extends AccountTestCase
             'POST /api/v1/accounts/{account_id}/devices/{key_id}/revoke',
             'POST /api/v1/accounts/{account_id}/closure/schedule',
             'POST /api/v1/accounts/{account_id}/closure/cancel',
+            'POST /api/v1/accounts/{account_id}/uploads/{upload_id}/plan',
+            'POST /api/v1/accounts/{account_id}/uploads/{upload_id}/objects/{type}/{object_id}',
+            'POST /api/v1/accounts/{account_id}/uploads/{upload_id}/commit',
+            'POST /api/v1/accounts/{account_id}/uploads/{upload_id}/abort',
+            'GET /api/v1/accounts/{account_id}/versions',
+            'GET /api/v1/accounts/{account_id}/objects/{type}/{object_id}',
+            'GET /api/v1/accounts/{account_id}/usage',
         ], $patterns, 'a new route belongs in this list and in the tests that walk the table');
     }
 

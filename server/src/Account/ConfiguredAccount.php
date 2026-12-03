@@ -17,6 +17,8 @@ final readonly class ConfiguredAccount
         public string $handle,
         public string $alias,
         public bool $claimable,
+        /** Most the account's stored and reserved objects may be charged (ADR 0009, section 5). */
+        public int $quotaBytes,
     ) {
     }
 }

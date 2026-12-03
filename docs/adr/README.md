@@ -17,5 +17,6 @@ Status values: `accepted`, `proposed` (waiting for the owner), `superseded`.
 | [0006](0006-http-client.md) | Blocking HTTP client, redirects never followed | accepted |
 | [0007](0007-format-v1-keys-nonces-objects.md) | Repository format v1: canonical encoding, keys, nonces, objects, envelope | accepted |
 | [0008](0008-accounts-keys-signed-messages-roles.md) | Accounts, key roles, signed messages, sessions and management operations | accepted |
+| [0009](0009-uploads-commits-storage-quota.md) | Uploads, signed commits, storage layout, quota accounting and the reconciler | accepted |
 
 Open gates are tracked in [../gates.md](../gates.md).

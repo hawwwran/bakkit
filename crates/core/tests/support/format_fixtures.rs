@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, VecDeque};
 use bakkit_core::{
     AccountId, ChunkId, ChunkLayout, ChunkListId, ENVELOPE_LEN, EnvelopeBinding, FileEntry, FileId,
     FileKind, KdfParams, ManifestId, ObjectId, ObjectSink, ObjectSource, RandomSource,
-    RecoverySecret, Repository, RepositoryId, RepositorySecrets, RootId, back_up_file,
-    back_up_symlink, open_envelope, read_kdf_params, read_manifest, restore_content, seal_envelope,
+    RecoverySecret, Repository, RepositoryId, RepositorySecrets, RootId, SealedObject,
+    back_up_file, back_up_symlink, open_envelope, read_kdf_params, read_manifest, restore_content,
+    seal_envelope,
 };
 use serde::{Deserialize, Serialize};
 
@@ -118,7 +119,7 @@ fn store_key(id: ObjectId) -> (u8, Vec<u8>) {
 impl ObjectSink for MemoryStore {
     type Error = String;
 
-    fn put(&mut self, id: ObjectId, blob: Vec<u8>) -> Result<(), String> {
+    fn put(&mut self, SealedObject { id, blob, .. }: SealedObject) -> Result<(), String> {
         self.0.insert(store_key(id), blob);
         Ok(())
     }
@@ -301,12 +302,10 @@ pub fn check_reference_vectors(json: &str) {
     for vector in &vectors.files {
         let mut store = MemoryStore::default();
         for object in &vector.objects {
-            store
-                .put(
-                    object_id(object.object_type, &object.id),
-                    unhex(&object.blob),
-                )
-                .expect("the store accepts");
+            store.0.insert(
+                store_key(object_id(object.object_type, &object.id)),
+                unhex(&object.blob),
+            );
         }
         let manifest = read_manifest(
             &repository,
@@ -558,12 +557,10 @@ pub fn check_emitted_objects(json: &str) {
     let repository = Repository::new(binding.account_id, binding.repository_id, &secrets);
     let mut store = MemoryStore::default();
     for object in &emitted.objects {
-        store
-            .put(
-                object_id(object.object_type, &object.id),
-                unhex(&object.blob),
-            )
-            .expect("the store accepts");
+        store.0.insert(
+            store_key(object_id(object.object_type, &object.id)),
+            unhex(&object.blob),
+        );
     }
     assert!(
         emitted.files.iter().any(|file| file.chunk_count >= 3),

@@ -7,6 +7,7 @@ mod account;
 mod capabilities;
 mod hex;
 mod signing;
+mod storage;
 
 pub use account::{
     AccountInfo, AccountState, ChallengePurpose, ChallengeRequest, ChallengeResponse, ClaimRequest,
@@ -17,8 +18,14 @@ pub use account::{
 pub use capabilities::{Capabilities, Incompatibility, ServerPolicy};
 pub use hex::{Hex, HexBytes};
 pub use signing::{
-    ChallengeBinding, Claim, Credential, InvalidServerId, KeyId, Message, Operation,
-    PUBLIC_KEY_LEN, Role, SIGNATURE_LEN, Scope, ServerId,
+    ChallengeBinding, Claim, Commit, Credential, InvalidServerId, KeyId, Message, Operation,
+    PUBLIC_KEY_LEN, Role, SIGNATURE_LEN, Scope, ServerId, VersionEntry,
+};
+pub use storage::{
+    CommitRequest, CommitResponse, CommitVersion, CommittedVersion, MAX_OBJECT_BYTES,
+    MAX_OBJECTS_PER_PLAN, MAX_REFERENCES_PER_PLAN, MAX_VERSIONS_PER_COMMIT, ObjectRef, PlanAnswer,
+    PlanObject, PlanRequest, PlanResponse, PlanState, StoredObjectResponse, Usage, VersionKind,
+    VersionRecord, VersionsPage,
 };
 
 /// Version of the HTTP API this build speaks (`/api/v1/...`).

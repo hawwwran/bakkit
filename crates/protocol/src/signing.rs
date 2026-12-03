@@ -10,7 +10,9 @@
 use std::fmt;
 use std::str::FromStr;
 
-use bakkit_core::{AccountId, CanonicalWriter, RepositoryId};
+use bakkit_core::{
+    AccountId, CanonicalWriter, FileId, ManifestId, ReferenceDigest, RepositoryId, RootId,
+};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -283,6 +285,78 @@ impl ChallengeBinding {
                 .bytes(&parameters)
                 .finish(),
         )
+    }
+}
+
+/// One version of a commit (ADR 0009, section 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionEntry {
+    /// A file version. Its ID is its manifest's.
+    Content {
+        file_id: FileId,
+        root_id: RootId,
+        manifest_id: ManifestId,
+        reference_digest: ReferenceDigest,
+    },
+    /// The source file was deleted. The ID is random.
+    Tombstone {
+        version_id: [u8; 16],
+        file_id: FileId,
+        root_id: RootId,
+    },
+}
+
+/// The versions a device commits with one upload.
+#[derive(Debug, Clone, Copy)]
+pub struct Commit<'a> {
+    pub server_id: ServerId,
+    pub account_id: AccountId,
+    pub repository_id: RepositoryId,
+    pub epoch: u64,
+    pub key_id: KeyId,
+    pub upload_id: [u8; 16],
+    pub versions: &'a [VersionEntry],
+}
+
+impl Commit<'_> {
+    /// Signed by the device that owns the upload.
+    pub fn message(&self) -> Message {
+        let mut message = CanonicalWriter::new("bakkit/v1/commit")
+            .fixed(&self.server_id.0)
+            .fixed(self.account_id.as_bytes())
+            .fixed(self.repository_id.as_bytes())
+            .u64(self.epoch)
+            .fixed(&self.key_id.0)
+            .fixed(&self.upload_id)
+            .count(self.versions.len());
+        for version in self.versions {
+            message = match version {
+                VersionEntry::Content {
+                    file_id,
+                    root_id,
+                    manifest_id,
+                    reference_digest,
+                } => message
+                    .fixed(manifest_id.as_bytes())
+                    .fixed(file_id.as_bytes())
+                    .fixed(root_id.as_bytes())
+                    .u8(1)
+                    .fixed(manifest_id.as_bytes())
+                    .fixed(reference_digest),
+                VersionEntry::Tombstone {
+                    version_id,
+                    file_id,
+                    root_id,
+                } => message
+                    .fixed(version_id)
+                    .fixed(file_id.as_bytes())
+                    .fixed(root_id.as_bytes())
+                    .u8(2)
+                    .fixed(&[0; 16])
+                    .fixed(&[0; 32]),
+            };
+        }
+        Message(message.finish())
     }
 }
 

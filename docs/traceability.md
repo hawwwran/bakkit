@@ -52,29 +52,29 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 | C04 | M1 | `crates/core/src/{object,envelope,end_to_end}.rs` | pass (2026-12-03): other account, repository, epoch, type, ID; swapped blobs; reordered, repeated, dropped and wrong-length chunk references |
 | C05 | M1 | `crates/core/src/envelope.rs` | pass (2026-12-03): 1 TiB, `u32::MAX` and zero parameters refused before the KDF runs; in-range changes fail authentication |
 | C06 | M1 | `crates/core/src/object.rs` | pass (2026-12-03): a 256 MiB DEFLATE bomb is cut off at the declared length |
-| C07 | M1, M3 | `crates/core/src/end_to_end.rs` | core level pass (2026-12-03): no canary from content, names, paths or link targets in any stored object or ID. Server database, logs and request payloads: M3 |
-| C08 | M1, M3 | `crates/core/src/end_to_end.rs` | core level pass (2026-12-03): words, public IDs and stored objects restore the bytes. Tree and history through a real server: M3 |
+| C07 | M1, M3 | `crates/core/src/end_to_end.rs`, `crates/agent/tests/storage_flows.rs`, `scripts/verify` with `scripts/check-server-dump` | pass (M3): core level as before. Through a real server: a proxy records every byte of claim, backup and restore, and no canary from content, file name, directory name or link target is in it; none is in the database dump, MariaDB's own files, the storage directory or the logs of the stack, as bytes, hex or Base64. The account and repository IDs are the control that each of those was really searched |
+| C08 | M1, M3 | `crates/core/src/end_to_end.rs`, `crates/agent/tests/storage_flows.rs`, `scripts/verify` (command line on a clean client) | pass (M3): a client with the address, the alias and the words restores the tree as it is and as it was after an earlier commit, with content, modes and times, and reads all twelve versions of the history. The command line does the same from an empty home and environment with no state directory |
 | C09 | M1, M2 | `crates/core/src/envelope.rs` | pass (2026-12-03) for the client half: rewrap keeps data ciphertext, the old envelope with the old words still opens. Server keeping the envelopes protected data needs: M2 |
 | C10 | M5 |  | not implemented |
 | C11 | M1 | `crates/core/src/{aead,object,end_to_end}.rs`, `fixtures/format-v1/reference.php` | pass (2026-12-03): encryption boundary instrumented in test builds; retries, 4 concurrent devices, repair and rewrap; ledger checked against the per-key rules; the PHP implementation recomputes every nonce of the Rust-sealed fixture |
-| C12 | M1, M3 | `crates/core/src/{envelope,end_to_end}.rs` | pass (2026-12-03) for objects and envelope: no secret in the dump, guessed words and keys fail closed. Auth data in the dump: M3 |
+| C12 | M1, M3 | `crates/core/src/{envelope,end_to_end}.rs`, `crates/agent/tests/storage_flows.rs`, `scripts/check-server-dump` | pass (M3) as a key-separation test: the recovery words and the seeds of the device, read and management keys are in no part of a copy of the whole server and in nothing that crossed the wire. Not a statement about the strength of the encryption |
 
 ## Q: Quota, storage and transactional correctness
 
 | ID | Milestone | Test | Latest result |
 |---|---|---|---|
-| Q01 | M3 |  | not implemented |
-| Q02 | M3 |  | not implemented |
-| Q03 | M3 |  | not implemented |
-| Q04 | M3 |  | not implemented |
-| Q05 | M3 |  | not implemented |
-| Q06 | M3 |  | not implemented |
-| Q07 | M3 |  | not implemented |
-| Q08 | M3 |  | not implemented |
-| Q09 | M3 |  | not implemented |
-| Q10 | M3 |  | not implemented |
-| Q11 | M3 |  | not implemented |
-| Q12 | M3 |  | not implemented |
+| Q01 | M3 | `server/tests/Integration/QuotaTest.php`, `crates/agent/tests/storage_flows.rs` | pass (M3): a plan that does not fit is refused as a whole with `QUOTA_EXCEEDED` and the two numbers before any object body is accepted; an object that was not planned is refused before its body is read; restore of what is stored keeps working |
+| Q02 | M3 | `server/tests/Integration/QuotaTest.php`, `crates/agent/tests/storage_flows.rs` | pass (M3): 20 processes planning at once against one account's quota, and several accounts against the server's limit, never push stored plus reserved over a limit; over HTTP 20 backups at once fill a 4 MiB quota, every refusal is one that would not have fitted, and stored equals what was acknowledged |
+| Q03 | M3 | `server/tests/Integration/UploadTest.php` | pass (M3): 1 KiB planned and 10 MiB sent is refused on `Content-Length` before reading; a body longer than announced is read to the planned length plus one byte and dropped; no row, no file, no charge |
+| Q04 | M3 | `server/tests/Integration/UploadTest.php` | pass (M3): an existing ID is answered `stored` and charged once; other ciphertext under the same ID leaves the first object's bytes in place |
+| Q05 | M3 | `server/tests/Integration/CrashRecoveryTest.php` | pass (M3): a crash injected at each step of publication, commit, abort and purge, with and without a client retry; the reconciler brings rows, files and sums back in line, and every acknowledged commit restores |
+| Q06 | M3 | `server/tests/Integration/UploadTest.php`, `crates/agent/src/connection.rs` | pass (M3): an upload continues under a new session and commits once; a repeated commit returns the first answer; the client reopens an expired session once and repeats the request |
+| Q07 | M3 | `server/tests/Integration/ReconcilerTest.php` | pass (M3): an orphan's charge is released only after its file is gone, also when the removal fails first; repeated runs change nothing and no counter goes below zero |
+| Q08 | M3, M4 | `server/tests/Integration/ReconcilerTest.php` | partial (M3): the only collection M3 has, of objects no version ever referred to, never takes what a version or an open upload needs. Collection of committed data with read leases: M4 |
+| Q09 | M3 | `server/tests/Integration/QuotaTest.php` | pass (M3): free space below the operational reserve answers `STORAGE_UNAVAILABLE` and reserves nothing; an object that cannot be written leaves no half-published object and can be sent again; reading keeps working |
+| Q10 | M3, M4 | `server/tests/Integration/ReconcilerTest.php` | partial (M3): a chunk two versions share is not collected. Collecting the last reference after the delays and leases: M4 |
+| Q11 | M3 | `server/tests/Integration/UploadTest.php`, `server/tests/Integration/ReconcilerTest.php` | pass (M3): 256 objects and 8192 references per plan, 100000 objects per upload, 256 versions per commit, 1000 versions per page; the reconciler's scans go in batches with a cursor |
+| Q12 | M3, M4 | `server/tests/Integration/QuotaTest.php` | partial (M3): reservations stay charged until settled and a full quota leaves reading, session and management routes working. Pending, held and closure-frozen bytes: M4 |
 
 ## D: Deletion protection and account closure
 

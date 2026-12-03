@@ -81,6 +81,40 @@ final class SignedMessage
             ->finish();
     }
 
+    /**
+     * What a device signs to commit an upload (ADR 0009, section 6).
+     *
+     * @param list<\Bakkit\Server\Storage\VersionRequest> $versions
+     */
+    public static function commit(
+        string $serverId,
+        string $accountId,
+        string $repositoryId,
+        int $epoch,
+        string $keyId,
+        string $uploadId,
+        array $versions,
+    ): string {
+        $message = (new Canonical('bakkit/v1/commit'))
+            ->fixed($serverId, self::ID_LEN)
+            ->fixed($accountId, self::ID_LEN)
+            ->fixed($repositoryId, self::ID_LEN)
+            ->u64($epoch)
+            ->fixed($keyId, self::ID_LEN)
+            ->fixed($uploadId, self::ID_LEN)
+            ->u32(count($versions));
+        foreach ($versions as $version) {
+            $message
+                ->fixed($version->versionId, self::ID_LEN)
+                ->fixed($version->fileId, self::ID_LEN)
+                ->fixed($version->rootId, self::ID_LEN)
+                ->u8($version->kind)
+                ->fixed($version->manifestId, self::ID_LEN)
+                ->fixed($version->referenceDigest, 32);
+        }
+        return $message->finish();
+    }
+
     /** Real Ed25519 through Sodium; malformed input is a failed verification, not an exception. */
     public static function verify(string $signature, string $message, string $publicKey): bool
     {
