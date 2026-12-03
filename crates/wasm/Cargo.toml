@@ -1,0 +1,19 @@
+[package]
+name = "bakkit-wasm"
+description = "Bakkit browser bindings: recovery and lifecycle authorization"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bakkit-core.workspace = true
+bakkit-protocol.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

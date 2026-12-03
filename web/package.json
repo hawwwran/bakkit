@@ -1,0 +1,14 @@
+{
+  "name": "bakkit-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bakkit browser recovery application",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "typecheck-and-emit": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

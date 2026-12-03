@@ -1,0 +1,22 @@
+# Architecture decision records
+
+One file per decision, numbered in the order they were made. An ADR records a
+choice the implementation plan left open (DRAFT) or a gate it asked to settle
+(GATE), with the reason. Changing a decision means a new ADR that supersedes
+the old one; the old file stays.
+
+Status values: `accepted`, `proposed` (waiting for the owner), `superseded`.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-workspace-layout.md) | Workspace layout and crate boundaries | accepted |
+| [0002](0002-toolchain-and-dependency-pinning.md) | Toolchain and dependency pinning, 14-day minimum release age | accepted |
+| [0003](0003-server-runtime.md) | PHP server without runtime dependencies; configuration and migrations as PHP files | accepted |
+| [0004](0004-application-id.md) | Application ID `com.hawwwran.bakkit` | accepted |
+| [0005](0005-verification-and-evidence.md) | Verifier, manual-check register and evidence files | accepted |
+| [0006](0006-http-client.md) | Blocking HTTP client, redirects never followed | accepted |
+| [0007](0007-format-v1-keys-nonces-objects.md) | Repository format v1: canonical encoding, keys, nonces, objects, envelope | accepted |
+
+Open gates are tracked in [../gates.md](../gates.md). The ADR that M2 needs
+before its code (canonical signed messages, roles and credential delegation)
+is listed there as gate G6.

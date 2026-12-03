@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/protocol",
+    "crates/agent",
+    "crates/platform-linux",
+    "crates/desktop",
+    "crates/cli",
+    "crates/wasm",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Every version is pinned exactly ("=") and was at least 14 days old when
+# chosen; scripts/check-dependency-age enforces the same for Cargo.lock.
+# See docs/adr/0002-toolchain-and-dependency-pinning.md.
+[workspace.dependencies]
+bakkit-core = { path = "crates/core" }
+bakkit-protocol = { path = "crates/protocol" }
+bakkit-agent = { path = "crates/agent" }
+bakkit-platform-linux = { path = "crates/platform-linux" }
+
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls", "json"] }
+iced = "=0.14.0"
+ksni = "=0.3.7"
+ashpd = { version = "=0.14.0", default-features = false, features = [
+    "tokio",
+    "background",
+    "documents",
+    "file_chooser",
+    "notification",
+    "secret",
+] }
+tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
+sha2 = "=0.11.1"
+wasm-bindgen = "=0.2.130"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+lto = "thin"

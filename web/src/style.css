@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Colour tokens from DESIGN.md. */
+:root {
+  color-scheme: light dark;
+  --background: #f5f7f9;
+  --surface: #ffffff;
+  --text: #172b3a;
+  --text-secondary: #526574;
+  --border: #d8e1e7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #111820;
+    --surface: #19232d;
+    --text: #eef4f8;
+    --text-secondary: #b2c1cc;
+    --border: #3c4c59;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 16px/1.45 system-ui, sans-serif;
+}
+
+main {
+  max-width: 32rem;
+  margin: 4rem auto;
+  padding: 2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+h1 {
+  font-size: 26px;
+  line-height: 32px;
+}
+
+#engine-status {
+  color: var(--text-secondary);
+}

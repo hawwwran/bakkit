@@ -1,0 +1,21 @@
+[package]
+name = "bakkit-platform-linux"
+description = "Bakkit Linux integration: portals, keyring, StatusNotifier tray and notifications"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bakkit-portal-spike"
+path = "src/bin/portal_spike.rs"
+
+[dependencies]
+ashpd.workspace = true
+ksni.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

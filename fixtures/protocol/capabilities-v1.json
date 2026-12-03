@@ -1,0 +1,10 @@
+{
+  "product": "bakkit",
+  "server_id": "srv_fixture0000000000000000000000",
+  "api_versions": [1],
+  "repository_formats": [1],
+  "signature_algorithms": ["ed25519"],
+  "policy": {
+    "deletion_protection_days": 30
+  }
+}

@@ -1,0 +1,15 @@
+# Yanked crate releases the lock file is allowed to hold, read by
+# scripts/check-dependency-age --check-yanked. Each entry needs a reason and a
+# date after which the check fails until the entry is reviewed.
+
+[[yanked]]
+crate = "pin-project-lite"
+version = "0.2.17"
+review_after = 2026-12-16
+reason = """
+On 2026-12-02 the author yanked 0.2.7 through 0.2.18 in favour of 0.2.19, which \
+makes the macro reject some unsound inputs it used to accept (changelog: \
+project_replace together with PinnedDrop, and three related checks). tokio \
+needs at least 0.2.11, so every candidate is either yanked or younger than the \
+14-day minimum release age. 0.2.17 generates the same code for inputs that \
+were already valid, so it is held until 0.2.19 turns 14 days old on 2026-12-16."""

@@ -1,0 +1,86 @@
+# MUST checklist
+
+Extracted from `IMPLEMENTATION_PLAN.md` v0.4 (section numbers in brackets) and
+`AGENT_START.md`. Each MUST names the acceptance tests that prove it and the
+milestone that delivers it. Status is `open` until the tests exist and pass;
+[traceability.md](traceability.md) has the per-test state.
+
+DRAFT choices are confirmed or changed through ADRs ([adr/](adr/README.md));
+open decisions are in [gates.md](gates.md).
+
+## Product and deployment
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-01 | Full local Linux application in Rust; no Tauri, Electron or desktop webview [1] | P01, P04, build checks | M0, M6 | skeleton builds |
+| MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | open |
+| MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | open |
+| MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | open |
+| MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | open |
+| MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | dev stack only |
+| MUST-07 | AGPL-3.0-or-later: LICENSE, SPDX identifiers, THIRD_PARTY_NOTICES, license review, SBOM, corresponding-source links in desktop and web [1] | P04, verifier header check | M0, M9 | LICENSE and SPDX headers done |
+
+## Security model
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-10 | Client-generated random 256-bit secrets; AES-256-GCM for content and recovery protection; full 128-bit tag [2.1, 6] | C03, C04, C11 | M1 | open |
+| MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | open |
+| MUST-12 | Confidentiality holds when the whole server dump leaks [2.1] | C12 | M1, M3 | open |
+| MUST-13 | No claim of absolute or whole-application post-quantum security; limits of a compromised host stated honestly [2.1, 2.2] | threat model review | M9 | open |
+| MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | open |
+| MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | open |
+| MUST-16 | Secrets never in URLs, logs, telemetry, crash reports or shell arguments [5] | C07, W07, URL policy tests | M0 onward | server URL with credentials refused |
+| MUST-17 | Unattended start through the Secret portal and keyring; locked or missing keyring means LOCKED, never a plaintext fallback [5] | C10, P01 | M5 | open |
+| MUST-18 | The same key and nonce never encrypt different input, across retries, concurrent writers, repairs and rewraps [6] | C11 | M1 | open |
+| MUST-19 | Objects are immutable; no overwrite of ciphertext, manifest or catalog under an existing ID [6] | Q04 | M3 | open |
+| MUST-20 | Restore verifies AEAD, lengths, chunk IDs and order and the whole-file digest before publishing a file [6] | C03, C04, C06 | M1 | open |
+
+## Accounts and authorization
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-30 | Stable account and repository IDs separate from the public alias; rename keeps identity [4.1] | A07 | M2 | open |
+| MUST-31 | Exactly one implicit account when none is configured; configuration errors after initialization fail closed [4.1] | A11 | M2 | config failure answers 503 |
+| MUST-32 | First claim of a pre-authorized account needs no invite or password; unknown aliases cannot create accounts; claim is atomic [4.2] | A01, A02 | M2 | open |
+| MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | open |
+| MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | Sodium verification self-test only |
+| MUST-35 | Production HTTPS mandatory; HTTP only in explicit loopback development mode [4.3] | agent URL tests | M0 | done for the client |
+| MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | open |
+
+## History and deletion
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-40 | Retention is computed by the server from server time and opaque IDs; clients cannot shorten protection [7] | R07, R10, R11, R12 | M4 | open |
+| MUST-41 | Removing a watched folder never schedules deletion; only an explicit committed tombstone denotes source deletion [7] | R09, D16, F04 | M4, M5 | open |
+| MUST-42 | No client-facing operation immediately destroys committed data: removal, retention, GC, closure, admin API reset and envelope retirement are all delayed by server policy [8.1] | D01, D02, D06, D09, R11 | M4 | open |
+| MUST-43 | The delay is server configuration (14 to 30 days); a later reduction never shortens an established deadline [8.1] | D07 | M0, M4 | range validation done |
+| MUST-44 | Pending, held and closure-frozen data stays recoverable and counts toward quota; full quota never accelerates cleanup [8.1, 9] | D08, Q12 | M3, M4 | open |
+| MUST-45 | Recall creates a hold that the next retention scan cannot undo; recall is valid until the purge transition and then answers TOO_LATE [8.2] | D03, D05 | M4 | open |
+| MUST-46 | Account closure blocks writes, keeps recovery, and is cancellable until purge begins; cancellation does not re-enable devices [8.3] | D10 to D13, D17, A14, W11 | M4, M7 | open |
+| MUST-47 | Destructive GC suspends on a suspicious clock jump [12] | D18 | M4 | open |
+
+## Storage and quota
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-50 | Per-account quota and global cap over physical ciphertext, protected data, metadata, temporary files and reservations [9] | Q01, Q02, Q12 | M3 | open |
+| MUST-51 | A file is protected only after server commit acknowledgment; an acknowledged commit survives crashes [9, 10] | Q05, Q06 | M3 | open |
+| MUST-52 | Private storage outside the web root; direct URL fetch cannot bypass authorization [12] | verifier private-path check, P06 | M0, M8 | dev stack check done |
+| MUST-53 | Corruption is detected and reported; repair of unique historical data is not promised [13] | W12, scrub tests | M3, M7 | open |
+
+## Desktop, browser and distribution
+
+| ID | Requirement | Tests | Milestone | Status |
+|---|---|---|---|---|
+| MUST-60 | Missing mounts, failed reads and watcher overflow never become mass tombstones [10] | F03, F04 | M5 | open |
+| MUST-61 | Restore defaults to a new destination and prevents traversal, absolute paths, NUL, symlink escape and zip-slip [10] | F05, F10 | M3, M5 | open |
+| MUST-62 | Closing the window keeps the agent running; Quit stops it; one instance [10] | F07 | M5, M6 | open |
+| MUST-63 | Browser: no secrets in URL, localStorage or sessionStorage; no third-party scripts, analytics or CDN fonts; restrictive CSP [11] | W05, W07 | M7 | CSP in dev stack; no third-party requests |
+| MUST-64 | Browser export never loads the account into memory; streaming ZIP64 where available and bounded independent archives otherwise [11] | W03, W04, W08 | M7 | open |
+| MUST-65 | Export and closure are separate decisions; export never closes the account [8.3, 11] | W10, W11 | M7 | open |
+| MUST-66 | Linux first (Debian/Ubuntu); GNOME, Cinnamon and KDE tested; window and notification fallback without a tray host [14] | P02, P03, B03 | M6, M8 | open |
+| MUST-67 | Updates through Flatpak tooling only; never overwrite `/app` or run downloaded binaries [14] | P04, P05 | M8 | open |
+| MUST-68 | `./scripts/verify --milestone Mx` fails on missing prerequisites and skipped required tests [16] | P07 | M0 | done for M0 |
+| MUST-69 | Approved name and icon, icon bytes unchanged [DESIGN] | B01, B02 | M0, M6 | icon hash checked by the verifier |

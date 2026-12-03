@@ -1,0 +1,10 @@
+/target/
+/temp/
+/.tools/
+/dev/.state/
+/web/node_modules/
+/web/dist/
+/server/vendor/
+/server/config/config.php
+/docs/evidence/logs/
+*.log

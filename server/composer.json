@@ -1,0 +1,27 @@
+{
+    "name": "bakkit/server",
+    "description": "Bakkit server: PHP API for ordinary shared hosting",
+    "license": "AGPL-3.0-or-later",
+    "type": "project",
+    "require": {
+        "php": ">=8.5.0",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-sodium": "*"
+    },
+    "require-dev": {
+        "nikic/php-parser": "5.9.0",
+        "phpunit/phpunit": "13.4.7"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Bakkit\\Server\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.5.12"
+        },
+        "sort-packages": true
+    }
+}
