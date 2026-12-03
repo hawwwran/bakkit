@@ -109,6 +109,9 @@ pub enum RecoverError {
     Server(FetchError),
     /// Nobody has claimed this account, so there is nothing to recover.
     NotClaimed,
+    /// The account's closure reached its deadline: its data is being
+    /// removed or is gone, and the envelope is no longer served.
+    Removed(AccountState),
     /// The server's answers contradict each other: the envelope is not for
     /// the repository the lookup named.
     Inconsistent,
@@ -124,6 +127,9 @@ pub fn recover(
     recovery: &RecoverySecret,
 ) -> Result<Recovered, RecoverError> {
     let account = client.lookup(alias).map_err(RecoverError::Server)?;
+    if matches!(account.state, AccountState::Purging | AccountState::Closed) {
+        return Err(RecoverError::Removed(account.state));
+    }
     let Some(repository_id) = account.repository_id else {
         return Err(RecoverError::NotClaimed);
     };
@@ -155,6 +161,13 @@ impl fmt::Display for RecoverError {
         match self {
             Self::Server(error) => write!(f, "{error}"),
             Self::NotClaimed => f.write_str("this account has not been set up yet"),
+            Self::Removed(AccountState::Closed) => {
+                f.write_str("this account was closed and its data is removed")
+            }
+            Self::Removed(_) => f.write_str(
+                "this account's closure reached its deadline and its data is being removed; \
+                 nothing of it can be read or taken back any more",
+            ),
             Self::Inconsistent => {
                 f.write_str("the server's answers about this account contradict each other")
             }

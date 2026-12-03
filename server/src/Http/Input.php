@@ -105,6 +105,35 @@ final class Input
         return $this->values[$name] ?? throw ApiError::invalidRequest();
     }
 
+    /**
+     * A 16-byte ID from a route's path. One that is not such an ID names
+     * nothing, so the answer is the one for a path that does not exist.
+     *
+     * @param array<string, string> $path
+     * @throws ApiError
+     */
+    public static function pathId(array $path, string $name): string
+    {
+        return self::decodeHex($path[$name] ?? null, 16) ?? throw new ApiError(404, 'NOT_FOUND');
+    }
+
+    /**
+     * A whole number from the query string, `$default` when it is not given.
+     *
+     * @throws ApiError
+     */
+    public static function queryInt(Request $request, string $name, int $min, int $max, int $default): int
+    {
+        $value = $request->query[$name] ?? null;
+        if ($value === null) {
+            return $default;
+        }
+        if (!ctype_digit($value) || strlen($value) > 18 || (int) $value < $min || (int) $value > $max) {
+            throw ApiError::invalidRequest();
+        }
+        return (int) $value;
+    }
+
     /** Raw bytes for exactly `$bytes` bytes of lowercase hex, null for anything else. */
     public static function decodeHex(mixed $value, int $bytes): ?string
     {

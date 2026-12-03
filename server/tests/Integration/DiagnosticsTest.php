@@ -8,6 +8,7 @@ use Bakkit\Server\Config;
 use Bakkit\Server\Cron;
 use Bakkit\Server\Diagnostics\Check;
 use Bakkit\Server\Diagnostics\Diagnostics;
+use Bakkit\Server\Lifecycle\ClockGuard;
 use Bakkit\Server\ServerState;
 use Bakkit\Server\Tests\TestEnvironment;
 
@@ -53,6 +54,7 @@ final class DiagnosticsTest extends DatabaseTestCase
             'server-identity' => true,
             'accounts' => true,
             'cron' => true,
+            'removal' => true,
         ], self::outcomes($this->diagnostics()->all()));
         self::assertSame(['.', '..'], scandir($this->storageDir), 'the storage check leaves nothing behind');
     }
@@ -83,6 +85,26 @@ final class DiagnosticsTest extends DatabaseTestCase
 
         $this->clock->advanceSeconds(-1);
         self::assertTrue(self::outcomes($this->diagnostics()->all())['cron']);
+    }
+
+    public function testRemovalStoppedByAClockJumpFailsOnlyTheAdministratorReport(): void
+    {
+        $state = $this->initialize();
+        $guard = new ClockGuard($state, $this->clock);
+        self::assertTrue($guard->observe());
+        $this->clock->advanceSeconds(ClockGuard::MAX_STEP_SECONDS + 1);
+        self::assertFalse($guard->observe());
+        (new Cron($state, $this->clock, TestEnvironment::SERVER_ID))->run();
+
+        $report = $this->diagnostics()->all();
+        self::assertFalse(self::outcomes($report)['removal']);
+        $detail = array_values(array_filter($report, static fn (Check $check): bool => $check->name === 'removal'))[0]->detail;
+        self::assertStringContainsString('2026-01-01T12:00:00Z to 2026-01-02T12:00:01Z', $detail);
+        self::assertStringContainsString('accept-clock', $detail);
+        self::assertArrayNotHasKey('removal', self::outcomes($this->diagnostics()->serving()));
+
+        $guard->accept();
+        self::assertTrue(self::outcomes($this->diagnostics()->all())['removal']);
     }
 
     public function testMissingStorageDirectoryFails(): void

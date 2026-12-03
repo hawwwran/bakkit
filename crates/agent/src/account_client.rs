@@ -11,8 +11,9 @@ use bakkit_protocol::{
     AccountInfo, ChallengeBinding, ChallengePurpose, ChallengeRequest, ChallengeResponse, Claim,
     ClaimRequest, ClaimResponse, ClaimSignatures, Credential, DeviceList, EnvelopeResponse, Hex,
     HexBytes, KeyId, Operation, OperationRequest, OperationResponse, Scope, ServerId, SessionInfo,
-    SessionRequest, SessionResponse, SessionToken,
+    SessionRequest, SessionResponse, SessionToken, VersionLifecycle,
 };
+use serde::de::DeserializeOwned;
 
 use crate::http::{FetchError, Transport};
 use crate::{PendingClaim, ServerUrl};
@@ -204,15 +205,71 @@ impl AccountClient {
         )
     }
 
+    /// Starts the server's deletion-protection delay for one version. The
+    /// version stays readable and can be recalled until the deadline in the
+    /// answer. Asking again changes nothing.
+    pub fn schedule_removal(
+        &self,
+        account_id: AccountId,
+        management: &Credential,
+        version_id: Hex<16>,
+    ) -> Result<VersionLifecycle, FetchError> {
+        self.operate(
+            account_id,
+            management,
+            Operation::ScheduleRemoval {
+                version_id: version_id.0,
+            },
+            format!("versions/{version_id}/removal"),
+        )
+    }
+
+    /// Takes a pending version out of removal. It is held until
+    /// [`Self::release_hold`]. Refused with `TOO_LATE` once the server has
+    /// begun to remove it.
+    pub fn recall_version(
+        &self,
+        account_id: AccountId,
+        management: &Credential,
+        version_id: Hex<16>,
+    ) -> Result<VersionLifecycle, FetchError> {
+        self.operate(
+            account_id,
+            management,
+            Operation::RecallVersion {
+                version_id: version_id.0,
+            },
+            format!("versions/{version_id}/recall"),
+        )
+    }
+
+    /// Ends a hold. The version is normal history again when the retention
+    /// policy keeps it, and starts a full delay otherwise.
+    pub fn release_hold(
+        &self,
+        account_id: AccountId,
+        management: &Credential,
+        version_id: Hex<16>,
+    ) -> Result<VersionLifecycle, FetchError> {
+        self.operate(
+            account_id,
+            management,
+            Operation::ReleaseHold {
+                version_id: version_id.0,
+            },
+            format!("versions/{version_id}/release"),
+        )
+    }
+
     /// One management operation: a fresh challenge, a signature over this
     /// operation on the account state the challenge reported, one request.
-    fn operate(
+    fn operate<T: DeserializeOwned>(
         &self,
         account_id: AccountId,
         management: &Credential,
         operation: Operation,
         route: String,
-    ) -> Result<OperationResponse, FetchError> {
+    ) -> Result<T, FetchError> {
         let (binding, challenge) =
             self.challenge(account_id, management, ChallengePurpose::Operation)?;
         let request = OperationRequest {

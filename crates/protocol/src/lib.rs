@@ -6,6 +6,7 @@
 mod account;
 mod capabilities;
 mod hex;
+mod lifecycle;
 mod signing;
 mod storage;
 
@@ -16,7 +17,11 @@ pub use account::{
     SessionToken,
 };
 pub use capabilities::{Capabilities, Incompatibility, ServerPolicy};
-pub use hex::{Hex, HexBytes};
+pub use hex::{Hex, HexBytes, InvalidHex};
+pub use lifecycle::{
+    ClosureStatus, EventsPage, Footprint, Lease, LifecycleEvent, LifecyclePolicy, LifecycleStatus,
+    RemovalReason, RetentionSettings, VersionCounts, VersionLifecycle, VersionState,
+};
 pub use signing::{
     ChallengeBinding, Claim, Commit, Credential, InvalidServerId, KeyId, Message, Operation,
     PUBLIC_KEY_LEN, Role, SIGNATURE_LEN, Scope, ServerId, VersionEntry,

@@ -10,6 +10,7 @@ use Bakkit\Server\Config;
 use Bakkit\Server\Cron;
 use Bakkit\Server\Database;
 use Bakkit\Server\Ed25519SelfTest;
+use Bakkit\Server\Lifecycle\ClockGuard;
 use Bakkit\Server\Migrator;
 use Bakkit\Server\ServerState;
 use Bakkit\Server\Storage\Uploads;
@@ -187,6 +188,16 @@ final class Diagnostics
                 'cron',
                 $age !== null && $age <= Cron::MAX_HEARTBEAT_AGE_SECONDS,
                 $age === null ? 'cron has never run' : "last cron run $age s ago",
+            );
+            // Nothing is unreadable while removal is stopped, so health
+            // does not report it; storage fills up until someone looks.
+            $suspended = (new ClockGuard($state, $this->clock))->suspended();
+            $checks[] = new Check(
+                'removal',
+                $suspended === null,
+                $suspended === null
+                    ? 'retention and delayed removal run'
+                    : "stopped: $suspended; check the host's date, then run bin/admin.php accept-clock --yes",
             );
         }
         return $checks;

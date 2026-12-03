@@ -65,7 +65,7 @@ What each role may do, enforced by the server for every route:
 | open a `backup` session (read and upload) | yes | no | no |
 | open a `read` session (catalog, history, objects) | yes | yes | no |
 | enroll or revoke a device | no | no | yes, per operation |
-| recall, hold release, schedule or cancel closure (M4) | no | no | yes, per operation |
+| schedule a version's removal, recall, hold release, schedule or cancel closure (ADR 0010) | no | no | yes, per operation |
 | change policy or quota, purge | no | no | no |
 
 Whoever holds the recovery words can open the envelope and so holds the read
@@ -169,8 +169,8 @@ Scheduling closure revokes every device key and deletes every session of a
 device key, whatever its scope, in the same transaction. Cancelling returns the account to `active`
 and re-enables nothing: a device comes back only through a new enrollment.
 In M2 closure is this state change alone; what happens to the data when the
-delay ends belongs to M4, which also adds recall and hold release with their
-target IDs.
+delay ends, and the operations 5 to 7 on one version, are
+[ADR 0010](0010-history-and-protected-deletion.md).
 
 This is the delegation format: a device key is valid because the management
 key signed its enrollment (or the claim that carried it). A new client with
@@ -211,8 +211,8 @@ Command line only (`bin/admin.php`); no route performs them.
 - **Claim reset**: revokes all keys, deletes sessions and challenges, raises
   the epoch and returns the account to unclaimed. The retired repository row
   and its envelope stay in SQL, marked retired with the time; they are not
-  served under the account any more. Its objects follow the deletion
-  protection rules when they exist (M3, M4).
+  served under the account any more. Its objects stay in quarantine for
+  the deletion-protection delay and are purged then (ADR 0010, section 7).
 
 ## 9. Limits
 

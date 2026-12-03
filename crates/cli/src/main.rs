@@ -2,9 +2,12 @@
 //! `bakkit`: test and emergency command line on the same core and agent code
 //! the desktop application uses.
 
+mod access;
 mod arguments;
+mod lifecycle;
 mod repository;
 mod state;
+mod utc;
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -31,16 +34,42 @@ Usage:
       that is not mounted, and no deletion is recorded, unless
       --empty-is-deleted says the files are gone.
   bakkit history <server-url>
-      List every version: commit number, time, root, file, kind, size, path.
+      List every version: commit number, time, root, file, version ID,
+      state (retained, pending or held), the time before which a pending
+      version is not removed, kind, size, path.
   bakkit restore [--as-of <commit>] <server-url> <directory>
       Restore the files as they are now, or as they were after a commit,
       into a directory, one subdirectory per root. Replaces nothing.
+  bakkit status <server-url>
+      What the account keeps and what is on its way out: its state, the
+      server's policy, how many versions are retained, pending and held,
+      the next removal time and what the stored bytes are kept for.
+  bakkit events [--after <event>] <server-url>
+      List what happened to the account's data: event number, time, kind,
+      reason, version ID, number of versions, removal time.
+  bakkit remove-version <server-url> <version-id>
+      Ask for the removal of one version. It stays readable for the
+      server's deletion protection delay and can be recalled until then.
+  bakkit recall <server-url> <version-id>
+      Take a pending version out of removal and hold it.
+  bakkit release <server-url> <version-id>
+      End a hold. The version is normal history again if the server's
+      retention policy keeps it, and starts a full delay otherwise.
+  bakkit close-account --delay-days <days> <server-url>
+      Stop all backups and start the removal of the whole account after
+      the server's delay. <days> is that delay as `bakkit capabilities`
+      shows it: the request states that you know it.
+  bakkit cancel-closure <server-url>
+      Take a pending closure back. Revoked device keys stay revoked.
   bakkit measure-kdf
       Time the recovery key derivation on this machine.
   bakkit --version
 
-backup, history and restore read the recovery words from standard input.
-history and restore need nothing else: no state directory, no device key.
+Every command but capabilities, claim and measure-kdf reads the recovery
+words from standard input. Only claim and backup need a state directory and
+a device key; the others work on a machine that has nothing but the words.
+No command removes data at once: the server's delay is the least there is.
+Times are the server's clock, in UTC.
 
 Options:
   --alias <name>           the account's name on a server with several
@@ -72,6 +101,13 @@ fn main() -> ExitCode {
         ("backup", [url, directory]) => repository::backup(&arguments, url, directory),
         ("history", [url]) => repository::history(&arguments, url),
         ("restore", [url, directory]) => repository::restore(&arguments, url, directory),
+        ("status", [url]) => lifecycle::status(&arguments, url),
+        ("events", [url]) => lifecycle::events(&arguments, url),
+        ("remove-version", [url, version]) => lifecycle::remove_version(&arguments, url, version),
+        ("recall", [url, version]) => lifecycle::recall(&arguments, url, version),
+        ("release", [url, version]) => lifecycle::release(&arguments, url, version),
+        ("close-account", [url]) => lifecycle::close_account(&arguments, url),
+        ("cancel-closure", [url]) => lifecycle::cancel_closure(&arguments, url),
         ("measure-kdf", []) => measure_kdf(),
         _ => {
             eprintln!("{USAGE}");

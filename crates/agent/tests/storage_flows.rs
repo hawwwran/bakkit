@@ -12,15 +12,18 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier, Mutex};
+use std::time::{Duration, SystemTime};
 
 use bakkit_agent::{
     AccountClient, BackupReport, BackupTreeError, Catalog, Change, Connection, EmptyRoot,
-    FetchError, LoopbackHttp, PendingClaim, RepositoryIdentity, RestoreReport, ServerUrl,
-    UploadError, back_up_directory, envelope_credentials, fetch_capabilities, recover,
+    FetchError, LoopbackHttp, PendingClaim, ReadLease, RepositoryIdentity, RestoreReport,
+    ServerUrl, UploadError, back_up_directory, envelope_credentials, fetch_capabilities, recover,
     restore_tree,
 };
 use bakkit_core::{BackupError, OsRandom, RandomSource, RecoverySecret, Repository, RootId};
-use bakkit_protocol::{AccountState, Credential, Scope};
+use bakkit_protocol::{
+    AccountState, Credential, Hex, LifecycleEvent, RemovalReason, Role, Scope, VersionState,
+};
 
 const MIB: usize = 1024 * 1024;
 
@@ -125,8 +128,17 @@ fn restore_on_a_clean_client(
     let (_, read) = envelope_credentials(&recovered.secrets);
     let mut connection =
         Connection::open(client, recovered.account_id, &read, Scope::Read).unwrap();
+    let lease = ReadLease::open(&mut connection).ok();
     let catalog = Catalog::load(&mut connection, &repository).unwrap();
-    let report = restore_tree(&mut connection, &repository, &catalog, as_of, directory).unwrap();
+    let report = restore_tree(
+        &mut connection,
+        &repository,
+        &catalog,
+        as_of,
+        directory,
+        lease,
+    )
+    .unwrap();
     (catalog, report)
 }
 
@@ -534,6 +546,466 @@ fn an_empty_root_is_not_taken_for_everything_deleted() {
     let (catalog, report) = restore_on_a_clean_client(&client, "empty", &words, None, &nothing.0);
     assert_eq!(catalog.versions().len(), 4);
     assert_eq!(report.files_restored, 0);
+}
+
+fn assert_refused<T: std::fmt::Debug>(outcome: Result<T, FetchError>, status: u16, code: &str) {
+    match outcome {
+        Err(FetchError::Refused {
+            status: got,
+            code: got_code,
+        }) if got == status && got_code == code => {}
+        other => panic!("expected {status} {code}, got {other:?}"),
+    }
+}
+
+/// What the event list says, as (kind, version) in the order it happened.
+fn kinds(events: &[LifecycleEvent]) -> Vec<(&str, Option<Hex<16>>)> {
+    events
+        .iter()
+        .map(|event| (event.kind.as_str(), event.version_id))
+        .collect()
+}
+
+/// R05 over HTTP: a file saved a hundred times with the content it had gets
+/// a new time on disk each time and no new version, and nothing is sent. A
+/// changed mode is a version, of the content the repository already has.
+#[test]
+#[ignore = "needs the development stack"]
+fn a_file_saved_again_as_it_was_makes_no_version() {
+    let client = client_of(server());
+    let (recovery, pending) = claim(&client, "resave");
+    let device = Device::of(&pending);
+    let words = recovery.words().join(" ");
+    let root_id = random_root();
+
+    let source = Scratch::new("resave");
+    let content = random(300 * 1024);
+    let document = source.write("document.bin", &content);
+    let note = source.write("note.txt", b"a few words\n");
+    let first = device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    assert_eq!(first.files_backed_up, 2);
+    let before = device.connect(&client, &pending).usage().unwrap();
+
+    let mut connection = device.connect(&client, &pending);
+    let started = SystemTime::now();
+    for save in 1..=100 {
+        for (path, bytes) in [(&document, content.as_slice()), (&note, b"a few words\n")] {
+            fs::write(path, bytes).unwrap();
+            // A time of its own for every save, whatever the clock's resolution.
+            let file = OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(started + Duration::from_secs(save))
+                .unwrap();
+        }
+        let again = device
+            .back_up_over(&mut connection, root_id, &source.0)
+            .unwrap();
+        assert_eq!(
+            (again.files_backed_up, again.files_unchanged),
+            (0, 2),
+            "save {save}"
+        );
+        assert_eq!(again.upload.objects_sent, 0, "save {save}");
+        assert_eq!(again.last_commit_seq, None, "save {save}");
+    }
+    assert_eq!(connection.usage().unwrap(), before);
+
+    // Same size, another byte: the time is new as before, and now so is the content.
+    let mut changed = content.clone();
+    changed[1000] ^= 1;
+    fs::write(&document, &changed).unwrap();
+    let edited = device
+        .back_up_over(&mut connection, root_id, &source.0)
+        .unwrap();
+    assert_eq!((edited.files_backed_up, edited.files_unchanged), (1, 1));
+    assert!(edited.upload.bytes_sent >= 256 * 1024);
+
+    fs::set_permissions(&document, fs::Permissions::from_mode(0o600)).unwrap();
+    let mode = device
+        .back_up_over(&mut connection, root_id, &source.0)
+        .unwrap();
+    assert_eq!((mode.files_backed_up, mode.files_unchanged), (1, 1));
+    assert_eq!(mode.upload.objects_sent, 1, "the manifest and no chunk");
+    assert!(mode.upload.bytes_sent < 4096);
+    assert!(mode.upload.objects_already_stored >= 1);
+
+    let restored = Scratch::new("resave-restored");
+    let (catalog, report) = restore_on_a_clean_client(&client, "resave", &words, None, &restored.0);
+    assert_eq!(catalog.versions().len(), 4, "two files, an edit, a mode");
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    // Not compared as trees: the note comes back with the time of its one
+    // version, which is not the time of its last save.
+    let restored_root = restored.0.join(root_id.to_string());
+    let restored_document = restored_root.join("document.bin");
+    assert_eq!(fs::read(&restored_document).unwrap(), changed);
+    assert_eq!(
+        fs::metadata(&restored_document)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777,
+        0o600
+    );
+    assert_eq!(
+        fs::read(restored_root.join("note.txt")).unwrap(),
+        b"a few words\n"
+    );
+}
+
+/// D01, D03 and D06 over HTTP, as far as a server whose clock cannot be
+/// moved shows them: the owner asks for the removal of a version, the
+/// version waits out the server's delay and stays readable, a recall holds
+/// it and a release gives it back to the normal history. Nothing a client
+/// sends carries a time; every deadline is the server's.
+#[test]
+#[ignore = "needs the development stack"]
+fn a_version_is_removed_only_after_the_delay_and_can_be_recalled() {
+    const DELAY: i64 = 30 * 86_400;
+    let client = client_of(server());
+    let (recovery, pending) = claim(&client, "lifecycle");
+    let device = Device::of(&pending);
+    let words = recovery.words().join(" ");
+    let root_id = random_root();
+    let account_id = pending.account_id;
+    let (management, read) = envelope_credentials(&pending.secrets);
+
+    let source = Scratch::new("lifecycle");
+    let old_content = random(300 * 1024);
+    let path = source.write("report.bin", &old_content);
+    source.write("kept.txt", b"never touched\n");
+    let first = device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    let first_commit = first.last_commit_seq.unwrap();
+    let as_it_was = tree(&source.0);
+    fs::write(&path, random(300 * 1024)).unwrap();
+    device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+
+    let mut reading = Connection::open(&client, account_id, &read, Scope::Read).unwrap();
+    let load = |reading: &mut Connection<'_>| Catalog::load(reading, &device.repository).unwrap();
+    let catalog = load(&mut reading);
+    assert_eq!(catalog.versions().len(), 3);
+    let report_versions: Vec<_> = catalog
+        .versions()
+        .iter()
+        .filter(|version| {
+            matches!(&version.change, Change::Content { manifest, .. }
+                if manifest.relative_path == "report.bin")
+        })
+        .collect();
+    let (old, latest) = (report_versions[0].version_id, report_versions[1].version_id);
+    assert!(
+        catalog
+            .versions()
+            .iter()
+            .all(|version| version.state == VersionState::Retained && version.eligible_at.is_none())
+    );
+    let untouched = reading.lifecycle().unwrap();
+    assert_eq!(untouched.account_state, AccountState::Active);
+    assert_eq!(untouched.policy.deletion_protection_days, 30);
+    assert!(!untouched.policy.retention.enabled, "the gate G1 is open");
+    assert_eq!(
+        (untouched.versions.retained, untouched.versions.pending),
+        (3, 0)
+    );
+    assert_eq!(untouched.versions.next_eligible_at, None);
+    assert_eq!(
+        untouched.bytes.pending_bytes + untouched.bytes.held_bytes,
+        0
+    );
+
+    // Only the management key asks for a removal, and only of a version there is.
+    assert_refused(
+        client.schedule_removal(account_id, &read, old),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    assert_refused(
+        client.schedule_removal(account_id, &device.credential, old),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    assert_refused(
+        client.schedule_removal(account_id, &management, Hex([0xee; 16])),
+        404,
+        "VERSION_NOT_FOUND",
+    );
+    assert_refused(
+        client.recall_version(account_id, &management, old),
+        409,
+        "VERSION_NOT_PENDING",
+    );
+    assert_eq!(
+        load(&mut reading).versions(),
+        catalog.versions(),
+        "a refusal changes nothing"
+    );
+
+    let scheduled = client
+        .schedule_removal(account_id, &management, old)
+        .unwrap();
+    let after = reading.lifecycle().unwrap();
+    assert_eq!(scheduled.version_id, old);
+    assert_eq!(scheduled.state, VersionState::Pending);
+    assert_eq!(scheduled.reason, Some(RemovalReason::Requested));
+    let deadline = scheduled.eligible_at.unwrap();
+    assert!(
+        (untouched.server_time + DELAY..=after.server_time + DELAY).contains(&deadline),
+        "the deadline {deadline} is not the server's time plus thirty days"
+    );
+    // Asked again, it is the same removal with the same deadline.
+    assert_eq!(
+        client
+            .schedule_removal(account_id, &management, old)
+            .unwrap(),
+        scheduled
+    );
+
+    assert_eq!((after.versions.retained, after.versions.pending), (2, 1));
+    assert_eq!(after.versions.next_eligible_at, Some(deadline));
+    // What only the pending version reaches is charged as before, by name.
+    assert!(after.bytes.pending_bytes >= 300 * 1024);
+    assert_eq!(after.bytes.stored_bytes, untouched.bytes.stored_bytes);
+    let parts = |status: &bakkit_protocol::LifecycleStatus| {
+        status.bytes.retained_bytes
+            + status.bytes.held_bytes
+            + status.bytes.pending_bytes
+            + status.bytes.other_bytes
+    };
+    assert_eq!(parts(&after), after.bytes.stored_bytes);
+
+    // A pending version is listed with its deadline and restores byte for byte.
+    let listed = load(&mut reading);
+    let pending_version = listed
+        .versions()
+        .iter()
+        .find(|version| version.version_id == old)
+        .unwrap();
+    assert_eq!(pending_version.state, VersionState::Pending);
+    assert_eq!(pending_version.eligible_at, Some(deadline));
+    let then = Scratch::new("lifecycle-then");
+    let (_, report) =
+        restore_on_a_clean_client(&client, "lifecycle", &words, Some(first_commit), &then.0);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(!report.unprotected, "the restore held a read lease");
+    assert_eq!(tree(&then.0.join(root_id.to_string())), as_it_was);
+
+    let recalled = client.recall_version(account_id, &management, old).unwrap();
+    assert_eq!(recalled.state, VersionState::Held);
+    assert_eq!((recalled.reason, recalled.eligible_at), (None, None));
+    assert!(recalled.deletion_generation > scheduled.deletion_generation);
+    assert_refused(
+        client.schedule_removal(account_id, &management, old),
+        409,
+        "VERSION_HELD",
+    );
+    let held = reading.lifecycle().unwrap();
+    assert_eq!(
+        (
+            held.versions.retained,
+            held.versions.pending,
+            held.versions.held
+        ),
+        (2, 0, 1)
+    );
+    assert_eq!(held.versions.next_eligible_at, None);
+    assert_eq!(
+        (held.bytes.held_bytes, held.bytes.pending_bytes),
+        (after.bytes.pending_bytes, 0)
+    );
+
+    // With no retention policy at work the released version is history again.
+    let released = client.release_hold(account_id, &management, old).unwrap();
+    assert_eq!(released.state, VersionState::Retained);
+    assert_eq!(released.eligible_at, None);
+    assert_eq!(reading.lifecycle().unwrap().bytes, untouched.bytes);
+
+    // The latest version of a file on its way out is no backup of the file:
+    // the next run stores the file again, and has nothing but a manifest to send.
+    let leaving = client
+        .schedule_removal(account_id, &management, latest)
+        .unwrap();
+    assert_eq!(leaving.state, VersionState::Pending);
+    let again = device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    assert_eq!((again.files_backed_up, again.files_unchanged), (1, 1));
+    assert_eq!(again.upload.objects_sent, 1);
+    let now = Scratch::new("lifecycle-now");
+    let (catalog, report) = restore_on_a_clean_client(&client, "lifecycle", &words, None, &now.0);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(tree(&now.0.join(root_id.to_string())), tree(&source.0));
+    assert_eq!(catalog.versions().len(), 4);
+
+    let events = reading.events_after(0).unwrap();
+    assert_eq!(
+        kinds(&events),
+        [
+            ("removal_requested", Some(old)),
+            ("version_recalled", Some(old)),
+            ("hold_released", Some(old)),
+            ("removal_requested", Some(latest)),
+        ]
+    );
+    assert_eq!(events[0].eligible_at, Some(deadline));
+    assert_eq!(events[0].reason, Some(RemovalReason::Requested));
+    assert_eq!(
+        kinds(&reading.events_after(events[2].event_id).unwrap()),
+        [("removal_requested", Some(latest))]
+    );
+}
+
+/// D10 and D11 over HTTP: a scheduled closure stops backups at once and
+/// removes nothing, a machine with nothing but the words still restores
+/// everything while it is pending, and a cancellation leaves the history
+/// as it was.
+#[test]
+#[ignore = "needs the development stack"]
+fn recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled() {
+    const DELAY: i64 = 30 * 86_400;
+    let client = client_of(server());
+    let (recovery, pending) = claim(&client, "exit");
+    let device = Device::of(&pending);
+    let words = recovery.words().join(" ");
+    let root_id = random_root();
+    let account_id = pending.account_id;
+    let (management, read) = envelope_credentials(&pending.secrets);
+
+    let source = Scratch::new("exit");
+    source.write("a.txt", b"one\n");
+    let path = source.write("sub/b.bin", &random(300 * 1024));
+    device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    fs::write(&path, random(300 * 1024)).unwrap();
+    device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    let mut reading = Connection::open(&client, account_id, &read, Scope::Read).unwrap();
+    let catalog = Catalog::load(&mut reading, &device.repository).unwrap();
+    let replaced = catalog.versions()[1].version_id;
+    client
+        .schedule_removal(account_id, &management, replaced)
+        .unwrap();
+    let before = reading.lifecycle().unwrap();
+
+    // A device key closes nothing.
+    assert_refused(
+        client.schedule_closure(account_id, &device.credential, 30),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    let scheduled = client
+        .schedule_closure(account_id, &management, 30)
+        .unwrap();
+    let closing = reading.lifecycle().unwrap();
+    assert_eq!(closing.account_state, AccountState::ClosurePending);
+    let closure = closing.closure.clone().unwrap();
+    assert_eq!(scheduled.eligible_at, Some(closure.eligible_at));
+    assert!(
+        (before.server_time + DELAY..=closing.server_time + DELAY).contains(&closure.eligible_at)
+    );
+    // A second request does not move the deadline.
+    assert_refused(
+        client.schedule_closure(account_id, &management, 30),
+        409,
+        "ACCOUNT_STATE_FORBIDS",
+    );
+    assert_eq!(reading.lifecycle().unwrap().closure, Some(closure));
+
+    // Backups have stopped; everything committed is where it was.
+    source.write("late.txt", b"written after the closure\n");
+    assert_refused(
+        Connection::open(&client, account_id, &device.credential, Scope::Backup).map(drop),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    assert_eq!(closing.versions, before.versions);
+    assert_eq!(closing.bytes, before.bytes);
+    // One version at a time is not what a closing account is asked for.
+    assert_refused(
+        client.recall_version(account_id, &management, replaced),
+        409,
+        "ACCOUNT_STATE_FORBIDS",
+    );
+
+    fs::remove_file(source.0.join("late.txt")).unwrap();
+    let during = Scratch::new("exit-during");
+    let fresh = client_of(server());
+    let (listed, report) = restore_on_a_clean_client(&fresh, "exit", &words, None, &during.0);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(!report.unprotected);
+    // The history is the one from before the closure, the pending version
+    // in it with the deadline it had.
+    assert_eq!(listed.versions().len(), 3);
+    for (now, then) in listed.versions().iter().zip(catalog.versions()) {
+        assert_eq!(
+            (now.version_id, &now.change),
+            (then.version_id, &then.change)
+        );
+        let expected = if now.version_id == replaced {
+            (VersionState::Pending, before.versions.next_eligible_at)
+        } else {
+            (VersionState::Retained, None)
+        };
+        assert_eq!((now.state, now.eligible_at), expected);
+    }
+    assert_eq!(tree(&during.0.join(root_id.to_string())), tree(&source.0));
+
+    let cancelled = client.cancel_closure(account_id, &management).unwrap();
+    assert_eq!(cancelled.state, Some(AccountState::Active));
+    let active = reading.lifecycle().unwrap();
+    assert_eq!(active.account_state, AccountState::Active);
+    assert_eq!(active.closure, None);
+    assert_eq!(active.versions, before.versions);
+    assert_eq!(active.bytes, before.bytes);
+    // The version that was pending before the closure can be recalled again.
+    let recalled = client
+        .recall_version(account_id, &management, replaced)
+        .unwrap();
+    assert_eq!(recalled.state, VersionState::Held);
+
+    // The closure revoked the device, and the cancellation did not bring it back.
+    assert_refused(
+        Connection::open(&client, account_id, &device.credential, Scope::Backup).map(drop),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    let mut seed = [0; 32];
+    OsRandom.fill(&mut seed);
+    let enrolled = Device {
+        credential: Credential::from_seed(Role::Device, &seed),
+        repository: Repository::new(account_id, pending.repository_id, &pending.secrets),
+        identity: device.identity,
+    };
+    client
+        .enroll_device(account_id, &management, enrolled.credential.public_key())
+        .unwrap();
+    source.write("late.txt", b"written after the cancellation\n");
+    let resumed = enrolled
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    assert_eq!((resumed.files_backed_up, resumed.files_unchanged), (1, 2));
+
+    let after = Scratch::new("exit-after");
+    let (_, report) = restore_on_a_clean_client(&fresh, "exit", &words, None, &after.0);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(tree(&after.0.join(root_id.to_string())), tree(&source.0));
+
+    let events = reading.events_after(0).unwrap();
+    assert_eq!(
+        kinds(&events),
+        [
+            ("removal_requested", Some(replaced)),
+            ("closure_scheduled", None),
+            ("closure_cancelled", None),
+            ("version_recalled", Some(replaced)),
+        ]
+    );
+    assert_eq!(events[1].eligible_at, scheduled.eligible_at);
 }
 
 /// Passes bytes between a client and the stack and keeps all of them.

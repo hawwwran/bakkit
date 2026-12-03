@@ -65,6 +65,12 @@ final class Keys
         )->execute([$this->now(), $repositoryId, $keyId]);
     }
 
+    /** The repository's data is gone, and with it what its keys were for. */
+    public function deleteForRepository(string $repositoryId): void
+    {
+        $this->pdo->prepare('DELETE FROM account_keys WHERE repository_id = ?')->execute([$repositoryId]);
+    }
+
     /** Every key of the repository, or only its device keys. */
     public function revokeAll(string $repositoryId, bool $devicesOnly = false): void
     {

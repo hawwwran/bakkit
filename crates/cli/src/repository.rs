@@ -1,41 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The commands that work with an account: claim, backup, history, restore.
-//!
-//! Recovery words are read from standard input and never taken as an
-//! argument, where the process list and the shell history would keep them.
+//! The commands that work with a repository's files: claim, backup, history,
+//! restore.
 
 use std::error::Error;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use bakkit_agent::{
-    AccountClient, Catalog, Change, Connection, EmptyRoot, FetchError, LoopbackHttp, PendingClaim,
-    RepositoryIdentity, ServerUrl, SkipReason, back_up_directory, envelope_credentials,
-    fetch_capabilities, recover, restore_tree,
+    AccountClient, Catalog, Change, Connection, EmptyRoot, FetchError, PendingClaim, ReadLease,
+    RepositoryIdentity, SkipReason, back_up_directory, restore_tree,
 };
-use bakkit_core::{OsRandom, REPOSITORY_FORMAT_VERSION, RecoverySecret, Repository};
-use bakkit_protocol::{Credential, Role, Scope};
-use zeroize::Zeroizing;
+use bakkit_core::{OsRandom, RecoverySecret, Repository};
+use bakkit_protocol::{AccountState, Credential, Role, Scope};
 
+use crate::access::{Outcome, connect, open_for_reading, recover_with_words};
 use crate::arguments::Arguments;
 use crate::state::StateDirectory;
-
-type Outcome = Result<(), Box<dyn Error>>;
-
-fn connect(arguments: &Arguments, server_url: &str) -> Result<AccountClient, Box<dyn Error>> {
-    let loopback_http = if arguments.allow_loopback_http {
-        LoopbackHttp::Allow
-    } else {
-        LoopbackHttp::Refuse
-    };
-    let server = ServerUrl::parse(server_url, loopback_http)?;
-    let capabilities = fetch_capabilities(&server)?;
-    capabilities.check_compatible(REPOSITORY_FORMAT_VERSION)?;
-    // The audience of every signature this run makes.
-    let server_id = capabilities.server_id.parse()?;
-    Ok(AccountClient::new(server, server_id))
-}
+use crate::utc::utc_or_dash;
 
 fn state(arguments: &Arguments) -> Result<StateDirectory, Box<dyn Error>> {
     let path = arguments
@@ -43,12 +25,6 @@ fn state(arguments: &Arguments) -> Result<StateDirectory, Box<dyn Error>> {
         .as_deref()
         .ok_or("this command needs --state <directory>")?;
     Ok(StateDirectory::new(path))
-}
-
-fn recovery_words_from_stdin() -> Result<RecoverySecret, Box<dyn Error>> {
-    let mut input = Zeroizing::new(String::new());
-    io::stdin().read_to_string(&mut input)?;
-    Ok(RecoverySecret::parse(&input)?)
 }
 
 /// Claims the account for a new repository. The recovery words are the only
@@ -127,13 +103,29 @@ pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outco
     let device = Credential::from_seed(Role::Device, &*state.device_seed()?);
     let root_id = state.root_for(Path::new(directory))?;
     let client = connect(arguments, server_url)?;
-    let recovered = recover(&client, &arguments.alias, &recovery_words_from_stdin()?)?;
+    let recovered = recover_with_words(arguments, &client)?;
     let repository = Repository::new(
         recovered.account_id,
         recovered.repository_id,
         &recovered.secrets,
     );
-    let mut connection = Connection::open(&client, recovered.account_id, &device, Scope::Backup)?;
+    if recovered.state == AccountState::ClosurePending {
+        return Err(
+            "the account's closure is pending and backups have stopped; \
+             `bakkit cancel-closure` takes the closure back"
+                .into(),
+        );
+    }
+    let mut connection = Connection::open(&client, recovered.account_id, &device, Scope::Backup)
+        .map_err(|error| -> Box<dyn Error> {
+            if error.is_refusal("KEY_NOT_AUTHORIZED") {
+                "the server does not accept this device's key: it was revoked, by the owner \
+                 or by a closure of the account"
+                    .into()
+            } else {
+                error.into()
+            }
+        })?;
     let report = back_up_directory(
         &mut connection,
         &repository,
@@ -186,26 +178,6 @@ pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outco
     Ok(())
 }
 
-/// Opens the repository with the recovery words alone: no state directory,
-/// no device key. What an empty machine can do.
-fn open_for_reading<T>(
-    arguments: &Arguments,
-    server_url: &str,
-    read: impl FnOnce(&mut Connection<'_>, &Repository) -> Result<T, Box<dyn Error>>,
-) -> Result<T, Box<dyn Error>> {
-    let client = connect(arguments, server_url)?;
-    let recovered = recover(&client, &arguments.alias, &recovery_words_from_stdin()?)?;
-    let repository = Repository::new(
-        recovered.account_id,
-        recovered.repository_id,
-        &recovered.secrets,
-    );
-    let (_, read_credential) = envelope_credentials(&recovered.secrets);
-    let mut connection =
-        Connection::open(&client, recovered.account_id, &read_credential, Scope::Read)?;
-    read(&mut connection, &repository)
-}
-
 pub fn history(arguments: &Arguments, server_url: &str) -> Outcome {
     open_for_reading(arguments, server_url, |connection, repository| {
         let catalog = Catalog::load(connection, repository)?;
@@ -217,33 +189,67 @@ pub fn history(arguments: &Arguments, server_url: &str) -> Outcome {
                 Change::Deleted => ("deleted", 0, ""),
                 Change::Unreadable => ("unreadable", 0, ""),
             };
+            // The path is last: it is the one column that may hold a tab.
             println!(
-                "{}\t{}\t{}\t{}\t{what}\t{size}\t{path}",
-                version.commit_seq, version.received_at, version.root_id, version.file_id,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{what}\t{size}\t{path}",
+                version.commit_seq,
+                version.received_at,
+                version.root_id,
+                version.file_id,
+                version.version_id,
+                version.state,
+                utc_or_dash(version.eligible_at),
             );
         }
         Ok(())
     })
 }
 
+fn catalog_up_to(
+    connection: &mut Connection<'_>,
+    repository: &Repository,
+    as_of: Option<u64>,
+) -> Result<Catalog, Box<dyn Error>> {
+    let catalog = Catalog::load(connection, repository)?;
+    if let (Some(as_of), Some(last)) = (as_of, catalog.last_commit_seq())
+        && as_of > last
+    {
+        return Err(format!("--as-of {as_of} is after the last commit, {last}").into());
+    }
+    Ok(catalog)
+}
+
 pub fn restore(arguments: &Arguments, server_url: &str, directory: &str) -> Outcome {
     let as_of = arguments.as_of;
     open_for_reading(arguments, server_url, |connection, repository| {
-        let catalog = Catalog::load(connection, repository)?;
-        if let (Some(as_of), Some(last)) = (as_of, catalog.last_commit_seq())
-            && as_of > last
-        {
-            return Err(format!("--as-of {as_of} is after the last commit, {last}").into());
-        }
+        // Before the versions are listed, so that what is listed is what
+        // the lease covers.
+        let lease = ReadLease::open(connection).ok();
+        let catalog = match catalog_up_to(connection, repository, as_of) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                if let Some(lease) = lease {
+                    lease.release(connection);
+                }
+                return Err(error);
+            }
+        };
         let report = restore_tree(
             connection,
             repository,
             &catalog,
             as_of,
             Path::new(directory),
+            lease,
         )?;
         println!("files_restored: {}", report.files_restored);
         println!("bytes_restored: {}", report.bytes_restored);
+        if report.unprotected {
+            eprintln!(
+                "the server gave no read lease for the whole restore: a version whose removal \
+                 came due meanwhile may be among the files that were not restored"
+            );
+        }
         for failure in &report.failures {
             eprintln!("not restored {}: {}", failure.path.display(), failure.error);
         }

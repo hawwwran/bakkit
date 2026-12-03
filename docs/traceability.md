@@ -10,18 +10,18 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 
 | ID | Milestone | Test | Latest result |
 |---|---|---|---|
-| R01 | M4 |  | not implemented |
-| R02 | M4 |  | not implemented |
-| R03 | M4 |  | not implemented |
-| R04 | M4 |  | not implemented |
-| R05 | M4 |  | not implemented |
-| R06 | M4 |  | not implemented |
-| R07 | M4 |  | not implemented |
-| R08 | M4 |  | not implemented |
-| R09 | M4 |  | not implemented |
-| R10 | M4 |  | not implemented |
-| R11 | M4 |  | not implemented |
-| R12 | M4 |  | not implemented |
+| R01 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1): the normal history is the checkpoint and the last ten; the other ninety are pending and readable |
+| R02 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1): one version of the closed window stays, no version is made, the nine pruned now get a full delay of their own |
+| R03 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/LifecycleAccountingTest.php` | pass (M4), policy off by default (gate G1): exactly 40 versions, and over 60 days of churn nothing is removed before its deadline |
+| R04 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1) |
+| R05 | M4 | `crates/agent/tests/storage_flows.rs` (`a_file_saved_again_as_it_was_makes_no_version`) | pass (M4), against the live server: a file saved again with the content it had makes no version and sends no object; a changed mode makes a version and no new chunk |
+| R06 | M4 | `server/tests/Unit/RetentionPolicyTest.php` | pass (M4), policy off by default (gate G1). The difference from a rolling window is written down in ADR 0010, section 2 |
+| R07 | M4 | `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1): no request carries a time the server uses |
+| R08 | M4 | `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1): a run stopped after any file is continued by the next one, and a deadline once written is not written again |
+| R09 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1): content stays for the horizon after its tombstone and then starts the delay |
+| R10 | M4 | `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1) |
+| R11 | M4 | `server/tests/Integration/RetentionTest.php`, `server/tests/Integration/ManagementTest.php` | pass (M4): no route sets the policy or removes at once; the most a request starts is the server's delay |
+| R12 | M4 | `server/tests/Unit/RetentionPolicyTest.php`, `server/tests/Integration/RetentionTest.php` | pass (M4), policy off by default (gate G1) |
 
 ## A: Account identity, authorization and recovery roles
 
@@ -31,16 +31,16 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 | A02 | M2 | `server/tests/Integration/ClaimTest.php` | pass (M2): an unknown alias or account ID answers 404 and no row is created |
 | A03 | M2 | `server/tests/Integration/SessionTest.php`, `crates/agent/tests/account_flows.rs` | pass (M2): a challenge answered twenty times at once opens one session |
 | A04 | M2 | `server/tests/Integration/SessionTest.php`, `server/tests/Unit/SignedMessageFixtureTest.php`, `crates/protocol/tests/signed_messages_fixture.rs` | pass (M2): wrong key, account, repository, server, epoch, scope, expired challenge and altered bytes are rejected; Sodium verifies the Rust client's signatures over bytes both sides build alone |
-| A05 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for the routes that exist: read and device credentials are refused on every mutation route. Upload, commit and recall routes come with M3 and M4 and join this test then |
-| A06 | M2 | `server/tests/Integration/LifecycleTest.php` | pass (M2) for keys, tokens, challenges and the envelope: a reset cuts the old owner off and the retired envelope is not served. Upload reservations and quarantined data need M3 and M4 |
+| A05 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for the routes that exist: read and device credentials are refused on every mutation route. The upload and commit routes (M3) and the routes of ADR 0010 (M4) are in the same test |
+| A06 | M2, M4 | `server/tests/Integration/LifecycleTest.php`, `server/tests/Integration/ClosureTest.php` | pass (M2, M4): a reset cuts the old owner off and the retired envelope is not served; the old repository stays in quarantine, charged, for the whole delay and is purged then |
 | A07 | M2 | `server/tests/Integration/LifecycleTest.php`, `crates/agent/tests/account_flows.rs`, `scripts/verify` (rename on the running server) | pass (M2): same account and repository ID under `moje`, the envelope opens with the same words, a chunk sealed before the rename opens after it, `karel` is another account |
 | A08 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2): revocation ends the device's sessions and open challenges; other devices keep working |
 | A09 | M2 | `crates/agent/src/account_client.rs` | pass (M2): two local listeners; for 301, 302, 303, 307 and 308 no request reaches the other origin, with a control that the first origin did receive the token |
 | A10 | M2 | `server/tests/Integration/PublicSurfaceTest.php` | pass (M2) for the routes that exist: only capabilities, health, lookup, envelope and challenge answer without a signature or a token; everything readable beyond them needs a session. Bodies are bounded and the routes before authentication are rate limited. Object routes come with M3 |
 | A11 | M2 | `server/tests/Integration/LifecycleTest.php` | pass (M2): a configuration that lost an account answers 503 on account routes and creates no implicit owner |
-| A12 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for enrollment, revocation and closure: proofs are single use and bound to operation, target and generation; no route sets policy or quota or purges. Recall comes with M4 |
+| A12 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for enrollment, revocation and closure: proofs are single use and bound to operation, target and generation; no route sets policy or quota or purges. Removal, recall and release of a version (M4) are bound to their version the same way |
 | A13 | M2 | `crates/agent/tests/account_flows.rs`, `server/tests/Integration/ManagementTest.php`, `server/tests/Integration/ClaimTest.php` | pass (M2): with the words alone a new client opens the envelope, enrolls itself and revokes the lost device; other words open nothing and claim nothing |
-| A14 | M2, M4 | `server/tests/Integration/LifecycleTest.php`, `crates/agent/tests/account_flows.rs` | pass (M2) for sessions, enrollment and cancellation. Export during pending closure needs M3 and M7; the end of the delay needs M4 |
+| A14 | M2, M4 | `server/tests/Integration/LifecycleTest.php`, `crates/agent/tests/account_flows.rs`, `crates/agent/tests/storage_flows.rs` | pass (M2, M4): sessions, enrollment and cancellation; a restore with the recovery words works while the closure is pending; the end of the delay is D17. Export in the browser: M7 |
 
 ## C: Cryptography and recovery
 
@@ -70,34 +70,34 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 | Q05 | M3 | `server/tests/Integration/CrashRecoveryTest.php` | pass (M3): a crash injected at each step of publication, commit, abort and purge, with and without a client retry; the reconciler brings rows, files and sums back in line, and every acknowledged commit restores |
 | Q06 | M3 | `server/tests/Integration/UploadTest.php`, `crates/agent/src/connection.rs` | pass (M3): an upload continues under a new session and commits once; a repeated commit returns the first answer; the client reopens an expired session once and repeats the request |
 | Q07 | M3 | `server/tests/Integration/ReconcilerTest.php` | pass (M3): an orphan's charge is released only after its file is gone, also when the removal fails first; repeated runs change nothing and no counter goes below zero |
-| Q08 | M3, M4 | `server/tests/Integration/ReconcilerTest.php` | partial (M3): the only collection M3 has, of objects no version ever referred to, never takes what a version or an open upload needs. Collection of committed data with read leases: M4 |
+| Q08 | M3, M4 | `server/tests/Integration/ReconcilerTest.php`, `server/tests/Integration/DeletionProtectionTest.php`, `server/tests/Integration/CollectionCrashTest.php` | pass (M3, M4): neither collection takes what a version or an open upload needs, and a read lease holds the collection of committed data back |
 | Q09 | M3 | `server/tests/Integration/QuotaTest.php` | pass (M3): free space below the operational reserve answers `STORAGE_UNAVAILABLE` and reserves nothing; an object that cannot be written leaves no half-published object and can be sent again; reading keeps working |
-| Q10 | M3, M4 | `server/tests/Integration/ReconcilerTest.php` | partial (M3): a chunk two versions share is not collected. Collecting the last reference after the delays and leases: M4 |
+| Q10 | M3, M4 | `server/tests/Integration/ReconcilerTest.php`, `server/tests/Integration/DeletionProtectionTest.php` | pass (M3, M4): a chunk two versions share stays while one of them does and goes with the last one, after its delay |
 | Q11 | M3 | `server/tests/Integration/UploadTest.php`, `server/tests/Integration/ReconcilerTest.php` | pass (M3): 256 objects and 8192 references per plan, 100000 objects per upload, 256 versions per commit, 1000 versions per page; the reconciler's scans go in batches with a cursor |
-| Q12 | M3, M4 | `server/tests/Integration/QuotaTest.php` | partial (M3): reservations stay charged until settled and a full quota leaves reading, session and management routes working. Pending, held and closure-frozen bytes: M4 |
+| Q12 | M3, M4 | `server/tests/Integration/QuotaTest.php`, `server/tests/Integration/LifecycleAccountingTest.php` | pass (M3, M4): pending, held and frozen bytes stay charged; a full account can still recall, read and cancel; nothing is collected to admit an upload |
 
 ## D: Deletion protection and account closure
 
 | ID | Milestone | Test | Latest result |
 |---|---|---|---|
-| D01 | M4 |  | not implemented |
-| D02 | M4 |  | not implemented |
-| D03 | M4 |  | not implemented |
-| D04 | M4 |  | not implemented |
-| D05 | M4 |  | not implemented |
-| D06 | M4 |  | not implemented |
-| D07 | M4 | `server/tests/Unit/ConfigTest.php::testDeletionProtectionDaysRange` | partial: configuration outside 14 to 30 days is rejected (2026-12-03, pass). Deadline behaviour after a policy change needs M4. |
-| D08 | M4 |  | not implemented |
-| D09 | M4 |  | not implemented |
-| D10 | M4 |  | not implemented |
-| D11 | M4 |  | not implemented |
-| D12 | M4 |  | not implemented |
-| D13 | M4 |  | not implemented |
-| D14 | M4 |  | not implemented |
-| D15 | M4 |  | not implemented |
-| D16 | M4 |  | not implemented |
-| D17 | M4 |  | not implemented |
-| D18 | M4 |  | not implemented |
+| D01 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `crates/agent/tests/storage_flows.rs` | pass (M4): readable one second before the deadline, collected after it; over HTTP the deadline is 30 days ahead and the version restores |
+| D02 | M4 | `server/tests/Integration/DeletionProtectionTest.php` | pass (M4) |
+| D03 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `crates/agent/tests/storage_flows.rs` | pass (M4): held until released, not scheduled again by retention; a release ends in retained or in a full new delay |
+| D04 | M4 | `server/tests/Integration/DeletionProtectionTest.php` | pass (M4) |
+| D05 | M4 | `server/tests/Integration/CollectionCrashTest.php` | pass (M4), with two processes: the recall keeps every byte or answers `TOO_LATE` |
+| D06 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `server/tests/Integration/ManagementTest.php` | pass (M4): a repeated request keeps the deadline, a stale generation is refused, no request carries a time |
+| D07 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `server/tests/Unit/ConfigTest.php::testDeletionProtectionDaysRange` | pass (M4): a shorter delay shortens no deadline, a longer one extends it, configuration outside 14 to 30 days is rejected |
+| D08 | M4 | `server/tests/Integration/DeletionProtectionTest.php` | pass (M4) |
+| D09 | M4 | `server/tests/Integration/DeletionProtectionTest.php` | pass (M4): a committed object without references is left alone by the reconciler and by the collector. It is not reported anywhere yet (ADR 0010, section 15) |
+| D10 | M4 | `server/tests/Integration/ClosureTest.php`, `crates/agent/tests/storage_flows.rs` | pass (M4): on the server with retained, pending and held versions; over HTTP history and restore work with the recovery words alone. Export in the browser: M7 |
+| D11 | M4, M7 | `server/tests/Integration/ClosureTest.php`, `crates/agent/tests/storage_flows.rs` | partial (M4): pass on the server and with a client that has only the recovery words. The fresh browser is M7 |
+| D12 | M4 | `server/tests/Integration/ClosureTest.php` | pass (M4) |
+| D13 | M4 | `server/tests/Integration/ClosureTest.php` | pass (M4) in one process: both orders under the account's row lock. Not run as a race of two processes |
+| D14 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `crates/agent/src/read_lease.rs`, `crates/agent/src/restore_tree.rs` | pass (M4): a lease holds collection back, ends by itself, cannot be renewed past 72 hours, four per account, read session needed; the client's restore holds and renews one |
+| D15 | M4 | `server/tests/Integration/CollectionCrashTest.php` | pass (M4): a stop at each step of version collection, closure and quarantine purge, and several workers at once |
+| D16 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `server/tests/Integration/ClosureTest.php` | pass (M4) for tombstones, claim reset and the envelope. Root removal: no client removes a root yet and no route schedules anything for one; the agent's test is M5 |
+| D17 | M4 | `server/tests/Integration/ClosureTest.php` | pass (M4) |
+| D18 | M4 | `server/tests/Integration/DeletionProtectionTest.php`, `server/tests/Integration/DiagnosticsTest.php`, `crates/agent/src/connection.rs` | pass (M4): a clock step stops removal until `accept-clock`; every change leaves an event a client reads later. Showing them to a user is M5 and M6 |
 
 ## F: Filesystem and desktop agent
 

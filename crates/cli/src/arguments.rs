@@ -3,6 +3,7 @@
 //! none, and positional values.
 
 use std::fmt;
+use std::str::FromStr;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Arguments {
@@ -12,6 +13,8 @@ pub struct Arguments {
     pub alias: String,
     pub state: Option<String>,
     pub as_of: Option<u64>,
+    pub after: Option<u64>,
+    pub delay_days: Option<u32>,
     pub positional: Vec<String>,
 }
 
@@ -37,11 +40,10 @@ impl Arguments {
                 "--empty-is-deleted" => parsed.empty_is_deleted = true,
                 "--alias" => parsed.alias = value("--alias")?,
                 "--state" => parsed.state = Some(value("--state")?),
-                "--as-of" => {
-                    let number = value("--as-of")?
-                        .parse()
-                        .map_err(|_| ArgumentError::NotANumber("--as-of"))?;
-                    parsed.as_of = Some(number);
+                "--as-of" => parsed.as_of = Some(number("--as-of", &value("--as-of")?)?),
+                "--after" => parsed.after = Some(number("--after", &value("--after")?)?),
+                "--delay-days" => {
+                    parsed.delay_days = Some(number("--delay-days", &value("--delay-days")?)?);
                 }
                 option if option.starts_with("--") => {
                     return Err(ArgumentError::UnknownOption(argument));
@@ -51,6 +53,10 @@ impl Arguments {
         }
         Ok(parsed)
     }
+}
+
+fn number<T: FromStr>(option: &'static str, text: &str) -> Result<T, ArgumentError> {
+    text.parse().map_err(|_| ArgumentError::NotANumber(option))
 }
 
 impl fmt::Display for ArgumentError {
@@ -88,6 +94,14 @@ mod tests {
     }
 
     #[test]
+    fn the_numbers_of_the_lifecycle_commands_are_read() {
+        assert_eq!(parse("events --after 12 url").unwrap().after, Some(12));
+        let parsed = parse("close-account url --delay-days 30").unwrap();
+        assert_eq!(parsed.delay_days, Some(30));
+        assert_eq!(parsed.positional, ["url"]);
+    }
+
+    #[test]
     fn mistakes_are_named() {
         assert_eq!(parse(""), Err(ArgumentError::NoCommand));
         assert_eq!(
@@ -97,6 +111,10 @@ mod tests {
         assert_eq!(
             parse("restore --as-of soon"),
             Err(ArgumentError::NotANumber("--as-of"))
+        );
+        assert_eq!(
+            parse("close-account --delay-days -1"),
+            Err(ArgumentError::NotANumber("--delay-days"))
         );
         assert_eq!(
             parse("backup --force x"),

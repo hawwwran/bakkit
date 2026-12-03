@@ -195,26 +195,6 @@ final class AccountApi
         ));
     }
 
-    /** @param array<string, string> $path */
-    public function scheduleClosure(Request $request, array $path): Response
-    {
-        $input = Input::fromRequest($request);
-        return new Response(200, $this->management->scheduleClosure(
-            self::id($path, 'account_id'),
-            self::proof($input),
-            $input->int('deletion_protection_days', 0, 0xffffffff),
-        ) + ['state' => AccountState::ClosurePending->value]);
-    }
-
-    /** @param array<string, string> $path */
-    public function cancelClosure(Request $request, array $path): Response
-    {
-        return new Response(200, $this->management->cancelClosure(
-            self::id($path, 'account_id'),
-            self::proof(Input::fromRequest($request)),
-        ) + ['state' => AccountState::Active->value]);
-    }
-
     /** The session a bearer token stands for, when it covers what the route needs. */
     public function authenticate(Request $request, string $accountIdHex, Scope $required): Session
     {
@@ -252,10 +232,11 @@ final class AccountApi
     /** @param array<string, string> $path */
     private static function id(array $path, string $name): string
     {
-        return Input::decodeHex($path[$name] ?? null, SignedMessage::ID_LEN) ?? throw new ApiError(404, 'NOT_FOUND');
+        return Input::pathId($path, $name);
     }
 
-    private static function proof(Input $input): OperationProof
+    /** The proof every signed operation carries in its body. */
+    public static function proof(Input $input): OperationProof
     {
         return new OperationProof(
             $input->hex('challenge_id', SignedMessage::ID_LEN),

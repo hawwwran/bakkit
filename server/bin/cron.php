@@ -25,6 +25,12 @@ try {
         $services->sessions->deleteExpired(...),
         $limiter->deleteOld(...),
         static fn (): int => array_sum($storage->reconciler->run()),
+        $storage->leases->deleteExpired(...),
+        // Nothing of the lifecycle runs while the clock is in doubt: a wrong
+        // clock would also schedule and prune by the wrong day.
+        static fn (): int => $storage->clockGuard->observe()
+            ? array_sum($storage->retention->run()) + array_sum($storage->collector->run())
+            : 0,
     ]))->run();
 } catch (Throwable $error) {
     fwrite(STDERR, 'cron run failed: ' . $error->getMessage() . "\n");

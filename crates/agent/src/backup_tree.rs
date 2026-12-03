@@ -7,6 +7,13 @@
 //! such state to avoid reading the catalog on every run; the rules for what
 //! counts as changed or deleted are the ones here.
 //!
+//! A file whose size and mode are as they were and whose time is not is
+//! read and compared with the hash in its manifest. Saved again with the
+//! same content, it makes no new version: the time alone is not a change,
+//! and a restore gives the file the time of the version it restores. The
+//! price is that such a file is read on every run until its content
+//! changes; the background agent's local state will remember it instead.
+//!
 //! A deletion is committed only when the whole directory tree could be
 //! listed. A subdirectory that cannot be read hides its files without
 //! saying anything about them, and a tombstone is a statement.
@@ -22,9 +29,9 @@ use std::time::UNIX_EPOCH;
 
 use bakkit_core::{
     BackupError, FileEntry, FileId, FileKind, FileManifest, OsRandom, RandomSource, Repository,
-    RootId, back_up_file, back_up_symlink, validate_relative_path,
+    RootId, back_up_file, back_up_symlink, content_sha256, validate_relative_path,
 };
-use bakkit_protocol::{MAX_VERSIONS_PER_COMMIT, VersionEntry};
+use bakkit_protocol::{MAX_VERSIONS_PER_COMMIT, VersionEntry, VersionState};
 
 use crate::catalog::{Catalog, CatalogError};
 use crate::connection::Connection;
@@ -109,6 +116,7 @@ pub fn back_up_directory(
             let known = Known {
                 file_id: file.version.file_id,
                 manifest: file.manifest,
+                leaving: file.version.state == VersionState::Pending,
                 shadowed: file.shadowed,
             };
             (file.manifest.relative_path.as_str(), known)
@@ -176,7 +184,7 @@ fn fill_and_commit(
 
     for found in &listing.entries {
         let before = known.get(found.relative_path.as_str());
-        if before.is_some_and(|known| known.matches(found)) {
+        if before.is_some_and(|known| known.is_unchanged(found)) {
             report.files_unchanged += 1;
             continue;
         }
@@ -236,20 +244,33 @@ fn fill_and_commit(
 struct Known<'a> {
     file_id: FileId,
     manifest: &'a FileManifest,
+    /// The owner asked for this version's removal: it will be gone, so it
+    /// is no backup of the file as it is now.
+    leaving: bool,
     shadowed: Vec<FileId>,
 }
 
 impl Known<'_> {
-    /// Same kind, size, time and mode: the content is not read again. A
-    /// file changed without any of these changing is missed, as by every
-    /// tool that does not read everything every time.
-    fn matches(&self, found: &Found) -> bool {
-        let same_kind = match (&self.manifest.kind, &found.kind) {
-            (FileKind::File, FoundKind::File { size }) => self.manifest.size == *size,
+    /// Whether the catalog already has the entry as it is now. Same kind,
+    /// size, mode and time: the content is not read, and a file changed
+    /// without any of these changing is missed, as by every tool that does
+    /// not read everything every time. With another time the content
+    /// decides. A file that cannot be read counts as changed, so that the
+    /// backup of it fails where failures are reported.
+    fn is_unchanged(&self, found: &Found) -> bool {
+        if self.leaving || self.manifest.mode != found.mode {
+            return false;
+        }
+        match (&self.manifest.kind, &found.kind) {
             (FileKind::Symlink { target }, FoundKind::Symlink { target: now }) => target == now,
+            (FileKind::File, FoundKind::File { size }) if self.manifest.size == *size => {
+                self.manifest.mtime_ns == found.mtime_ns
+                    || File::open(&found.path)
+                        .and_then(content_sha256)
+                        .is_ok_and(|hash| hash == self.manifest.content_sha256)
+            }
             _ => false,
-        };
-        same_kind && self.manifest.mode == found.mode && self.manifest.mtime_ns == found.mtime_ns
+        }
     }
 }
 

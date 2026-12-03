@@ -3,6 +3,7 @@
 //! writes and accepts them (ADR 0008).
 
 use std::fmt;
+use std::str::FromStr;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -58,13 +59,38 @@ impl<const N: usize> Serialize for Hex<N> {
     }
 }
 
-impl<'de, const N: usize> Deserialize<'de> for Hex<N> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        decode(&text)
+/// Text that is not the lowercase hex digits of a [`Hex`] of this length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidHex {
+    expected_digits: usize,
+}
+
+impl fmt::Display for InvalidHex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "expected {} lowercase hex digits", self.expected_digits)
+    }
+}
+
+impl std::error::Error for InvalidHex {}
+
+impl<const N: usize> FromStr for Hex<N> {
+    type Err = InvalidHex;
+
+    fn from_str(text: &str) -> Result<Self, InvalidHex> {
+        decode(text)
             .and_then(|bytes| <[u8; N]>::try_from(bytes).ok())
             .map(Self)
-            .ok_or_else(|| D::Error::custom(format!("expected {} lowercase hex digits", 2 * N)))
+            .ok_or(InvalidHex {
+                expected_digits: 2 * N,
+            })
+    }
+}
+
+impl<'de, const N: usize> Deserialize<'de> for Hex<N> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(D::Error::custom)
     }
 }
 
@@ -116,5 +142,9 @@ mod tests {
         assert!(serde_json::from_str::<Hex<2>>("\"00ff00\"").is_err());
         assert!(serde_json::from_str::<Hex<2>>("\"00FF\"").is_err());
         assert!(serde_json::from_str::<Hex<2>>("255").is_err());
+
+        assert_eq!("00ff".parse(), Ok(Hex([0x00, 0xff])));
+        let wrong = "00FF".parse::<Hex<2>>().unwrap_err();
+        assert_eq!(wrong.to_string(), "expected 4 lowercase hex digits");
     }
 }

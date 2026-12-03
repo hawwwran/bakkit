@@ -827,3 +827,477 @@ acceptance = "Q06"
 milestone = "M3"
 package = "bakkit-agent"
 name = "connection::tests::an_answer_cut_off_in_the_middle_is_asked_for_again"
+
+[[test]]
+acceptance = "R01"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR01ABurstLeavesTheCheckpointBeforeItAndItsLastTen"
+
+[[test]]
+acceptance = "R02"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR02WhenTheWindowClosesOneVersionOfItStays"
+
+[[test]]
+acceptance = "R03"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR03SixtyDaysOfBurstsLeaveDailyPointsTheAnchorAndTheLastTen"
+
+[[test]]
+acceptance = "R04"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR04AFileThatNeverChangesKeepsItsOneVersion"
+
+[[test]]
+acceptance = "R06"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR06AWindowBoundarySeparatesTheCheckpointFromTheRecentVersions"
+
+[[test]]
+acceptance = "R09"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR09ContentStaysForTheHorizonAfterItsDeletionAndNotLonger"
+
+[[test]]
+acceptance = "R12"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testR12EqualReceiveTimesAreOrderedByCommitNumber"
+
+[[test]]
+acceptance = "M4 retention"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testAVersionOnItsWayOutIsNotAPointOfTheHistory"
+
+[[test]]
+acceptance = "M4 retention"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testAVersionReceivedAfterNowCountsAsRecent"
+
+[[test]]
+acceptance = "R01"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR01AndR02ABurstThenTheEndOfItsWindow"
+
+[[test]]
+acceptance = "R02"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR01AndR02ABurstThenTheEndOfItsWindow"
+
+[[test]]
+acceptance = "R04"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR04AFileThatDoesNotChangeKeepsItsOneVersion"
+
+[[test]]
+acceptance = "R07"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR07TheClientsClockDecidesNothing"
+
+[[test]]
+acceptance = "R08"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR08ARunThatStopsHalfwayLosesNoCheckpointAndMovesNoDeadline"
+
+[[test]]
+acceptance = "R09"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR09ContentOfADeletedFileIsPrunedIntoTheDelayNotOutOfExistence"
+
+[[test]]
+acceptance = "R10"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR10AFileWithThousandsOfChangesDoesNotTouchAnotherFilesHistory"
+
+[[test]]
+acceptance = "R11"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR11NoRequestRemovesAVersionAtOnceOrChangesThePolicy"
+
+[[test]]
+acceptance = "R12"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testR12VersionsReceivedAtTheSameInstantAreOrderedByCommitNumberAfterARestartToo"
+
+[[test]]
+acceptance = "R03"
+milestone = "M4"
+package = "server"
+name = "LifecycleAccountingTest::testR03SixtyDaysOfChurnLeaveFortyVersionsAndNothingGoesEarly"
+
+[[test]]
+acceptance = "Q12"
+milestone = "M4"
+package = "server"
+name = "LifecycleAccountingTest::testQ12WaitingHeldAndFrozenBytesStayChargedAndAFullAccountCanStillRecallReadAndCancel"
+
+[[test]]
+acceptance = "D01"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD01ARemovalTheOwnerAsksForWaitsOutTheWholeDelay"
+
+[[test]]
+acceptance = "D02"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD02VersionsRetentionPrunesStayRecoverableForTheDelay"
+
+[[test]]
+acceptance = "D03"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD03ARecalledVersionIsHeldUntilTheOwnerReleasesIt"
+
+[[test]]
+acceptance = "D03"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD03AReleasedVersionTheHistoryStillNeedsIsRetainedAgain"
+
+[[test]]
+acceptance = "D04"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD04AChunkTwoVersionsShareStaysWhileOneOfThemDoes"
+
+[[test]]
+acceptance = "Q10"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD04AChunkTwoVersionsShareStaysWhileOneOfThemDoes"
+
+[[test]]
+acceptance = "D06"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD06AskingAgainOrWithOtherNumbersMovesNoDeadline"
+
+[[test]]
+acceptance = "D07"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD07AShorterDelayNeverShortensADeadlineAndALongerOneExtendsIt"
+
+[[test]]
+acceptance = "D08"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD08AFullQuotaDoesNotHurryCollection"
+
+[[test]]
+acceptance = "D09"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD09ACommittedObjectThatLosesItsReferencesIsNotGarbage"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD14AReadLeaseHoldsCollectionBackForABoundedTime"
+
+[[test]]
+acceptance = "Q08"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD14AReadLeaseHoldsCollectionBackForABoundedTime"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD14LeasesAreFewAndCannotBeRenewedForever"
+
+[[test]]
+acceptance = "D16"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD16ADeletedFileKeepsItsContentForTheHorizonAndThenForTheDelay"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD18AJumpOfTheClockStopsRemovalUntilTheAdministratorHasLooked"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testD18EveryChangeLeavesALineTheClientCanReadLater"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "server"
+name = "DiagnosticsTest::testRemovalStoppedByAClockJumpFailsOnlyTheAdministratorReport"
+
+[[test]]
+acceptance = "D10"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD10AScheduledClosureStopsBackupsAndFreezesEverythingThatExists"
+
+[[test]]
+acceptance = "D11"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD11ACancelledClosureGivesTheHistoryBackAsItWas"
+
+[[test]]
+acceptance = "D12"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD12AClosureIsScheduledOnceAndCannotBeCancelledOnceRemovalHasBegun"
+
+[[test]]
+acceptance = "D12"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD12TheDaysTheOwnerSignsMustBeTheServers"
+
+[[test]]
+acceptance = "D13"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD13ACommitBeforeTheClosureIsProtectedAndOneAfterItIsRefused"
+
+[[test]]
+acceptance = "D17"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD17AfterTheDelayTheAccountIsRemovedAndLeavesOnlyItsMarker"
+
+[[test]]
+acceptance = "D17"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD17TheAccountOutlivesItsClosureDeadlineWhileALaterDeadlineStands"
+
+[[test]]
+acceptance = "D16"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD16AClaimResetPutsTheOldRepositoryInQuarantineForTheWholeDelay"
+
+[[test]]
+acceptance = "A06"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testD16AClaimResetPutsTheOldRepositoryInQuarantineForTheWholeDelay"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15ACrashBeforeAVersionsPurgeIsDecidedLeavesItRecallable"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15ACrashBetweenObjectsIsFinishedByTheNextRun"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15ACrashBeforeAClosuresPurgeIsDecidedLeavesItCancellable"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15AnInterruptedClosureEndsWithTheSameMarker"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15AnInterruptedQuarantinePurgeTakesTheOldRepositoryAndNothingElse"
+
+[[test]]
+acceptance = "D15"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD15SeveralWorkersAtOnceRemoveEachObjectOnce"
+
+[[test]]
+acceptance = "D05"
+milestone = "M4"
+package = "server"
+name = "CollectionCrashTest::testD05ARecallThatRacesTheCollectorEitherKeepsTheWholeVersionOrIsTooLate"
+
+[[test]]
+acceptance = "M4 upgrade"
+milestone = "M4"
+package = "server"
+name = "MigratorTest::testUpgradeToTheLifecycleProtectsWhatWasCommittedBefore"
+
+[[test]]
+acceptance = "A05"
+milestone = "M4"
+package = "server"
+name = "ManagementTest::testReadAndDeviceCredentialsCannotChangeAnything"
+
+[[test]]
+acceptance = "A12"
+milestone = "M4"
+package = "server"
+name = "ManagementTest::testNoRouteChangesPolicyQuotaOrRemovesData"
+
+[[test]]
+acceptance = "A12"
+milestone = "M4"
+package = "server"
+name = "ManagementTest::testAnOperationProofIsSingleUseAndBoundToOperationTargetAndGeneration"
+
+[[test]]
+acceptance = "A12"
+milestone = "M4"
+package = "server"
+name = "SignedMessageFixtureTest::testOperationBytesAndSignaturesMatch"
+
+[[test]]
+acceptance = "R05"
+milestone = "M4"
+package = "bakkit-agent"
+name = "a_file_saved_again_as_it_was_makes_no_version"
+
+[[test]]
+acceptance = "D01"
+milestone = "M4"
+package = "bakkit-agent"
+name = "a_version_is_removed_only_after_the_delay_and_can_be_recalled"
+
+[[test]]
+acceptance = "D03"
+milestone = "M4"
+package = "bakkit-agent"
+name = "a_version_is_removed_only_after_the_delay_and_can_be_recalled"
+
+[[test]]
+acceptance = "D10"
+milestone = "M4"
+package = "bakkit-agent"
+name = "recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled"
+
+[[test]]
+acceptance = "D11"
+milestone = "M4"
+package = "bakkit-agent"
+name = "recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled"
+
+[[test]]
+acceptance = "A14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "read_lease::tests::a_lease_is_renewed_when_half_of_its_time_is_over_and_not_before"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "read_lease::tests::a_lease_the_server_no_longer_has_is_replaced_by_a_new_one"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "read_lease::tests::a_renewal_refused_for_another_reason_is_an_error"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "restore_tree::tests::a_restore_holds_a_read_lease_and_gives_it_back"
+
+[[test]]
+acceptance = "D14"
+milestone = "M4"
+package = "bakkit-agent"
+name = "restore_tree::tests::a_restore_without_a_lease_goes_on_and_says_so"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "bakkit-agent"
+name = "connection::tests::events_are_read_page_after_page_from_the_last_one_seen"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "bakkit-agent"
+name = "connection::tests::an_event_list_that_does_not_move_forward_is_an_error"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "bakkit-protocol"
+name = "lifecycle::tests::a_status_reads_as_the_server_writes_it"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "bakkit-protocol"
+name = "lifecycle::tests::an_event_of_an_unknown_kind_is_still_read"
+
+[[test]]
+acceptance = "A12"
+milestone = "M4"
+package = "bakkit-protocol"
+name = "signed_messages_match_the_shared_fixture"
+
+[[test]]
+acceptance = "M4 commit numbers"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testTheNumberOfACollectedVersionIsNotGivenAgain"
+
+[[test]]
+acceptance = "D17"
+milestone = "M4"
+package = "server"
+name = "ClosureTest::testAClaimResetDoesNotStopAPurgeThatHasBegun"
+
+[[test]]
+acceptance = "D18"
+milestone = "M4"
+package = "server"
+name = "DeletionProtectionTest::testADeadlineWrittenWhileTheClockIsBehindStillLastsTheWholeDelay"
+
+[[test]]
+acceptance = "M4 retention"
+milestone = "M4"
+package = "server"
+name = "RetentionPolicyTest::testAClockThatSteppedBackDoesNotMakeAnOlderVersionTheLast"
+
+[[test]]
+acceptance = "M4 retention"
+milestone = "M4"
+package = "server"
+name = "RetentionTest::testAVersionTheHistoryNeedsAgainIsRetainedAtOnce"

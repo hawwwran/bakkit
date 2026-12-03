@@ -87,12 +87,19 @@ final class SignedMessageFixtureTest extends TestCase
             'revoke_device' => Operation::RevokeDevice,
             'schedule_closure' => Operation::ScheduleClosure,
             'cancel_closure' => Operation::CancelClosure,
+            'schedule_removal' => Operation::ScheduleRemoval,
+            'recall_version' => Operation::RecallVersion,
+            'release_hold' => Operation::ReleaseHold,
         ];
         self::assertSame(array_keys($expected), array_column($this->fixture['operations'], 'operation'));
         foreach ($this->fixture['operations'] as $entry) {
             $operation = $expected[$entry['operation']];
             $target = match ($operation) {
-                Operation::EnrollDevice, Operation::RevokeDevice => (string) hex2bin($entry['target']),
+                Operation::EnrollDevice,
+                Operation::RevokeDevice,
+                Operation::ScheduleRemoval,
+                Operation::RecallVersion,
+                Operation::ReleaseHold => (string) hex2bin($entry['target']),
                 Operation::ScheduleClosure => pack('N', $entry['target']),
                 Operation::CancelClosure => '',
             };

@@ -18,5 +18,6 @@ Status values: `accepted`, `proposed` (waiting for the owner), `superseded`.
 | [0007](0007-format-v1-keys-nonces-objects.md) | Repository format v1: canonical encoding, keys, nonces, objects, envelope | accepted |
 | [0008](0008-accounts-keys-signed-messages-roles.md) | Accounts, key roles, signed messages, sessions and management operations | accepted |
 | [0009](0009-uploads-commits-storage-quota.md) | Uploads, signed commits, storage layout, quota accounting and the reconciler | accepted |
+| [0010](0010-history-and-protected-deletion.md) | Retention, version states, delayed collection, read leases, account closure, quarantine and the clock guard | accepted; the retention windows of its section 2 wait for gate G1 |
 
 Open gates are tracked in [../gates.md](../gates.md).

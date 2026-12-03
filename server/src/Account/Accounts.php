@@ -64,20 +64,55 @@ final class Accounts
         return $statement->rowCount() === 1;
     }
 
-    /** For a locked row. Every lifecycle change raises the generation. */
-    public function setState(Account $account, AccountState $state): int
+    /**
+     * For a locked, active row. Every lifecycle change raises the
+     * generation; each closure has its own number as well.
+     *
+     * @param int $eligibleAt Unix seconds before which nothing of the account is removed
+     */
+    public function scheduleClosure(Account $account, int $delayDays, int $eligibleAt): int
     {
         $this->pdo->prepare(
-            'UPDATE accounts
-                SET state = ?, closure_scheduled_at = ?, generation = generation + 1, updated_at = ?
-              WHERE account_id = ?'
-        )->execute([
-            $state->value,
-            $state === AccountState::ClosurePending ? $this->now() : null,
-            $this->now(),
-            $account->accountId,
-        ]);
+            "UPDATE accounts
+                SET state = 'closure_pending', closure_scheduled_at = ?, closure_delay_days = ?, closure_eligible_at = ?,
+                    closure_generation = closure_generation + 1, generation = generation + 1, updated_at = ?
+              WHERE account_id = ?"
+        )->execute([$this->now(), $delayDays, $eligibleAt, $this->now(), $account->accountId]);
         return $account->generation + 1;
+    }
+
+    /** For a locked row whose closure is pending. */
+    public function cancelClosure(Account $account): int
+    {
+        $this->pdo->prepare(
+            "UPDATE accounts
+                SET state = 'active', closure_scheduled_at = NULL, closure_delay_days = NULL, closure_eligible_at = NULL,
+                    generation = generation + 1, updated_at = ?
+              WHERE account_id = ?"
+        )->execute([$this->now(), $account->accountId]);
+        return $account->generation + 1;
+    }
+
+    /** For a locked row whose closure delay is over: from here on nothing cancels it. */
+    public function beginPurge(Account $account): void
+    {
+        $this->pdo->prepare(
+            "UPDATE accounts SET state = 'purging', generation = generation + 1, updated_at = ? WHERE account_id = ?"
+        )->execute([$this->now(), $account->accountId]);
+    }
+
+    /**
+     * For a locked row whose data is gone. The row stays as the marker that
+     * keeps the alias from being claimed by whoever comes next.
+     */
+    public function close(Account $account): void
+    {
+        $this->pdo->prepare(
+            "UPDATE accounts
+                SET state = 'closed', repository_id = NULL, claim_idempotency_id = NULL, claim_request = NULL,
+                    generation = generation + 1, updated_at = ?
+              WHERE account_id = ?"
+        )->execute([$this->now(), $account->accountId]);
     }
 
     /** For a locked row: the set of keys changed. */
@@ -88,15 +123,35 @@ final class Accounts
         return $account->generation + 1;
     }
 
-    /** For a locked row: back to unclaimed under the next epoch. */
+    /** For a locked row, claimed or closed: back to unclaimed under the next epoch. */
     public function resetClaim(Account $account): void
     {
         $this->pdo->prepare(
             "UPDATE accounts
                 SET state = 'unclaimed', epoch = epoch + 1, generation = generation + 1, repository_id = NULL,
-                    claim_idempotency_id = NULL, claim_request = NULL, closure_scheduled_at = NULL, updated_at = ?
+                    claim_idempotency_id = NULL, claim_request = NULL, closure_scheduled_at = NULL,
+                    closure_delay_days = NULL, closure_eligible_at = NULL, updated_at = ?
               WHERE account_id = ?"
         )->execute([$this->now(), $account->accountId]);
+    }
+
+    /**
+     * Accounts whose closure delay is over, under the delay as it is
+     * configured now when that is longer than the one they began with.
+     *
+     * @return list<string> account IDs
+     */
+    public function closuresDue(int $protectionDays, int $limit): array
+    {
+        $now = $this->clock->now()->getTimestamp();
+        $select = $this->pdo->prepare(sprintf(
+            "SELECT account_id FROM accounts
+              WHERE state = 'closure_pending' AND closure_eligible_at <= ?
+                AND closure_eligible_at + (? - CAST(closure_delay_days AS SIGNED)) * 86400 <= ? LIMIT %d",
+            $limit,
+        ));
+        $select->execute([$now, $protectionDays, $now]);
+        return array_map(strval(...), $select->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     private function one(string $sql, string $argument): ?Account

@@ -147,6 +147,19 @@ final class ObjectStore
         return @unlink($path) || !file_exists($path);
     }
 
+    /** Removes the directories of a repository whose objects are gone. Files that are still there stay. */
+    public function removeRepository(string $repositoryId): void
+    {
+        $root = $this->storageDir . '/objects/' . bin2hex($repositoryId);
+        foreach (self::sorted($root) as $type) {
+            foreach (self::sorted("$root/$type") as $shard) {
+                @rmdir("$root/$type/$shard");
+            }
+            @rmdir("$root/$type");
+        }
+        @rmdir($root);
+    }
+
     /** Removes every staging file of the upload. True when nothing is left. */
     public function removeStaging(string $uploadId): bool
     {

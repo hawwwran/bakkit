@@ -9,6 +9,7 @@ mod backup_tree;
 mod catalog;
 mod connection;
 mod http;
+mod read_lease;
 mod restore_to_disk;
 mod restore_tree;
 mod server_url;
@@ -24,6 +25,7 @@ pub use backup_tree::{
 pub use catalog::{Catalog, CatalogError, CatalogVersion, Change, FileAt};
 pub use connection::Connection;
 pub use http::{FetchError, fetch_capabilities};
+pub use read_lease::ReadLease;
 pub use restore_to_disk::{RestoreToDiskError, restore_to_directory};
 pub use restore_tree::{
     RestoreFailure, RestoreReport, RestoreTreeError, UnreadableFile, restore_tree,

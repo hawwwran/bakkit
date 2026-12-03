@@ -6,7 +6,8 @@
 # The API uses GET and POST only (ADR 0008, section 7). Binary values are
 # lowercase hex of an exact length. What is signed is never JSON: the byte
 # layouts are in docs/adr/0008-accounts-keys-signed-messages-roles.md and
-# docs/adr/0009-uploads-commits-storage-quota.md.
+# docs/adr/0009-uploads-commits-storage-quota.md. What leaves a repository
+# and when is docs/adr/0010-history-and-protected-deletion.md.
 openapi: 3.1.0
 info:
   title: Bakkit server API
@@ -40,11 +41,15 @@ tags:
   - name: devices
     description: Device authorization and revocation.
   - name: deletion
-    description: Pending deletions, recall and hold release (M4).
+    description: >
+      What is on its way out and when, the owner's operations on one version,
+      read leases and the event list (ADR 0010). The most a request can ask
+      for is the start of the server's delay.
   - name: closure
     description: >
-      Schedule and cancel account closure. Scheduling stops backups at once;
-      what happens to the data when the delay ends comes with M4.
+      Schedule and cancel account closure. Scheduling stops backups at once
+      and removes nothing before the server's delay is over (ADR 0010,
+      section 6).
 paths:
   /capabilities:
     get:
@@ -392,10 +397,13 @@ paths:
       operationId: scheduleClosure
       summary: Stop backups and start the deletion-protection delay
       description: >
-        Management operation 3. Revokes every device key at once. Reading and
-        cancelling stay possible. `deletion_protection_days` acknowledges the
-        server's delay; a value other than the server's own is refused with
-        `POLICY_MISMATCH`. No request shortens the delay.
+        Management operation 3. Revokes every device key at once and ends
+        every open upload. Reading and cancelling stay possible, and every
+        committed version stays as it is until `eligible_at`.
+        `deletion_protection_days` acknowledges the server's delay; a value
+        other than the server's own is refused with `POLICY_MISMATCH`. No
+        request shortens the delay: a second request while one is pending is
+        `ACCOUNT_STATE_FORBIDS` and leaves the first deadline.
       parameters: [{ $ref: "#/components/parameters/AccountId" }]
       requestBody:
         required: true
@@ -409,7 +417,23 @@ paths:
                   properties:
                     deletion_protection_days: { type: integer, minimum: 0 }
       responses:
-        "200": { $ref: "#/components/responses/OperationDone" }
+        "200":
+          description: Scheduled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generation, closure_generation, eligible_at, state]
+                properties:
+                  generation: { type: integer, minimum: 0 }
+                  closure_generation:
+                    type: integer
+                    minimum: 1
+                    description: Counts the closures this account has had scheduled.
+                  eligible_at:
+                    allOf: [{ $ref: "#/components/schemas/ServerTime" }]
+                    description: Nothing of the account is removed before this.
+                  state: { type: string, const: closure_pending }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -423,7 +447,9 @@ paths:
       summary: Return the account to active
       description: >
         Management operation 4. Re-enables no device: each one comes back
-        through a new enrollment.
+        through a new enrollment. Held versions stay held; a pending version
+        whose deadline passed while the closure was pending starts a full
+        delay. `TOO_LATE` once the removal of the account has begun.
       parameters: [{ $ref: "#/components/parameters/AccountId" }]
       requestBody:
         required: true
@@ -671,7 +697,9 @@ paths:
       summary: The versions of the repository in commit order
       description: >
         The catalog as the server knows it: opaque IDs. Names and paths are in
-        the manifests, which only a key holder can read.
+        the manifests, which only a key holder can read. Retained, pending and
+        held versions are listed, each with its state; one whose removal has
+        begun is not.
       security: [{ session: [] }]
       parameters:
         - { $ref: "#/components/parameters/AccountId" }
@@ -749,6 +777,199 @@ paths:
                   stored_bytes: { type: integer, minimum: 0, description: Charges of stored objects. }
                   reserved_bytes: { type: integer, minimum: 0, description: Charges of planned objects not stored yet. }
         "401": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/versions/{version_id}/removal:
+    post:
+      tags: [deletion]
+      operationId: scheduleRemoval
+      summary: Start the deletion-protection delay for one version
+      description: >
+        Management operation 5, signed for this version. The version becomes
+        `pending` with a deadline from the server's clock and policy and stays
+        readable until then. Asking again changes nothing and moves no
+        deadline. `VERSION_HELD` for a held version: its hold is released
+        first.
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationProof" }
+      responses:
+        "200": { $ref: "#/components/responses/VersionLifecycle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/versions/{version_id}/recall:
+    post:
+      tags: [deletion]
+      operationId: recallVersion
+      summary: Take a pending version out of removal and hold it
+      description: >
+        Management operation 6. The version is `held` until its owner releases
+        it; no retention run schedules it again. `VERSION_NOT_PENDING` for a
+        version of the normal history, `TOO_LATE` once the server has begun
+        to remove it. While the account's closure is pending the answer is
+        `ACCOUNT_STATE_FORBIDS`: the closure is cancelled first.
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationProof" }
+      responses:
+        "200": { $ref: "#/components/responses/VersionLifecycle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/versions/{version_id}/release:
+    post:
+      tags: [deletion]
+      operationId: releaseHold
+      summary: End a hold
+      description: >
+        Management operation 7. The version is `retained` again when the
+        retention policy keeps it, and otherwise `pending` with a full delay
+        of its own and the reason `released`. Asking for a version that is
+        not held changes nothing.
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/VersionId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationProof" }
+      responses:
+        "200": { $ref: "#/components/responses/VersionLifecycle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/lifecycle:
+    get:
+      tags: [deletion]
+      operationId: getLifecycle
+      summary: What the account keeps, what is on its way out, and the policy
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "200":
+          description: The account's lifecycle status
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LifecycleStatus" }
+        "401": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/events:
+    get:
+      tags: [deletion]
+      operationId: listEvents
+      summary: What happened to the account's data, oldest first
+      description: >
+        The server sends nothing by itself: a client reads this list when it
+        connects and remembers the last `event_id` it showed. An event points
+        at a change; the state of the versions and of the account is what
+        counts.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+          description: Only events with a greater `event_id`.
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 200 }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, more]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/LifecycleEvent" }
+                  more:
+                    type: boolean
+                    description: Ask again with `after` set to the last `event_id`.
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/leases:
+    post:
+      tags: [deletion]
+      operationId: openLease
+      summary: Open a read lease
+      description: >
+        While a repository has an open lease, the server begins no removal in
+        it. A restore or an export holds one so that what it listed at its
+        start is still there at its end. A lease lasts one hour unless it is
+        renewed and three days at most; an account has four at a time
+        (`TOO_MANY_LEASES`). The request has no body.
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "201": { $ref: "#/components/responses/Lease" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/leases/{lease_id}/renew:
+    post:
+      tags: [deletion]
+      operationId: renewLease
+      summary: Keep a lease for another hour
+      description: >
+        `LEASE_NOT_FOUND` for a lease that ran out or reached its greatest
+        age: it is gone for good, because removal may have begun in the gap,
+        and the client opens a new one.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/LeaseId" }
+      responses:
+        "200": { $ref: "#/components/responses/Lease" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/leases/{lease_id}/release:
+    post:
+      tags: [deletion]
+      operationId: releaseLease
+      summary: Give a lease back
+      description: A lease that is not released ends by itself. Releasing one that is gone is not an error.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/AccountId" }
+        - { $ref: "#/components/parameters/LeaseId" }
+      responses:
+        "200":
+          description: Released
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released]
+                properties:
+                  released: { type: boolean, const: true }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
@@ -766,6 +987,16 @@ components:
       in: path
       required: true
       description: 16 random bytes chosen by the client.
+      schema: { $ref: "#/components/schemas/Id" }
+    VersionId:
+      name: version_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    LeaseId:
+      name: lease_id
+      in: path
+      required: true
       schema: { $ref: "#/components/schemas/Id" }
     ObjectType:
       name: type
@@ -802,6 +1033,33 @@ components:
             properties:
               generation: { type: integer, minimum: 0 }
               state: { $ref: "#/components/schemas/AccountState" }
+    VersionLifecycle:
+      description: The version's state after the operation
+      content:
+        application/json:
+          schema:
+            allOf:
+              - type: object
+                required: [version_id]
+                properties:
+                  version_id: { $ref: "#/components/schemas/Id" }
+              - $ref: "#/components/schemas/VersionLifecycle"
+    Lease:
+      description: The lease
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [lease_id, expires_at, lifetime_seconds]
+            properties:
+              lease_id: { $ref: "#/components/schemas/Id" }
+              expires_at: { $ref: "#/components/schemas/ServerTime" }
+              lifetime_seconds:
+                type: integer
+                minimum: 0
+                description: >
+                  How long from now the lease lasts unless it is renewed, for
+                  a client whose clock is not the server's.
     Error:
       description: Error envelope
       content:
@@ -834,11 +1092,139 @@ components:
       type: string
       enum: [content, tombstone]
       description: A tombstone states that the device saw the source file deleted.
+    ServerTime:
+      type: integer
+      description: Unix seconds of the server's clock.
+    VersionState:
+      type: string
+      enum: [retained, pending, held]
+      description: >
+        `retained`: part of the normal history. `pending`: waiting out the
+        deletion-protection delay, readable and recallable. `held`: recalled
+        by the owner and kept until the owner releases it. A version whose
+        removal has begun is not listed any more.
+    RemovalReason:
+      type: string
+      enum: [retention, source_deleted, requested, released]
+      description: >
+        Why a version is pending: the retention policy no longer counts it to
+        the normal history; the same for a file whose latest version is a
+        deletion; its owner asked for the removal; its owner released a hold
+        and the policy does not keep it.
+    VersionLifecycle:
+      type: object
+      required: [state, reason, eligible_at, deletion_generation]
+      properties:
+        state: { $ref: "#/components/schemas/VersionState" }
+        reason:
+          oneOf: [{ $ref: "#/components/schemas/RemovalReason" }, { type: "null" }]
+          description: Set while the version is pending.
+        eligible_at:
+          oneOf: [{ $ref: "#/components/schemas/ServerTime" }, { type: "null" }]
+          description: Set while the version is pending. It is not removed before this.
+        deletion_generation:
+          type: integer
+          minimum: 0
+          description: Counts every schedule, recall and release of the version.
+    LifecycleStatus:
+      type: object
+      required: [account_state, generation, server_time, policy, closure, versions, bytes, removal_suspended]
+      properties:
+        account_state: { $ref: "#/components/schemas/AccountState" }
+        generation: { type: integer, minimum: 0 }
+        server_time:
+          allOf: [{ $ref: "#/components/schemas/ServerTime" }]
+          description: Now. A client counts deadlines down from this and not from its own clock.
+        policy:
+          type: object
+          required: [deletion_protection_days, retention]
+          properties:
+            deletion_protection_days: { type: integer, minimum: 14, maximum: 30 }
+            retention:
+              type: object
+              description: The server's retention policy. A client shows it and cannot set it.
+              required: [enabled, versions_per_window, window_seconds, horizon_days]
+              properties:
+                enabled: { type: boolean, description: "False: the server prunes nothing by itself." }
+                versions_per_window: { type: integer, minimum: 1 }
+                window_seconds: { type: integer, minimum: 1 }
+                horizon_days: { type: integer, minimum: 1 }
+        closure:
+          description: Set while the account's closure is pending.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [generation, scheduled_at, eligible_at]
+              properties:
+                generation: { type: integer, minimum: 1 }
+                scheduled_at: { type: string, description: "Server time, UTC." }
+                eligible_at: { $ref: "#/components/schemas/ServerTime" }
+        versions:
+          type: object
+          required: [retained, pending, held, purging, next_eligible_at]
+          properties:
+            retained: { type: integer, minimum: 0 }
+            pending: { type: integer, minimum: 0 }
+            held: { type: integer, minimum: 0 }
+            purging: { type: integer, minimum: 0, description: Versions whose removal has begun and is not finished. }
+            next_eligible_at:
+              oneOf: [{ $ref: "#/components/schemas/ServerTime" }, { type: "null" }]
+              description: The earliest deadline among the pending versions.
+        bytes:
+          type: object
+          description: >
+            What the account is charged for. Every stored object is counted
+            once, under the strongest reason a version that reaches it gives:
+            retained before held before pending. `other_bytes` is what no
+            listed version reaches: uploads not committed yet, objects on
+            their way out, a repository in quarantine after a claim reset.
+            The four add up to `stored_bytes`.
+          required: [retained_bytes, held_bytes, pending_bytes, other_bytes, stored_bytes, reserved_bytes, quota_bytes]
+          properties:
+            retained_bytes: { type: integer, minimum: 0 }
+            held_bytes: { type: integer, minimum: 0 }
+            pending_bytes: { type: integer, minimum: 0 }
+            other_bytes: { type: integer, minimum: 0 }
+            stored_bytes: { type: integer, minimum: 0 }
+            reserved_bytes: { type: integer, minimum: 0 }
+            quota_bytes: { type: integer, minimum: 0 }
+        removal_suspended:
+          type: boolean
+          description: >
+            The server's clock jumped and its administrator has not confirmed
+            it: nothing is removed, and deadlines pass without effect.
+    LifecycleEvent:
+      type: object
+      required: [event_id, kind, reason, version_id, version_count, eligible_at, created_at]
+      properties:
+        event_id: { type: integer, minimum: 1 }
+        kind:
+          type: string
+          description: >
+            One of `versions_scheduled`, `removal_requested`,
+            `version_recalled`, `hold_released`, `versions_collected`,
+            `closure_scheduled`, `closure_cancelled`, `purge_started`,
+            `account_closed`, `repository_quarantined`, `repository_purged`,
+            `versions_restored`. A later server may add kinds; a client shows
+            one it does not know as it is.
+        reason:
+          oneOf: [{ $ref: "#/components/schemas/RemovalReason" }, { type: "null" }]
+        version_id:
+          oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
+          description: Set when the event is about one version.
+        version_count: { type: integer, minimum: 0, description: How many versions the event sums up. }
+        eligible_at:
+          oneOf: [{ $ref: "#/components/schemas/ServerTime" }, { type: "null" }]
+        created_at: { $ref: "#/components/schemas/ServerTime" }
     Version:
+      allOf:
+        - $ref: "#/components/schemas/VersionRecord"
+        - $ref: "#/components/schemas/VersionLifecycle"
+    VersionRecord:
       type: object
       required: [commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest, key_id, received_at]
       properties:
-        commit_seq: { type: integer, minimum: 1, description: Orders the versions of a repository. }
+        commit_seq: { type: integer, minimum: 1, description: Orders the versions of a repository. A number is given once; the list has gaps where versions were removed. }
         version_id: { $ref: "#/components/schemas/Id" }
         file_id: { $ref: "#/components/schemas/Id" }
         root_id: { $ref: "#/components/schemas/Id" }
@@ -867,7 +1253,11 @@ components:
       description: "`backup` includes `read`."
     AccountState:
       type: string
-      enum: [unclaimed, active, closure_pending]
+      enum: [unclaimed, active, closure_pending, purging, closed]
+      description: >
+        `purging`: the closure's delay is over and the data is being removed;
+        nothing can be read or cancelled. `closed`: removed; the alias stays
+        taken until the administrator resets the claim.
     Account:
       type: object
       required: [account_id, epoch, state, repository_id]
@@ -1009,3 +1399,9 @@ components:
                 - VERSION_EXISTS
                 - OBJECT_NOT_FOUND
                 - OBJECT_LOST
+                - VERSION_NOT_FOUND
+                - VERSION_HELD
+                - VERSION_NOT_PENDING
+                - TOO_LATE
+                - TOO_MANY_LEASES
+                - LEASE_NOT_FOUND

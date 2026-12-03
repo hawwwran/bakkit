@@ -268,7 +268,7 @@ abstract class StorageTestCase extends AccountTestCase
     /**
      * What must hold whenever no request is in flight: the counters are the
      * sums they claim to be, every stored row has its file with the recorded
-     * length and hash, and every committed version has all its objects.
+     * length and hash, and every version that is listed has all its objects.
      *
      * @param bool $settled also that no file exists without a row and no
      *        staging file without an open upload, as after the reconciler ran
@@ -327,7 +327,7 @@ abstract class StorageTestCase extends AccountTestCase
         self::assertSame(0, (int) $this->pdo->query(
             "SELECT COUNT(*) FROM versions v
                LEFT JOIN objects m ON m.repository_id = v.repository_id AND m.object_type = 2 AND m.object_id = v.manifest_id
-              WHERE v.kind = 1 AND (m.state IS NULL OR m.state <> 'stored')"
+              WHERE v.kind = 1 AND v.state <> 'purging' AND (m.state IS NULL OR m.state <> 'stored')"
         )->fetchColumn(), 'a version without its stored manifest');
 
         if ($settled) {

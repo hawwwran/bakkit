@@ -7,11 +7,14 @@ AGPL-3.0-or-later.
 
 **State: early implementation.** The repository format and its cryptography
 exist as a tested library; the server has accounts, sessions, device keys,
-uploads with signed commits, quota and a reconciler; and the command line
-can claim an account, back a directory up and restore it on another machine
-from the recovery words. Nothing deletes or expires old versions yet, there
-is no background agent and no user interface, so this is not ready to be the
-backup of a real machine. [PROGRESS.md](PROGRESS.md) says what exists, what
+uploads with signed commits, quota and a reconciler, and removes a version
+or a closed account only after a delay of 14 to 30 days in which the owner
+can take the removal back; and the command line can claim an account, back a
+directory up, restore it on another machine from the recovery words and run
+the owner's operations. Automatic thinning of old versions is implemented
+and switched off until its windows are confirmed
+([docs/gates.md](docs/gates.md), G1). There is no background agent and no
+user interface, so this is not ready to be the backup of a real machine. [PROGRESS.md](PROGRESS.md) says what exists, what
 was verified and what is next.
 
 ## Where things are
@@ -39,7 +42,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M3 --automated-only   # every automated check up to M3
+scripts/verify --milestone M4 --automated-only   # every automated check up to M4
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```
@@ -52,12 +55,18 @@ bakkit claim   --allow-loopback-http --state ~/.local/state/bakkit-dev http://12
 bakkit backup  --allow-loopback-http --state ~/.local/state/bakkit-dev http://127.0.0.1:18480 ~/some/directory < words.txt
 bakkit history --allow-loopback-http http://127.0.0.1:18480 < words.txt
 bakkit restore --allow-loopback-http http://127.0.0.1:18480 /tmp/restored < words.txt
+bakkit status  --allow-loopback-http http://127.0.0.1:18480 < words.txt
+bakkit remove-version --allow-loopback-http http://127.0.0.1:18480 <version id from history> < words.txt
+bakkit recall  --allow-loopback-http http://127.0.0.1:18480 <version id> < words.txt
 ```
 
 `claim` prints the words before it sends the claim; its exit status says
 whether the claim was made. `backup` records no deletion for a directory
 that is empty while its last backup had files (an unmounted drive looks like
-that) unless it is run with `--empty-is-deleted`.
+that) unless it is run with `--empty-is-deleted`. `remove-version` and
+`close-account` remove nothing: they start the server's delay, `history` and
+`status` show when it ends, and `recall` and `cancel-closure` take them back
+until then ([ADR 0010](docs/adr/0010-history-and-protected-deletion.md)).
 
 The project is built on a desktop that runs other things, so it is kept
 small: `.cargo/config.toml` limits cargo to two compiler jobs and two test
