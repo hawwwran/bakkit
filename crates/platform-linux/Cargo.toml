@@ -13,9 +13,11 @@ path = "src/bin/portal_spike.rs"
 
 [dependencies]
 ashpd.workspace = true
+bakkit-agent.workspace = true
 ksni.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

@@ -44,3 +44,10 @@ milestone = "M0"
 title = "Owner decision: fixed 24-hour buckets or rolling window (gate G1)"
 status = "pending"
 how = "Decide and record in a new ADR. Blocks only automatic pruning in M4."
+
+[[check]]
+id = "M5-KEYRING"
+milestone = "M5"
+title = "Background agent with the real Secret portal: unattended start, and LOCKED with the keyring locked"
+status = "pending"
+how = "docs/evidence/M5.md, section 'The check with a real keyring'"

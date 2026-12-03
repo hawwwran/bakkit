@@ -12,8 +12,11 @@ name = "bakkit-desktop"
 path = "src/main.rs"
 
 [dependencies]
+bakkit-agent.workspace = true
+bakkit-core.workspace = true
 bakkit-platform-linux.workspace = true
 iced.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

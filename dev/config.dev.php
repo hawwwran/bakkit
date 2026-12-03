@@ -14,9 +14,10 @@ return [
     ],
     'deletion_protection_days' => 30,
     'storage' => ['global_limit_bytes' => 8 << 30, 'operational_reserve_bytes' => 256 << 20],
-    // One account per client test that claims one (crates/agent/tests/account_flows.rs
-    // and storage_flows.rs) and one for the command line check of scripts/verify;
-    // "owner" with the empty alias is the single account of an ordinary server.
+    // One account per client test that claims one (crates/agent/tests/account_flows.rs,
+    // storage_flows.rs and agent_flows.rs) and one for each command line check of scripts/verify;
+    // "owner" with the empty alias is the single account of an ordinary server, and "desk" is
+    // for trying the background agent by hand (README.md).
     'accounts' => [
         ['handle' => 'owner', 'alias' => ''],
         ['handle' => 'race', 'alias' => 'race'],
@@ -31,6 +32,19 @@ return [
         ['handle' => 'lifecycle', 'alias' => 'lifecycle'],
         ['handle' => 'exit', 'alias' => 'exit'],
         ['handle' => 'cli', 'alias' => 'cli'],
+        ['handle' => 'agent_roots', 'alias' => 'agent-roots'],
+        ['handle' => 'agent_save', 'alias' => 'agent-save'],
+        ['handle' => 'agent_overflow', 'alias' => 'agent-overflow'],
+        ['handle' => 'agent_mount', 'alias' => 'agent-mount'],
+        ['handle' => 'agent_offline', 'alias' => 'agent-offline'],
+        ['handle' => 'agent_closure', 'alias' => 'agent-closure'],
+        ['handle' => 'agent_keyring', 'alias' => 'agent-keyring'],
+        ['handle' => 'agent_removal', 'alias' => 'agent-removal'],
+        ['handle' => 'agent_sleep', 'alias' => 'agent-sleep'],
+        ['handle' => 'agent_spool', 'alias' => 'agent-spool'],
+        ['handle' => 'agent_cli', 'alias' => 'agent-cli'],
+        ['handle' => 'agent_quota', 'alias' => 'agent-quota', 'quota_bytes' => 4 << 20],
+        ['handle' => 'desk', 'alias' => 'desk'],
     ],
     // The verifier and the client tests send bursts from one address.
     'rate_limits' => ['per_address_per_minute' => 100000, 'total_per_minute' => 100000],

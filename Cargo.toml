@@ -59,6 +59,14 @@ wasm-bindgen-test = "=0.3.80"
 # Request signatures (docs/adr/0008-accounts-keys-signed-messages-roles.md).
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
 
+# The background agent (docs/adr/0011-background-agent.md): its local state
+# and the kernel's change notifications. SQLite is compiled in, so the agent
+# does not depend on the library version of the host or of a Flatpak runtime.
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+inotify = { version = "=0.11.5", default-features = false }
+# Waiting on the watcher and the control socket at once.
+rustix = { version = "=1.1.6", features = ["event"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

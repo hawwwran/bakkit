@@ -12,8 +12,9 @@ next. Details per milestone are in `docs/evidence/`.
 | M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A10 and A14 that need export are carried to M7 |
 | M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). Q08, Q10 and Q12 are finished in M4 |
 | M4 History and protected deletion | Automated checks pass (41/41, the 37 of M0 to M3 included). Automatic pruning is implemented and off until gate G1 is settled. The browser halves of D11 and A14 are carried to M7, the agent's half of D16 to M5 |
-| M5 Background agent | Next |
-| M6 to M9 | Not started |
+| M5 Background agent | Automated checks pass (45/45, the 41 of M0 to M4 included). The check with the real keyring (M5-KEYRING) is the owner's. Choosing folders, notifications and restore in a window are M6 |
+| M6 Desktop UX | Next |
+| M7 to M9 | Not started |
 
 ## Plan and where it stands
 
@@ -34,18 +35,20 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] three review rounds and their fixes
   - [x] verifier passes on the final tree; committed
   - [ ] owner: gate G1 (retention windows), then switch retention on
-- [ ] **M5 Background agent** (F01 to F10, C10)
-  - [ ] ADR: roots, local state, queue, spool, keyring, single instance
-  - [ ] several roots with stable IDs; overlapping roots refused (F01)
-  - [ ] local state database: what was backed up, so unchanged files are not read again
-  - [ ] scanner rules: unavailable root is not a deletion (F04), symlinks (F05), cache exclusion (F08), file changing while read (F09)
-  - [ ] watcher with rescan on overflow (F02, F03)
-  - [ ] durable queue and bounded encrypted spool; offline and restart (F06)
-  - [ ] device enrollment and key in the keyring; locked keyring means LOCKED (C10)
-  - [ ] agent process: single instance, runs without the GUI, clean quit (F07)
-  - [ ] restore and archive path safety (F10)
-  - [ ] closure stops writes; lifecycle events reach the user
-  - [ ] verifier steps, evidence, commit
+- [x] **M5 Background agent** (F01 to F10, C10) (automated part)
+  - [x] ADR 0011: roots, local state, queue, spool, keyring, single instance
+  - [x] several roots with stable IDs; overlapping roots refused (F01)
+  - [x] local state database: what was backed up, so unchanged files are not read again
+  - [x] scanner rules: unavailable root is not a deletion (F04), symlinks (F05), own files excluded (F08), file changing while read (F09)
+  - [x] watcher with rescan on overflow (F02, F03)
+  - [x] durable queue and bounded encrypted spool; offline, restart and sleep (F06)
+  - [x] device setup and enrollment; keys in a vault under the keyring's secret; locked keyring means LOCKED (C10)
+  - [x] agent process: single instance, runs without the GUI, clean quit (F07)
+  - [x] restore path safety (F10); archive paths belong to the browser export of M7
+  - [x] closure stops writes; removed versions are backed up again; quota blocks without removing anything
+  - [x] `bakkit-desktop --background` and `--setup`, `bakkit agent` commands
+  - [x] verifier steps, evidence, review, commit
+  - [ ] owner: M5-KEYRING, the agent with the real keyring (docs/evidence/M5.md)
 - [ ] **M6 Desktop UX** (B01 to B03, P02, P03)
 - [ ] **M7 Browser recovery and account exit** (W01 to W12)
 - [ ] **M8 Distribution and actual hosting** (P01 to P07)
@@ -194,22 +197,62 @@ Decisions taken without asking, all reversible before real backups exist:
   until `php bin/admin.php accept-clock --yes`. A host that was down for
   more than a day stops the same way.
 
-Open for the owner (none of it blocks M5):
+## M5
 
+Verified with:
+
+```
+scripts/verify --milestone M5 --automated-only   # 45 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence: [docs/evidence/M5.md](docs/evidence/M5.md). Design:
+[ADR 0011](docs/adr/0011-background-agent.md).
+
+What exists: the background agent as a library (`bakkit_agent::agent`) and
+as a process (`bakkit-desktop --background`), set up with `bakkit-desktop
+--setup` and driven with `bakkit agent`. It watches several folders, backs
+up what changed, keeps what it did in a local database, captures changes
+into a bounded encrypted spool while the server is away, and reports one
+state and a list of issues.
+
+Decisions made on the way (all in ADR 0011):
+
+- The device keeps its signing key and the two data keys in a vault that
+  only the keyring's secret opens. It does not keep the recovery words, the
+  read key or the management key, so a stolen state directory cannot close
+  the account or ask for a removal. No keyring means nothing is set up.
+- A root that is missing, empty or unreadable records no deletion until the
+  user confirms it. A deletion needs the path to be missing for 30 seconds.
+- inotify directly, one watch per directory; the hourly rescan is what makes
+  the backup complete. The `notify` crate's current release was younger
+  than 14 days.
+- A full quota stops every upload; nothing is removed to make room.
+- A device set up for an account that has backups starts new roots. It does
+  not adopt another device's.
+
+Found by its own tests while it was built: a queued path below a folder
+that had been replaced by a link was read through the link. Fixed, with a
+test that fails without the fix (F05).
+
+Open for the owner (none of it blocks M6):
+
+- M5-KEYRING: run the agent once with the real keyring, as
+  docs/evidence/M5.md describes. Not done at night on purpose: it would
+  have put a keyring prompt on the running session.
 - Gate G1: confirm the fixed 24-hour windows or ask for a rolling one.
 - Plan section 4.2 wants a way back for the old owner of a reset account
   during the quarantine, or an administrator's undo. Neither exists.
-- The command line cannot enroll a device, so after `cancel-closure` an
-  existing state directory cannot back up again. Enrollment comes with the
-  agent in M5.
+- A file system mounted below a selected folder that goes away is seen as
+  its files being deleted (ADR 0011, section 11). Detecting it means
+  remembering the device number of every directory; say if version 1
+  should have it.
 
 ## Next step
 
-M5, the background agent (F01 to F10 and C10): read its part of
-`IMPLEMENTATION_PLAN.md` and `ACCEPTANCE_TESTS.md`, then several roots,
-watching and rescanning, a durable queue, the bounded encrypted spool and
-the unattended keyring, with device enrollment and the events of ADR 0010
-shown to the user. Gates G3 (metadata) and G4 (portals) touch it.
+M6, the desktop application (B01 to B03, P02, P03): the window on top of
+the agent that M5 runs, with setup, folder selection, the state and the
+issues, pending deletions with recall, restore, and the tray or its
+fallback. Gates G4 (portals) and G9 (accessibility) touch it.
 
 ## Resuming
 

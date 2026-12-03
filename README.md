@@ -34,7 +34,7 @@ was verified and what is next.
 ## Working on it
 
 Prerequisites: Docker with Compose, rustup, Node.js with npm, PHP with
-Composer, Python 3, curl, jq and Google Chrome. rustup installs the pinned
+Composer, Python 3, curl, jq, `dbus-daemon` and Google Chrome. rustup installs the pinned
 toolchain from `rust-toolchain.toml` on first use.
 
 ```bash
@@ -42,7 +42,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M4 --automated-only   # every automated check up to M4
+scripts/verify --milestone M5 --automated-only   # every automated check up to M5
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```
@@ -67,6 +67,24 @@ that) unless it is run with `--empty-is-deleted`. `remove-version` and
 `close-account` remove nothing: they start the server's delay, `history` and
 `status` show when it ends, and `recall` and `cancel-closure` take them back
 until then ([ADR 0010](docs/adr/0010-history-and-protected-deletion.md)).
+
+The background agent ([ADR 0011](docs/adr/0011-background-agent.md)) backs
+selected folders up as they change. It keeps the device's keys in a vault
+under a secret of the desktop's keyring and nowhere else, so it needs a
+session with a keyring; without one it sets nothing up and says so.
+
+```bash
+bakkit-desktop --setup --allow-loopback-http --alias desk http://127.0.0.1:18480 > words.txt
+bakkit-desktop --background &            # one per session; a second start ends at once
+bakkit agent add-root ~/some/directory
+bakkit agent status                      # state, folders, what is waiting, what it has to say
+bakkit agent quit
+```
+
+Its state is in `$XDG_STATE_HOME/bakkit`. A folder that is missing, empty
+or unreadable is reported and records no deletion until `bakkit agent
+confirm-empty-root` says the files are gone; changes made while the server
+cannot be reached wait encrypted in a bounded spool.
 
 The project is built on a desktop that runs other things, so it is kept
 small: `.cargo/config.toml` limits cargo to two compiler jobs and two test
