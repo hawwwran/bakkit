@@ -65,7 +65,7 @@ ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fas
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 inotify = { version = "=0.11.5", default-features = false }
 # Waiting on the watcher and the control socket at once.
-rustix = { version = "=1.1.6", features = ["event"] }
+rustix = { version = "=1.1.6", features = ["event", "pipe"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

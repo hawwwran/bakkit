@@ -72,13 +72,17 @@ pub(crate) enum Then {
 /// directory when no agent runs.
 pub fn request(directory: &StateDir, request: &Request) -> Result<Response, ControlError> {
     // An agent that holds the lock and has not bound its socket yet is
-    // about to: ask again.
+    // about to: ask again. One that is ending drops the clients it did
+    // not get to, which a client sees as a reset or a closed pipe.
     for _ in 0..20 {
         match ask(directory, request) {
             Err(ControlError::Io(error))
                 if matches!(
                     error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
                 ) => {}
             answer => return answer,
         }
@@ -93,8 +97,8 @@ pub fn request(directory: &StateDir, request: &Request) -> Result<Response, Cont
 
 fn ask(directory: &StateDir, request: &Request) -> Result<Response, ControlError> {
     let mut stream = UnixStream::connect(directory.socket()).map_err(ControlError::Io)?;
-    // A rescan request is answered at once; the longest wait is for a
-    // round of uploads to end.
+    // Longer than the service itself waits for the agent's thread
+    // (`host::REQUEST_PATIENCE`), so that its answer is what arrives.
     stream
         .set_read_timeout(Some(Duration::from_secs(120)))
         .map_err(ControlError::Io)?;
@@ -107,6 +111,11 @@ fn ask(directory: &StateDir, request: &Request) -> Result<Response, ControlError
     BufReader::new(stream)
         .read_line(&mut answer)
         .map_err(ControlError::Io)?;
+    // Accepted by the kernel for an agent that was ending and never read
+    // it: nobody is behind the socket, as if it had refused.
+    if answer.is_empty() {
+        return Err(ControlError::Io(io::ErrorKind::ConnectionRefused.into()));
+    }
     serde_json::from_str(&answer).map_err(|_| ControlError::Malformed)
 }
 

@@ -5,6 +5,7 @@
 
 mod account_client;
 mod account_setup;
+mod activity;
 pub mod agent;
 mod backup_tree;
 mod catalog;

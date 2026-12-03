@@ -133,6 +133,10 @@ fn a_second_start_shows_the_first_and_quit_ends_it_cleanly() {
     assert!(ask(&directory, Request::Status).running);
 
     assert!(ask(&directory, Request::Quit).ok);
+    // Asked while the agent is still ending: carried out on the state it
+    // leaves, not refused by a process that is on its way out.
+    let after = ask(&directory, Request::Resume);
+    assert!(after.ok && !after.running, "{after:?}");
     host.join().unwrap().unwrap();
     assert!(!scratch.0.join("run/agent.sock").exists());
 

@@ -15,8 +15,9 @@ use bakkit_agent::agent::{NoSecret, SecretSource};
 use zeroize::Zeroizing;
 
 /// How long the desktop may take to answer, a password prompt included.
-/// Shorter than the two minutes a client of the agent's socket waits: the
-/// agent answers nobody while it asks.
+/// Shorter than the 100 seconds a request waits for the agent's thread
+/// (`REQUEST_PATIENCE` in the agent's host): the thread takes no request
+/// while it asks.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, Default)]

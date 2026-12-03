@@ -462,7 +462,7 @@ check_agent_flows() {
         cargo test --locked -j 2 -p bakkit-agent --test agent_flows -- --ignored 2>&1)" \
         || { echo "$output"; return 1; }
     echo "$output" | tee -a "$LIVE_RESULTS"
-    grep -q 'test result: ok. 11 passed; 0 failed' <<<"$output"
+    grep -q 'test result: ok. 12 passed; 0 failed' <<<"$output"
 }
 
 # F07 and the process half of C10 with the binaries a user runs. There is
