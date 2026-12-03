@@ -9,8 +9,9 @@ next. Details per milestone are in `docs/evidence/`.
 |---|---|
 | M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 6 real-environment checks pending |
 | M1 Format and crypto | Automated checks pass (28/28, the 21 of M0 included). C10 and the server halves of C07, C08, C09 and C12 are carried to M2, M3 and M5 |
-| M2 Accounts and authorization | Next |
-| M3 to M9 | Not started |
+| M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A05, A06, A10, A12 and A14 that need object, recall or export routes are carried to M3, M4 and M7 |
+| M3 Transactional backup and restore | Next |
+| M4 to M9 | Not started |
 
 ## M0
 
@@ -70,17 +71,39 @@ UTF-8 cannot be stored in a format v1 manifest. Options are to skip and
 report them (current intent) or to change the path field to raw bytes before
 any real backup exists.
 
+## M2
+
+Verified with:
+
+```
+scripts/verify --milestone M2 --automated-only   # 32 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence and what is carried forward: [docs/evidence/M2.md](docs/evidence/M2.md).
+
+Decisions taken without asking, all reversible before real accounts exist:
+
+- Accounts, key roles and signed messages as in ADR 0008 (gate G6).
+- Scheduling closure revokes every device key; cancelling re-enables none.
+- GET and POST only; management operations have no session.
+- `ed25519-dalek` 3.0.0 with `curve25519-dalek` held at 5.0.0, because 5.1.0
+  was four days old.
+
 ## Next step
 
-M2: accounts and authorization. Start with the ADR for gate G6 (canonical
-signed messages, roles, credential delegation), then the server tables and
-endpoints for claim, challenge and envelope retrieval, the Rust client for
-them, and acceptance tests A01 to A14.
+M3: transactional backup and restore. The CLI backs up through the PHP
+server into SQL and storage and a clean client restores from it: plan,
+reserve, object upload, commit and abort with quota accounting, immutable
+objects and the reconciler; catalog, version and object reads. Acceptance
+tests Q01 to Q12 and C08, and the server halves of C07 and C12.
 
 ## Resuming
 
 - Long-running dev stack: `docker compose -f dev/compose.yaml up -d --build`,
   then `docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php`.
-  It listens on http://127.0.0.1:18480. Stop with `docker compose -f dev/compose.yaml down`
+  It listens on http://127.0.0.1:18480 and has five unclaimed test accounts
+  (`dev/config.dev.php`); the client tests in
+  `crates/agent/tests/account_flows.rs` claim them, so they run once per
+  fresh database (`scripts/verify` starts its own). Stop with `docker compose -f dev/compose.yaml down`
   (add `-v` to drop its data).
 - Nothing is pushed anywhere; the repository has no remote.

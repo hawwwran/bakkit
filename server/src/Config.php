@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Bakkit\Server;
 
+use Bakkit\Server\Account\ConfiguredAccount;
+
 /**
  * Validated server configuration.
  *
@@ -17,6 +19,13 @@ final class Config
     public const MIN_DELETION_PROTECTION_DAYS = 14;
     public const MAX_DELETION_PROTECTION_DAYS = 30;
 
+    /** Requests per minute to the routes that work before authentication. */
+    public const DEFAULT_REQUESTS_PER_ADDRESS = 60;
+    public const DEFAULT_REQUESTS_TOTAL = 600;
+    private const MAX_REQUESTS_PER_MINUTE = 1_000_000;
+    private const MAX_ACCOUNTS = 1000;
+
+    /** @param non-empty-list<ConfiguredAccount> $accounts */
     private function __construct(
         public readonly string $serverId,
         public readonly string $storageDir,
@@ -24,7 +33,16 @@ final class Config
         public readonly string $databaseUser,
         #[\SensitiveParameter] public readonly string $databasePassword,
         public readonly int $deletionProtectionDays,
+        public readonly array $accounts,
+        public readonly int $requestsPerAddressPerMinute,
+        public readonly int $requestsPerMinute,
     ) {
+    }
+
+    /** The 16 bytes behind `srv_...`: the audience of every signature. */
+    public function serverIdBytes(): string
+    {
+        return (string) hex2bin(substr($this->serverId, 4));
     }
 
     /** @throws ConfigError */
@@ -88,7 +106,73 @@ final class Config
             self::string($database, 'user', 'database.'),
             self::string($database, 'password', 'database.', allowEmpty: true),
             $days,
+            self::accounts($values),
+            self::requestLimit($values, 'per_address_per_minute', self::DEFAULT_REQUESTS_PER_ADDRESS),
+            self::requestLimit($values, 'total_per_minute', self::DEFAULT_REQUESTS_TOTAL),
         );
+    }
+
+    /**
+     * Without an `accounts` entry the server has one account, the implicit
+     * owner with the empty alias. Whether a configuration fits the accounts
+     * that already exist is checked against the database, not here.
+     *
+     * @param array<array-key, mixed> $values
+     * @return non-empty-list<ConfiguredAccount>
+     * @throws ConfigError
+     */
+    private static function accounts(array $values): array
+    {
+        if (!array_key_exists('accounts', $values)) {
+            return [new ConfiguredAccount(ConfiguredAccount::IMPLICIT_OWNER_HANDLE, '', true)];
+        }
+        $entries = $values['accounts'];
+        if (!is_array($entries) || !array_is_list($entries) || $entries === [] || count($entries) > self::MAX_ACCOUNTS) {
+            throw new ConfigError('accounts must be a list of 1 to ' . self::MAX_ACCOUNTS . ' entries');
+        }
+        $accounts = [];
+        $aliases = [];
+        foreach ($entries as $index => $entry) {
+            $where = "accounts[$index].";
+            if (!is_array($entry) || array_diff(array_keys($entry), ['handle', 'alias', 'claimable']) !== []) {
+                throw new ConfigError("accounts[$index] must be an array with handle, alias and optionally claimable");
+            }
+            $handle = self::string($entry, 'handle', $where);
+            $alias = self::string($entry, 'alias', $where, allowEmpty: true);
+            $claimable = $entry['claimable'] ?? true;
+            if (preg_match(ConfiguredAccount::HANDLE_PATTERN, $handle) !== 1) {
+                throw new ConfigError($where . 'handle must be 1 to 32 of a-z, 0-9 and _');
+            }
+            if (preg_match(ConfiguredAccount::ALIAS_PATTERN, $alias) !== 1) {
+                throw new ConfigError($where . 'alias must be empty or up to 32 of a-z, 0-9 and -, not starting with -');
+            }
+            if (!is_bool($claimable)) {
+                throw new ConfigError($where . 'claimable must be true or false');
+            }
+            if (isset($accounts[$handle]) || isset($aliases[$alias])) {
+                throw new ConfigError($where . 'handle and alias must each be unique among the accounts');
+            }
+            $accounts[$handle] = new ConfiguredAccount($handle, $alias, $claimable);
+            $aliases[$alias] = true;
+        }
+        return array_values($accounts);
+    }
+
+    /**
+     * @param array<array-key, mixed> $values
+     * @throws ConfigError
+     */
+    private static function requestLimit(array $values, string $key, int $default): int
+    {
+        $limits = $values['rate_limits'] ?? [];
+        if (!is_array($limits) || array_diff(array_keys($limits), ['per_address_per_minute', 'total_per_minute']) !== []) {
+            throw new ConfigError('rate_limits must be an array with per_address_per_minute and total_per_minute');
+        }
+        $limit = $limits[$key] ?? $default;
+        if (!is_int($limit) || $limit < 1 || $limit > self::MAX_REQUESTS_PER_MINUTE) {
+            throw new ConfigError("rate_limits.$key must be an integer from 1 to " . self::MAX_REQUESTS_PER_MINUTE);
+        }
+        return $limit;
     }
 
     /**

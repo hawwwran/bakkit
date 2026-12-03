@@ -25,11 +25,11 @@ open decisions are in [gates.md](gates.md).
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
 | MUST-10 | Client-generated random 256-bit secrets; AES-256-GCM for content and recovery protection; full 128-bit tag [2.1, 6] | C03, C04, C11 | M1 | format v1 core: done and tested (M1) |
-| MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | client half done (M1); server path open |
+| MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | client half done (M1); the claim and session routes carry public keys, signatures and the sealed envelope only (M2); object routes open |
 | MUST-12 | Confidentiality holds when the whole server dump leaks [2.1] | C12 | M1, M3 | objects and envelope done (M1); auth data open |
 | MUST-13 | No claim of absolute or whole-application post-quantum security; limits of a compromised host stated honestly [2.1, 2.2] | threat model review | M9 | open |
 | MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | done and tested (M1) |
-| MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | binding and KDF bounds done (M1); retrieval and rate limits open |
+| MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | done and tested (M1, M2) |
 | MUST-16 | Secrets never in URLs, logs, telemetry, crash reports or shell arguments [5] | C07, W07, URL policy tests | M0 onward | server URL with credentials refused |
 | MUST-17 | Unattended start through the Secret portal and keyring; locked or missing keyring means LOCKED, never a plaintext fallback [5] | C10, P01 | M5 | open |
 | MUST-18 | The same key and nonce never encrypt different input, across retries, concurrent writers, repairs and rewraps [6] | C11 | M1 | done and tested (M1) |
@@ -40,13 +40,13 @@ open decisions are in [gates.md](gates.md).
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
-| MUST-30 | Stable account and repository IDs separate from the public alias; rename keeps identity [4.1] | A07 | M2 | open |
-| MUST-31 | Exactly one implicit account when none is configured; configuration errors after initialization fail closed [4.1] | A11 | M2 | config failure answers 503 |
-| MUST-32 | First claim of a pre-authorized account needs no invite or password; unknown aliases cannot create accounts; claim is atomic [4.2] | A01, A02 | M2 | open |
-| MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | open |
-| MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | Sodium verification self-test only |
+| MUST-30 | Stable account and repository IDs separate from the public alias; rename keeps identity [4.1] | A07 | M2 | done and tested (M2) |
+| MUST-31 | Exactly one implicit account when none is configured; configuration errors after initialization fail closed [4.1] | A11 | M2 | done and tested (M2) |
+| MUST-32 | First claim of a pre-authorized account needs no invite or password; unknown aliases cannot create accounts; claim is atomic [4.2] | A01, A02 | M2 | done and tested (M2) |
+| MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | keys, sessions and envelope isolated (M2); stored data and delayed deletion open |
+| MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | done and tested (M2); on the real host still `M0-HOST-PROBE` |
 | MUST-35 | Production HTTPS mandatory; HTTP only in explicit loopback development mode [4.3] | agent URL tests | M0 | done for the client |
-| MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | open |
+| MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | done and tested for the account, session and device routes (M2); later routes join the role tests as they appear |
 
 ## History and deletion
 

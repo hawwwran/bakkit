@@ -7,18 +7,21 @@ namespace Bakkit\Server;
 /**
  * The periodic job a shared host runs through its cron panel. Each run does a
  * bounded amount of work and exits: there is no daemon and no long-lived
- * worker. For now a run only records that it happened; reservation cleanup,
- * retention and collection batches join it in later milestones.
+ * worker. A run removes what has expired on its own (challenges, session
+ * tokens, rate-limit windows) and records that it happened; reservation
+ * cleanup, retention and collection batches join it in later milestones.
  */
 final class Cron
 {
     /** Cron is expected every few minutes; older than this is reported as stopped. */
     public const MAX_HEARTBEAT_AGE_SECONDS = 900;
 
+    /** @param list<\Closure(): int> $cleanups each removes a bounded batch of expired rows */
     public function __construct(
         private readonly ServerState $state,
         private readonly Clock $clock,
         private readonly string $serverId,
+        private readonly array $cleanups = [],
     ) {
     }
 
@@ -30,6 +33,9 @@ final class Cron
     {
         if ($this->state->get(ServerState::SERVER_ID) !== $this->serverId) {
             throw new \RuntimeException('the database is not initialized for the configured server_id');
+        }
+        foreach ($this->cleanups as $cleanup) {
+            $cleanup();
         }
         $this->state->set(ServerState::CRON_HEARTBEAT, $this->clock->now()->format(\DATE_ATOM));
     }

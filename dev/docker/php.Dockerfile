@@ -8,4 +8,9 @@ RUN docker-php-ext-install -j2 pdo_mysql \
     && mkdir -p /var/lib/bakkit/storage \
     && chown -R www-data:www-data /var/lib/bakkit
 
+# A worker per waiting request, so the twenty simultaneous claims of the
+# acceptance tests reach PHP at the same time; idle workers exit again.
+RUN printf '[www]\npm = ondemand\npm.max_children = 24\npm.process_idle_timeout = 10s\n' \
+    > /usr/local/etc/php-fpm.d/zz-bakkit.conf
+
 USER www-data

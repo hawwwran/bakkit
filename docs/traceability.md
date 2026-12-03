@@ -27,20 +27,20 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 
 | ID | Milestone | Test | Latest result |
 |---|---|---|---|
-| A01 | M2 |  | not implemented |
-| A02 | M2 |  | not implemented |
-| A03 | M2 |  | not implemented |
-| A04 | M2 | `server/tests/Unit/Ed25519SelfTestTest.php` | groundwork only: real Sodium verification against RFC 8032 vectors (2026-12-03, pass). The challenge protocol itself needs M2. |
-| A05 | M2 |  | not implemented |
-| A06 | M2 |  | not implemented |
-| A07 | M2 |  | not implemented |
-| A08 | M2 |  | not implemented |
-| A09 | M2 | `crates/agent/src/http.rs` | groundwork only: the client follows no redirects at all. No test with a redirecting server yet (M2). |
-| A10 | M2 |  | not implemented |
-| A11 | M2 |  | not implemented |
-| A12 | M2 |  | not implemented |
-| A13 | M2 |  | not implemented |
-| A14 | M2, M4 |  | not implemented |
+| A01 | M2 | `server/tests/Integration/ClaimTest.php`, `crates/agent/tests/account_flows.rs` | pass (M2): one SQL statement decides the claim; twenty clients claiming at once over HTTP get one success and nineteen conflicts, and the winner's retry gets the first answer |
+| A02 | M2 | `server/tests/Integration/ClaimTest.php` | pass (M2): an unknown alias or account ID answers 404 and no row is created |
+| A03 | M2 | `server/tests/Integration/SessionTest.php`, `crates/agent/tests/account_flows.rs` | pass (M2): a challenge answered twenty times at once opens one session |
+| A04 | M2 | `server/tests/Integration/SessionTest.php`, `server/tests/Unit/SignedMessageFixtureTest.php`, `crates/protocol/tests/signed_messages_fixture.rs` | pass (M2): wrong key, account, repository, server, epoch, scope, expired challenge and altered bytes are rejected; Sodium verifies the Rust client's signatures over bytes both sides build alone |
+| A05 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for the routes that exist: read and device credentials are refused on every mutation route. Upload, commit and recall routes come with M3 and M4 and join this test then |
+| A06 | M2 | `server/tests/Integration/LifecycleTest.php` | pass (M2) for keys, tokens, challenges and the envelope: a reset cuts the old owner off and the retired envelope is not served. Upload reservations and quarantined data need M3 and M4 |
+| A07 | M2 | `server/tests/Integration/LifecycleTest.php`, `crates/agent/tests/account_flows.rs`, `scripts/verify` (rename on the running server) | pass (M2): same account and repository ID under `moje`, the envelope opens with the same words, a chunk sealed before the rename opens after it, `karel` is another account |
+| A08 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2): revocation ends the device's sessions and open challenges; other devices keep working |
+| A09 | M2 | `crates/agent/src/account_client.rs` | pass (M2): two local listeners; for 301, 302, 303, 307 and 308 no request reaches the other origin, with a control that the first origin did receive the token |
+| A10 | M2 | `server/tests/Integration/PublicSurfaceTest.php` | pass (M2) for the routes that exist: only capabilities, health, lookup, envelope and challenge answer without a signature or a token; everything readable beyond them needs a session. Bodies are bounded and the routes before authentication are rate limited. Object routes come with M3 |
+| A11 | M2 | `server/tests/Integration/LifecycleTest.php` | pass (M2): a configuration that lost an account answers 503 on account routes and creates no implicit owner |
+| A12 | M2 | `server/tests/Integration/ManagementTest.php` | pass (M2) for enrollment, revocation and closure: proofs are single use and bound to operation, target and generation; no route sets policy or quota or purges. Recall comes with M4 |
+| A13 | M2 | `crates/agent/tests/account_flows.rs`, `server/tests/Integration/ManagementTest.php`, `server/tests/Integration/ClaimTest.php` | pass (M2): with the words alone a new client opens the envelope, enrolls itself and revokes the lost device; other words open nothing and claim nothing |
+| A14 | M2, M4 | `server/tests/Integration/LifecycleTest.php`, `crates/agent/tests/account_flows.rs` | pass (M2) for sessions, enrollment and cancellation. Export during pending closure needs M3 and M7; the end of the delay needs M4 |
 
 ## C: Cryptography and recovery
 

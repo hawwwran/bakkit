@@ -56,6 +56,9 @@ zeroize = "=1.9.1"
 proptest = "=1.12.0"
 wasm-bindgen-test = "=0.3.80"
 
+# Request signatures (docs/adr/0008-accounts-keys-signed-messages-roles.md).
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

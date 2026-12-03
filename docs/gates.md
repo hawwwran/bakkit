@@ -11,7 +11,7 @@ gate. Source: plan section 17 and the milestone table in section 15.
 | G3 | Supported POSIX metadata: are xattrs and ACLs in scope beyond mode and mtime? | Manifest format details (M1), agent scanning (M5) | Owner decision; default is mode and mtime only | open |
 | G4 | Desktop and portal support matrix: do folder grants from the file chooser persist and allow recursive background access; Secret and Background portals; tray hosts | Flatpak as the packaging choice (M5, M6, M8) | Portal spike run on GNOME, Cinnamon and KDE (`M0-PORTAL-*` manual checks) | open |
 | G5 | Normative object key derivation, nonce allocation and per-key limits | M1 encryption code | | settled: [ADR 0007](adr/0007-format-v1-keys-nonces-objects.md), with known-answer vectors in `fixtures/format-v1/` |
-| G6 | Canonical signed messages, roles and credential delegation format | M2 authentication code | ADR written before M2 | open |
+| G6 | Canonical signed messages, roles and credential delegation format | M2 authentication code | | settled: [ADR 0008](adr/0008-accounts-keys-signed-messages-roles.md), with signed examples in `fixtures/protocol/signed-messages-v1.json` that the client and the server both check |
 | G7 | Browser export limits: streaming memory budget and the batch size of the no-install fallback | M7 exit | Measurements in M7 | open |
 | G8 | Final publisher namespace | Packaging | | settled: `com.hawwwran.bakkit`, [ADR 0004](adr/0004-application-id.md) |
 | G9 | Iced accessibility with a real screen reader | M6 UI work; fallback is a native GTK4 GUI through an ADR, never a webview | Screen-reader session with the Iced skeleton (`M0-SCREEN-READER`) | open |

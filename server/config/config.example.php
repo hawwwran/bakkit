@@ -21,4 +21,24 @@ return [
 
     // Days before any committed data may be physically removed: 14 to 30.
     'deletion_protection_days' => 30,
+
+    // Who may have an account. Leave this out for a single-user server: it
+    // then has one account with the handle "owner" and the empty alias.
+    //
+    // `handle` ties an entry to its account for good; never change it.
+    // `alias` is the public name people type and may change: after editing,
+    // run bin/migrate.php. To give the single account a name later, list it
+    // with the handle "owner". An account cannot be removed by deleting its
+    // entry: the server refuses to serve until the entry is back.
+    //
+    // 'accounts' => [
+    //     ['handle' => 'owner', 'alias' => 'me'],
+    //     ['handle' => 'karel', 'alias' => 'karel', 'claimable' => true],
+    // ],
+
+    // Requests per minute to the routes that work before authentication
+    // (account lookup, envelope, challenge, claim, session): per client
+    // address and for all addresses together. These are the defaults.
+    //
+    // 'rate_limits' => ['per_address_per_minute' => 60, 'total_per_minute' => 600],
 ];

@@ -40,54 +40,57 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-pub(crate) struct Writer {
+/// Builds one canonical byte string: the domain tag, a zero byte, then the
+/// fields in the order they are written. Signed protocol messages use it as
+/// well as the repository format.
+pub struct Writer {
     bytes: Vec<u8>,
 }
 
 impl Writer {
-    pub(crate) fn new(domain: &str) -> Self {
+    pub fn new(domain: &str) -> Self {
         let mut bytes = Vec::with_capacity(domain.len() + 1 + 64);
         bytes.extend_from_slice(domain.as_bytes());
         bytes.push(0);
         Self { bytes }
     }
 
-    pub(crate) fn u8(mut self, value: u8) -> Self {
+    pub fn u8(mut self, value: u8) -> Self {
         self.bytes.push(value);
         self
     }
 
-    pub(crate) fn u32(mut self, value: u32) -> Self {
+    pub fn u32(mut self, value: u32) -> Self {
         self.bytes.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    pub(crate) fn u64(mut self, value: u64) -> Self {
+    pub fn u64(mut self, value: u64) -> Self {
         self.bytes.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    pub(crate) fn i64(mut self, value: i64) -> Self {
+    pub fn i64(mut self, value: i64) -> Self {
         self.bytes.extend_from_slice(&value.to_be_bytes());
         self
     }
 
-    pub(crate) fn fixed(mut self, value: &[u8]) -> Self {
+    pub fn fixed(mut self, value: &[u8]) -> Self {
         self.bytes.extend_from_slice(value);
         self
     }
 
     /// Length-prefixed bytes. Callers bound every value far below 4 GiB
     /// before encoding it, so a longer one is a programming error.
-    pub(crate) fn bytes(self, value: &[u8]) -> Self {
+    pub fn bytes(self, value: &[u8]) -> Self {
         self.count(value.len()).fixed(value)
     }
 
-    pub(crate) fn count(self, count: usize) -> Self {
+    pub fn count(self, count: usize) -> Self {
         self.u32(u32::try_from(count).expect("format v1 lengths fit in u32"))
     }
 
-    pub(crate) fn finish(self) -> Vec<u8> {
+    pub fn finish(self) -> Vec<u8> {
         self.bytes
     }
 }

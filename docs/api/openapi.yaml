@@ -2,6 +2,10 @@
 # Draft. Only the paths below exist; the tags without paths name the route
 # groups of plan section 12 that later milestones add. The API version in the
 # path (/api/v1) is independent of the repository format version.
+#
+# The API uses GET and POST only (ADR 0008, section 7). Binary values are
+# lowercase hex of an exact length. What is signed is never JSON: the byte
+# layouts are in docs/adr/0008-accounts-keys-signed-messages-roles.md.
 openapi: 3.1.0
 info:
   title: Bakkit server API
@@ -23,21 +27,23 @@ tags:
   - name: capabilities
     description: What the server offers. Unauthenticated.
   - name: account
-    description: Account lookup and first claim (M2).
+    description: Account lookup and first claim.
   - name: recovery-envelope
-    description: Public encrypted recovery envelope (M2).
+    description: Public encrypted recovery envelope.
   - name: session
-    description: Challenge and scoped session (M2).
+    description: Challenge and scoped session.
   - name: upload
     description: Plan, reserve, object, commit and abort (M3).
   - name: read
     description: Catalog, version and object reads; integrity status (M3).
   - name: devices
-    description: Device authorization and revocation (M2).
+    description: Device authorization and revocation.
   - name: deletion
     description: Pending deletions, recall and hold release (M4).
   - name: closure
-    description: Account closure status, schedule and cancel (M4).
+    description: >
+      Schedule and cancel account closure. Scheduling stops backups at once;
+      what happens to the data when the delay ends comes with M4.
 paths:
   /capabilities:
     get:
@@ -83,14 +89,465 @@ paths:
                     properties:
                       status: { type: string, const: unavailable }
                   - $ref: "#/components/schemas/Error"
+  /accounts:
+    get:
+      tags: [account]
+      operationId: lookupAccount
+      summary: The account behind an alias
+      description: >
+        An alias is a public name. The answer says whether the account exists
+        and whether it is claimed, and nothing else.
+      parameters:
+        - name: alias
+          in: query
+          required: true
+          description: Empty for the single account of a server that names none.
+          schema: { type: string, pattern: "^([a-z0-9][a-z0-9-]{0,31})?$" }
+      responses:
+        "200":
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/claim:
+    post:
+      tags: [account]
+      operationId: claimAccount
+      summary: First claim of an unclaimed account
+      description: >
+        Carries the three public keys, the recovery envelope and one
+        signature by each key over the claim message. Of concurrent claims
+        exactly one succeeds. Repeating a request with the same
+        `idempotency_id` and the same content returns the first result
+        with status 200.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClaimRequest" }
+      responses:
+        "200":
+          description: The same claim had already succeeded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimResult" }
+        "201":
+          description: Claimed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: The administrator does not allow this account to be claimed (`CLAIM_NOT_PERMITTED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`ACCOUNT_ALREADY_CLAIMED`, `EPOCH_MISMATCH` or `REPOSITORY_ID_USED`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/envelope:
+    get:
+      tags: [recovery-envelope]
+      operationId: getRecoveryEnvelope
+      summary: The encrypted recovery envelope of the current repository
+      description: >
+        Public by design: recovery must not depend on a credential that is
+        inside the envelope. Only the recovery words open it.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "200":
+          description: The envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account_id, repository_id, epoch, envelope]
+                properties:
+                  account_id: { $ref: "#/components/schemas/Id" }
+                  repository_id: { $ref: "#/components/schemas/Id" }
+                  epoch: { type: integer, minimum: 1 }
+                  envelope: { type: string, pattern: "^([0-9a-f]{2})+$" }
+        "404":
+          description: "`ACCOUNT_NOT_FOUND`, or `ENVELOPE_NOT_FOUND` while the account is unclaimed."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/challenges:
+    post:
+      tags: [session]
+      operationId: createChallenge
+      summary: A single-use challenge for one key and one purpose
+      description: >
+        Valid for 120 seconds and for one answer, right or wrong. A key gets
+        a challenge only for what it may do in the account's current state,
+        and has at most five open: a further one replaces the oldest.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key_id, purpose]
+              properties:
+                key_id: { $ref: "#/components/schemas/Id" }
+                purpose: { type: string, enum: [session, operation] }
+                scope:
+                  allOf: [{ $ref: "#/components/schemas/Scope" }]
+                  description: Required when the purpose is `session`.
+      responses:
+        "201":
+          description: The challenge and what the signature must name besides it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id, nonce, expires_at, repository_id, epoch, generation]
+                properties:
+                  challenge_id: { $ref: "#/components/schemas/Id" }
+                  nonce: { type: string, pattern: "^[0-9a-f]{64}$" }
+                  expires_at: { type: integer, description: Unix seconds. }
+                  repository_id: { $ref: "#/components/schemas/Id" }
+                  epoch: { type: integer, minimum: 1 }
+                  generation: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/sessions:
+    post:
+      tags: [session]
+      operationId: openSession
+      summary: Exchange a signed challenge for a session token
+      description: >
+        The server builds the signed bytes from its own state, so a signature
+        for another server, account, repository, epoch, key, scope or
+        challenge does not verify. The token is valid for 15 minutes.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, signature]
+              properties:
+                challenge_id: { $ref: "#/components/schemas/Id" }
+                signature: { $ref: "#/components/schemas/Signature" }
+      responses:
+        "201":
+          description: The session
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, scope, expires_at]
+                properties:
+                  token:
+                    type: string
+                    pattern: "^[0-9a-f]{64}$"
+                    description: "Sent back as `Authorization: Bearer <token>`."
+                  scope: { $ref: "#/components/schemas/Scope" }
+                  expires_at: { type: integer, description: Unix seconds. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/session:
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: What the presented token stands for
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account_id, repository_id, account_state, generation, key_id, role, scope, expires_at]
+                properties:
+                  account_id: { $ref: "#/components/schemas/Id" }
+                  repository_id: { $ref: "#/components/schemas/Id" }
+                  account_state: { $ref: "#/components/schemas/AccountState" }
+                  generation: { type: integer, minimum: 0 }
+                  key_id: { $ref: "#/components/schemas/Id" }
+                  role: { type: string, enum: [device, read] }
+                  scope: { $ref: "#/components/schemas/Scope" }
+                  expires_at: { type: integer, description: Unix seconds. }
+        "401": { $ref: "#/components/responses/Error" }
+  /accounts/{account_id}/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: The device keys of the repository, revoked ones included
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      responses:
+        "200":
+          description: The devices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generation, devices]
+                properties:
+                  generation: { type: integer, minimum: 0 }
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      required: [key_id, state, created_at]
+                      properties:
+                        key_id: { $ref: "#/components/schemas/Id" }
+                        state: { type: string, enum: [active, revoked] }
+                        created_at: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [devices]
+      operationId: enrollDevice
+      summary: Let a new device key back up into the repository
+      description: Management operation 1. A key that was ever revoked cannot be enrolled again.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/OperationProof"
+                - type: object
+                  required: [device_public_key]
+                  properties:
+                    device_public_key: { $ref: "#/components/schemas/PublicKey" }
+      responses:
+        "201":
+          description: Enrolled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_key_id, generation]
+                properties:
+                  device_key_id: { $ref: "#/components/schemas/Id" }
+                  generation: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`STALE_STATE`, `ACCOUNT_STATE_FORBIDS`, `KEY_ALREADY_REGISTERED` or `TOO_MANY_DEVICES`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/devices/{key_id}/revoke:
+    post:
+      tags: [devices]
+      operationId: revokeDevice
+      summary: Revoke a device key and end its sessions
+      description: Management operation 2. Other devices are not affected.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - name: key_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationProof" }
+      responses:
+        "200": { $ref: "#/components/responses/OperationDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/closure/schedule:
+    post:
+      tags: [closure]
+      operationId: scheduleClosure
+      summary: Stop backups and start the deletion-protection delay
+      description: >
+        Management operation 3. Revokes every device key at once. Reading and
+        cancelling stay possible. `deletion_protection_days` acknowledges the
+        server's delay; a value other than the server's own is refused with
+        `POLICY_MISMATCH`. No request shortens the delay.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/OperationProof"
+                - type: object
+                  required: [deletion_protection_days]
+                  properties:
+                    deletion_protection_days: { type: integer, minimum: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/OperationDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /accounts/{account_id}/closure/cancel:
+    post:
+      tags: [closure]
+      operationId: cancelClosure
+      summary: Return the account to active
+      description: >
+        Management operation 4. Re-enables no device: each one comes back
+        through a new enrollment.
+      parameters: [{ $ref: "#/components/parameters/AccountId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperationProof" }
+      responses:
+        "200": { $ref: "#/components/responses/OperationDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+      description: The token of `openSession`, as 64 lowercase hex digits.
+  parameters:
+    AccountId:
+      name: account_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
   responses:
+    RateLimited:
+      description: Too many requests to the routes that work before authentication (`RATE_LIMITED`).
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    OperationDone:
+      description: Done; the account's new generation
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [generation]
+            properties:
+              generation: { type: integer, minimum: 0 }
+              state: { $ref: "#/components/schemas/AccountState" }
     Error:
       description: Error envelope
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Id:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+      description: 16 bytes.
+    PublicKey:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: Ed25519 public key.
+    Signature:
+      type: string
+      pattern: "^[0-9a-f]{128}$"
+      description: Ed25519 signature over canonical bytes (ADR 0008).
+    Scope:
+      type: string
+      enum: [backup, read]
+      description: "`backup` includes `read`."
+    AccountState:
+      type: string
+      enum: [unclaimed, active, closure_pending]
+    Account:
+      type: object
+      required: [account_id, epoch, state, repository_id]
+      properties:
+        account_id: { $ref: "#/components/schemas/Id" }
+        epoch: { type: integer, minimum: 1 }
+        state: { $ref: "#/components/schemas/AccountState" }
+        repository_id:
+          oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }]
+    ClaimRequest:
+      type: object
+      required:
+        - epoch
+        - repository_id
+        - idempotency_id
+        - management_public_key
+        - read_public_key
+        - device_public_key
+        - envelope
+        - signatures
+      properties:
+        epoch: { type: integer, minimum: 1 }
+        repository_id: { $ref: "#/components/schemas/Id" }
+        idempotency_id: { $ref: "#/components/schemas/Id" }
+        management_public_key: { $ref: "#/components/schemas/PublicKey" }
+        read_public_key: { $ref: "#/components/schemas/PublicKey" }
+        device_public_key: { $ref: "#/components/schemas/PublicKey" }
+        envelope:
+          type: string
+          pattern: "^[0-9a-f]{378}$"
+          description: The 189-byte format v1 recovery envelope.
+        signatures:
+          type: object
+          required: [management, read, device]
+          properties:
+            management: { $ref: "#/components/schemas/Signature" }
+            read: { $ref: "#/components/schemas/Signature" }
+            device: { $ref: "#/components/schemas/Signature" }
+    ClaimResult:
+      allOf:
+        - $ref: "#/components/schemas/Account"
+        - type: object
+          required: [generation, device_key_id]
+          properties:
+            generation: { type: integer, minimum: 0 }
+            device_key_id: { $ref: "#/components/schemas/Id" }
+    OperationProof:
+      type: object
+      required: [challenge_id, generation, signature]
+      properties:
+        challenge_id: { $ref: "#/components/schemas/Id" }
+        generation:
+          type: integer
+          minimum: 0
+          description: The account generation the signer decided on; any other is `STALE_STATE`.
+        signature: { $ref: "#/components/schemas/Signature" }
     Capabilities:
       type: object
       required: [product, server_id, api_versions, repository_formats, signature_algorithms, policy]
@@ -130,4 +587,26 @@ components:
             code:
               type: string
               description: Stable machine-readable code.
-              enum: [NOT_FOUND, METHOD_NOT_ALLOWED, SERVER_MISCONFIGURED, INTERNAL_ERROR]
+              enum:
+                - NOT_FOUND
+                - METHOD_NOT_ALLOWED
+                - SERVER_MISCONFIGURED
+                - INTERNAL_ERROR
+                - INVALID_REQUEST
+                - REQUEST_TOO_LARGE
+                - RATE_LIMITED
+                - AUTHENTICATION_FAILED
+                - SCOPE_NOT_SUFFICIENT
+                - KEY_NOT_AUTHORIZED
+                - ACCOUNT_NOT_FOUND
+                - ENVELOPE_NOT_FOUND
+                - DEVICE_NOT_FOUND
+                - CLAIM_NOT_PERMITTED
+                - ACCOUNT_ALREADY_CLAIMED
+                - EPOCH_MISMATCH
+                - REPOSITORY_ID_USED
+                - STALE_STATE
+                - ACCOUNT_STATE_FORBIDS
+                - POLICY_MISMATCH
+                - KEY_ALREADY_REGISTERED
+                - TOO_MANY_DEVICES
