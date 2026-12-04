@@ -9,33 +9,18 @@ use PDO;
 /**
  * Applies numbered schema migrations from `migrations/NNNN_name.php`.
  *
- * MariaDB and MySQL commit implicitly on DDL, so a migration cannot be rolled
- * back as one transaction. Instead every statement in a migration file must be
- * safe to run again (`IF NOT EXISTS` and the like): a run that dies half-way
- * is repaired by running the migrator once more. A named lock keeps two
- * deployments from migrating at the same time.
+ * All of them run in one transaction with their records: SQLite takes DDL
+ * into a transaction, so a run that dies half-way leaves the schema as it
+ * was, and the transaction's write lock keeps a second migrator, and every
+ * request that writes, waiting until it ends.
  */
 final class Migrator
 {
-    private const LOCK_PREFIX = 'bakkit_migrate:';
-
     public function __construct(
         private readonly PDO $pdo,
         private readonly Clock $clock,
         private readonly string $migrationsDir,
-        private readonly int $lockTimeoutSeconds = 30,
     ) {
-    }
-
-    /**
-     * Named locks are global to the SQL server, which on shared hosting is
-     * shared with other tenants, so the name carries the database. Hashed to
-     * stay under MySQL's 64-character limit for lock names.
-     */
-    private function lockName(): string
-    {
-        $database = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
-        return self::LOCK_PREFIX . substr(hash('sha256', $database), 0, 32);
     }
 
     /** Highest migration number shipped with this code. */
@@ -75,22 +60,19 @@ final class Migrator
 
     /**
      * @return list<int> versions applied by this call
-     * @throws \RuntimeException when the lock is busy or the schema is newer than the code
+     * @throws \RuntimeException when the schema is newer than the code
+     * @throws \PDOException when another connection kept the write lock too long
      */
     public function migrate(): array
     {
-        $lock = $this->pdo->prepare('SELECT GET_LOCK(?, ?)');
-        $lock->execute([$this->lockName(), $this->lockTimeoutSeconds]);
-        if ((int) $lock->fetchColumn() !== 1) {
-            throw new \RuntimeException('another migration is running');
-        }
+        $this->pdo->beginTransaction();
         try {
             $this->pdo->exec(
                 'CREATE TABLE IF NOT EXISTS schema_migrations (
-                    version INT UNSIGNED NOT NULL PRIMARY KEY,
-                    name VARCHAR(100) NOT NULL,
-                    applied_at DATETIME(6) NOT NULL
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin'
+                    version INTEGER NOT NULL PRIMARY KEY CHECK (version >= 0),
+                    name TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                ) STRICT'
             );
             $current = $this->currentVersion();
             if ($current > $this->latestVersion()) {
@@ -114,15 +96,20 @@ final class Migrator
                     ->execute([$version, basename($file, '.php'), $this->clock->now()->format(Database::TIME_FORMAT)]);
                 $applied[] = $version;
             }
+            $this->pdo->commit();
             return $applied;
-        } finally {
-            $this->pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$this->lockName()]);
+        } catch (\Throwable $error) {
+            // SQLite ends a transaction itself on some errors, a full disk for one.
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $error;
         }
     }
 
     private function hasMigrationsTable(): bool
     {
-        return $this->pdo->query("SHOW TABLES LIKE 'schema_migrations'")->fetchColumn() !== false;
+        return $this->pdo->query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'")->fetchColumn() !== false;
     }
 
     /** @return array<int, string> version => file, ascending */

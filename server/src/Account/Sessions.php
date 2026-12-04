@@ -124,16 +124,17 @@ final class Sessions
     public function deleteForDevices(string $repositoryId): void
     {
         $this->pdo->prepare(
-            'DELETE s FROM sessions s
-               JOIN account_keys k ON k.repository_id = s.repository_id AND k.key_id = s.key_id
-              WHERE s.repository_id = ? AND k.role = ?'
+            'DELETE FROM sessions
+              WHERE repository_id = ? AND EXISTS (
+                    SELECT 1 FROM account_keys k
+                     WHERE k.repository_id = sessions.repository_id AND k.key_id = sessions.key_id AND k.role = ?)'
         )->execute([$repositoryId, Role::Device->value]);
     }
 
     /** Cron: tokens nobody can use any more. */
     public function deleteExpired(): int
     {
-        $delete = $this->pdo->prepare('DELETE FROM sessions WHERE expires_at <= ? LIMIT 1000');
+        $delete = $this->pdo->prepare('DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions WHERE expires_at <= ? LIMIT 1000)');
         $delete->execute([$this->clock->now()->getTimestamp()]);
         return $delete->rowCount();
     }

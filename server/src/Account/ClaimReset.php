@@ -69,7 +69,9 @@ final class ClaimReset
             $this->pdo->commit();
             return $repositoryId;
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
     }

@@ -18,7 +18,7 @@ final class ConfigTest extends TestCase
         return [
             'server_id' => 'srv_0123456789abcdef0123456789abcdef',
             'storage_dir' => '/private/bakkit-data/',
-            'database' => ['dsn' => 'mysql:host=db;dbname=bakkit', 'user' => 'bakkit', 'password' => ''],
+            'database' => ['path' => '/private/bakkit-database/bakkit.sqlite'],
             'deletion_protection_days' => 30,
             'storage' => ['global_limit_bytes' => 100 << 30, 'operational_reserve_bytes' => 2 << 30],
         ];
@@ -29,9 +29,7 @@ final class ConfigTest extends TestCase
         $config = Config::fromArray(self::valid());
         self::assertSame('srv_0123456789abcdef0123456789abcdef', $config->serverId);
         self::assertSame('/private/bakkit-data', $config->storageDir);
-        self::assertSame('mysql:host=db;dbname=bakkit', $config->databaseDsn);
-        self::assertSame('bakkit', $config->databaseUser);
-        self::assertSame('', $config->databasePassword);
+        self::assertSame('/private/bakkit-database/bakkit.sqlite', $config->databasePath);
         self::assertSame(30, $config->deletionProtectionDays);
     }
 
@@ -83,10 +81,11 @@ final class ConfigTest extends TestCase
             'server_id not a string' => [['server_id' => 5]],
             'relative storage_dir' => [['storage_dir' => 'data']],
             'empty storage_dir' => [['storage_dir' => '']],
-            'database not an array' => [['database' => 'mysql:host=db']],
-            'sqlite dsn' => [['database' => ['dsn' => 'sqlite:/tmp/x', 'user' => 'u', 'password' => '']]],
-            'missing database user' => [['database' => ['dsn' => 'mysql:host=db', 'password' => '']]],
-            'missing database password' => [['database' => ['dsn' => 'mysql:host=db', 'user' => 'u']]],
+            'database not an array' => [['database' => '/private/bakkit.sqlite']],
+            'a MySQL database' => [['database' => ['dsn' => 'mysql:host=db', 'user' => 'u', 'password' => '']]],
+            'database path and more' => [['database' => ['path' => '/private/bakkit.sqlite', 'user' => 'u']]],
+            'relative database path' => [['database' => ['path' => 'bakkit.sqlite']]],
+            'database path of a directory' => [['database' => ['path' => '/private/database/']]],
         ];
     }
 

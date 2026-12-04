@@ -1149,11 +1149,12 @@ milestone = "M4"
 package = "server"
 name = "CollectionCrashTest::testD05ARecallThatRacesTheCollectorEitherKeepsTheWholeVersionOrIsTooLate"
 
-[[test]]
-acceptance = "M4 upgrade"
-milestone = "M4"
-package = "server"
-name = "MigratorTest::testUpgradeToTheLifecycleProtectsWhatWasCommittedBefore"
+# Retired with the move to SQLite (ADR 0015): "M4 upgrade",
+# MigratorTest::testUpgradeToTheLifecycleProtectsWhatWasCommittedBefore,
+# upgraded a MySQL schema from before the lifecycle, and no SQLite database
+# ever had that schema. A failed migration leaving nothing behind, below
+# under P05, takes the place of the MySQL rule that a half-applied one is
+# finished by the next run.
 
 [[test]]
 acceptance = "A05"
@@ -2102,6 +2103,18 @@ acceptance = "P05"
 milestone = "M8"
 package = "server"
 name = "InstallerTest::testAnUpgradeReplacesThePageAndTakesAwayWhatTheNewOneLacks"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "server"
+name = "MigratorTest::testAFailedMigrationLeavesTheSchemaAsItWas"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "server"
+name = "MigratorTest::testAMigrationWaitsForAnotherConnectionsWrite"
 
 [[test]]
 acceptance = "P05"

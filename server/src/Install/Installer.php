@@ -10,9 +10,10 @@ use Bakkit\Server\Paths;
 
 /**
  * The files of an installation on a host (ADR 0014, section 3): a private
- * base with config.php, the storage, the file `current` and the stubs of
- * the tools, and the published directory with the page and the stub of the
- * front controller. Nothing here touches the database.
+ * base with config.php, the storage, the database's directory, the file
+ * `current` and the stubs of the tools, and the published directory with
+ * the page and the stub of the front controller. Nothing here opens the
+ * database.
  *
  * The stubs never name a release: they read `current` on every run, so an
  * opcode cache that keeps a stub for a while, or for good, still follows
@@ -132,13 +133,13 @@ final class Installer
      *
      * @throws InstallError
      */
-    public function writeConfig(string $dsn, string $user, #[\SensitiveParameter] string $password): void
+    public function writeConfig(): void
     {
         $values = [
             'server_id' => 'srv_' . bin2hex(random_bytes(16)),
             'storage_dir' => $this->baseDir . '/storage',
             'published_dir' => $this->webDir,
-            'database' => ['dsn' => $dsn, 'user' => $user, 'password' => $password],
+            'database' => ['path' => $this->baseDir . '/database/bakkit.sqlite'],
             'deletion_protection_days' => 30,
             'retention' => ['enabled' => false],
             'storage' => [
@@ -171,10 +172,12 @@ final class Installer
     /** @throws InstallError */
     public function ensureStorage(Config $config): void
     {
-        self::makeDirectory($config->storageDir, 0700);
-        $storage = self::real($config->storageDir);
-        if (Paths::isWithin($storage, $this->webDir)) {
-            throw new InstallError("storage_dir $storage is inside the published directory $this->webDir");
+        foreach (['storage_dir' => $config->storageDir, 'the database' => dirname($config->databasePath)] as $what => $dir) {
+            self::makeDirectory($dir, 0700);
+            $real = self::real($dir);
+            if (Paths::isWithin($real, $this->webDir)) {
+                throw new InstallError("$what $real is inside the published directory $this->webDir");
+            }
         }
     }
 
@@ -284,7 +287,7 @@ final class Installer
         if ($handle === false) {
             throw new InstallError("cannot write beside $path");
         }
-        // The mode before the content: config.php carries the database password.
+        // The mode before the content: config.php is the server's identity and settings.
         $written = chmod($temporary, $mode) && fwrite($handle, $content) === strlen($content) && fflush($handle);
         fclose($handle);
         if (!$written) {

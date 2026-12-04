@@ -1,10 +1,11 @@
 Bakkit server: installing and upgrading
 =======================================
 
-The server needs PHP 8.5 with the Sodium and PDO MySQL extensions, a
-MySQL or MariaDB database with InnoDB, a cron job every five minutes, and
-a web server that reads .htaccess (Apache, LiteSpeed) or is configured as
-docs/deploy.md of the source describes (nginx). It needs no root, no
+The server needs PHP 8.5 with the Sodium and PDO SQLite extensions (both
+come with PHP), a directory on a local filesystem that the web server
+does not publish, a cron job every five minutes, and a web server that
+reads .htaccess (Apache, LiteSpeed) or is configured as docs/deploy.md of
+the source describes (nginx). It needs no database server, no root, no
 Composer and no shell of its own: the cron panel of the hosting can run
 the installer once.
 
@@ -20,30 +21,24 @@ Installing
 2. Put this directory (the one that holds this file) into releases/, as
    it is: /home/me/bakkit/releases/bakkit-server-<version>/.
 
-3. Create a database and a user for it in the hosting's panel, and put
-   the user's password into a file only you can read, for example
-   /home/me/bakkit-db-password.
-
-4. Run, from a shell or once as a cron command:
+3. Run, from a shell or once as a cron command:
 
      php /home/me/bakkit/releases/bakkit-server-<version>/bin/install.php \
          --base /home/me/bakkit \
          --web-dir /home/me/public_html/bakkit \
-         --url https://example.org/bakkit/ \
-         --database-dsn 'mysql:host=localhost;dbname=me_bakkit;charset=utf8mb4' \
-         --database-user me_bakkit \
-         --database-password-file /home/me/bakkit-db-password
+         --url https://example.org/bakkit/
 
    It writes /home/me/bakkit/config.php with a new server ID, makes the
-   storage directory, puts the recovery page into the published
-   directory, prepares the database and checks the result. It never
-   overwrites a file it did not put there, and never replaces config.php.
+   storage directory, creates the database in /home/me/bakkit/database/,
+   puts the recovery page into the published directory and checks the
+   result. It never overwrites a file it did not put there, and never
+   replaces config.php.
 
-5. Add the cron job it prints, every five minutes:
+4. Add the cron job it prints, every five minutes:
 
      php /home/me/bakkit/cron.php
 
-6. Read config.php: who may have an account, how much they may store and
+5. Read config.php: who may have an account, how much they may store and
    how long deleted data is protected are set there. After changing the
    accounts, run php /home/me/bakkit/migrate.php.
 
@@ -53,11 +48,16 @@ one given as --url, here https://example.org/bakkit/. Use HTTPS.
 Upgrading
 ---------
 
-Back up the database first. Put the new release beside the old one in
-releases/ and run its install.php with the same --base and --web-dir; the
-database options are not needed again. It moves the installation to the
-new release in one step. Devices that are backing up meanwhile wait and
-go on by themselves. The old release can be removed afterwards.
+Back up the database first, with a copy SQLite makes consistent while
+devices go on writing (a plain copy of the files is not):
+
+  php -r '(new PDO("sqlite:/home/me/bakkit/database/bakkit.sqlite", null, null, [Pdo\Sqlite::ATTR_OPEN_FLAGS => Pdo\Sqlite::OPEN_READWRITE]))->prepare("VACUUM INTO ?")->execute(["/home/me/bakkit-database.sqlite"]);'
+
+Put the new release beside the old one in releases/ and run its
+install.php with the same --base and --web-dir. It moves the
+installation to the new release in one step. Devices that are backing up
+meanwhile wait and go on by themselves. The old release can be removed
+afterwards.
 
 Checking
 --------

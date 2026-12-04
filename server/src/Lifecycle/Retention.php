@@ -139,7 +139,9 @@ final class Retention
             $this->pdo->commit();
             return $done;
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
     }

@@ -3,9 +3,8 @@
 # Image pinned by digest, see docs/adr/0002-toolchain-and-dependency-pinning.md.
 FROM php:8.5.12-fpm@sha256:baf3ea13a8207fa18e1011bad1016e8b5e59fc974c6966d0efa6f36a16f875f0
 
-# pdo_mysql builds from the PHP source already in the image: nothing is downloaded.
-RUN docker-php-ext-install -j2 pdo_mysql \
-    && mkdir -p /var/lib/bakkit/storage \
+# pdo_sqlite comes with the image.
+RUN mkdir -p /var/lib/bakkit/storage /var/lib/bakkit/database \
     && chown -R www-data:www-data /var/lib/bakkit
 
 # A worker per waiting request, so the twenty simultaneous claims of the

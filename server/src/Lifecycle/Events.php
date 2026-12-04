@@ -52,7 +52,7 @@ final class Events
         $select = $this->pdo->prepare(sprintf(
             'SELECT event_id, kind, reason, version_id, version_count, eligible_at, created_at
                FROM lifecycle_events
-              WHERE account_id = ? AND event_id > ? AND (repository_id IS NULL OR repository_id <=> ?)
+              WHERE account_id = ? AND event_id > ? AND (repository_id IS NULL OR repository_id IS ?)
               ORDER BY event_id LIMIT %d',
             max(1, min($limit, self::MAX_PAGE)),
         ));

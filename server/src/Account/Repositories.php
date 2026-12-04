@@ -18,7 +18,7 @@ final class Repositories
     {
     }
 
-    /** @throws \PDOException with MySQL error 1062 when the ID was used before */
+    /** @throws \PDOException a UNIQUE constraint failure when the ID was used before */
     public function create(string $repositoryId, Account $account, string $envelope): void
     {
         $this->pdo->prepare(
@@ -57,7 +57,7 @@ final class Repositories
 
     /**
      * The next `$count` commit numbers of the repository, for a caller that
-     * holds the account's row lock. They are counted here and not read off
+     * holds the account's lock. They are counted here and not read off
      * the versions that exist: a version's row is deleted when the version
      * is collected (ADR 0010, section 4), and its number must not come back.
      *
@@ -65,7 +65,7 @@ final class Repositories
      */
     public function takeCommitNumbers(string $repositoryId, int $count): int
     {
-        $select = $this->pdo->prepare('SELECT last_commit_seq FROM repositories WHERE repository_id = ? FOR UPDATE');
+        $select = $this->pdo->prepare('SELECT last_commit_seq FROM repositories WHERE repository_id = ?');
         $select->execute([$repositoryId]);
         $last = (int) $select->fetchColumn();
         $this->pdo->prepare('UPDATE repositories SET last_commit_seq = ? WHERE repository_id = ?')
@@ -85,7 +85,7 @@ final class Repositories
         $select = $this->pdo->prepare(sprintf(
             "SELECT repository_id, account_id FROM repositories
               WHERE state = 'retired' AND purge_eligible_at <= ?
-                AND purge_eligible_at + (? - CAST(purge_delay_days AS SIGNED)) * 86400 <= ? LIMIT %d",
+                AND purge_eligible_at + (? - CAST(purge_delay_days AS INTEGER)) * 86400 <= ? LIMIT %d",
             $limit,
         ));
         $select->execute([$now, $protectionDays, $now]);
@@ -93,7 +93,7 @@ final class Repositories
     }
 
     /**
-     * For a caller that holds the account's row lock. From here on the
+     * For a caller that holds the account's lock. From here on the
      * repository's data is being removed and nothing stops that.
      *
      * @param ?string $from the state the repository must be in

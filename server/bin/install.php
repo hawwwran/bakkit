@@ -9,12 +9,10 @@ declare(strict_types=1);
  *
  *   php bin/install.php --base /home/me/bakkit --web-dir /home/me/public_html/bakkit
  *       [--url https://example.org/bakkit/]
- *       [--database-dsn 'mysql:host=localhost;dbname=bakkit;charset=utf8mb4'
- *        --database-user bakkit --database-password-file /home/me/bakkit-db-password]
  *
- * The database options are needed the first time only, when config.php is
- * written; the password may come from BAKKIT_DATABASE_PASSWORD instead of a
- * file. Run again, it finishes what an interrupted run left undone.
+ * The first run writes config.php with a new server_id and creates the
+ * SQLite database in the base. Run again, it finishes what an interrupted
+ * run left undone.
  */
 
 use Bakkit\Server\Config;
@@ -41,12 +39,12 @@ $fail = static function (string $reason): never {
     exit(1);
 };
 
-$options = getopt('', ['base:', 'web-dir:', 'url:', 'database-dsn:', 'database-user:', 'database-password-file:']);
+$options = getopt('', ['base:', 'web-dir:', 'url:']);
 $option = static fn (string $name): ?string => is_string($options[$name] ?? null) ? $options[$name] : null;
 $base = $option('base');
 $web = $option('web-dir');
 if ($base === null || $web === null) {
-    fwrite(STDERR, "usage: install.php --base DIR --web-dir DIR [--url URL] [--database-dsn DSN --database-user USER [--database-password-file FILE]]\n");
+    fwrite(STDERR, "usage: install.php --base DIR --web-dir DIR [--url URL]\n");
     exit(2);
 }
 
@@ -64,24 +62,7 @@ try {
     }
 
     if (!is_file($installer->configPath())) {
-        $dsn = $option('database-dsn');
-        $user = $option('database-user');
-        if ($dsn === null || $user === null) {
-            $fail($installer->configPath() . ' does not exist yet: give --database-dsn and --database-user');
-        }
-        $passwordFile = $option('database-password-file');
-        if ($passwordFile !== null) {
-            $password = @file_get_contents($passwordFile);
-            if ($password === false) {
-                $fail("cannot read $passwordFile");
-            }
-            $password = rtrim($password, "\r\n");
-        } elseif (getenv('BAKKIT_DATABASE_PASSWORD') !== false) {
-            $password = (string) getenv('BAKKIT_DATABASE_PASSWORD');
-        } else {
-            $fail('give the database password with --database-password-file or BAKKIT_DATABASE_PASSWORD');
-        }
-        $installer->writeConfig($dsn, $user, $password);
+        $installer->writeConfig();
         $say('wrote ' . $installer->configPath() . ' with a new server_id');
     } else {
         $say('kept ' . $installer->configPath());
@@ -95,7 +76,7 @@ try {
         $fail('config.php records the published directory ' . $config->publishedDir . ', not ' . $installer->webDir);
     }
     $installer->ensureStorage($config);
-    $say('storage in ' . $config->storageDir);
+    $say('storage in ' . $config->storageDir . ', the database in ' . $config->databasePath);
 
     $say('copied ' . $installer->copyPage() . ' files of the page into ' . $installer->webDir);
 

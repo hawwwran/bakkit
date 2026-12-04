@@ -67,9 +67,9 @@ final class ReconcilerTest extends StorageTestCase
             self::assertSame(2, $reconciler->run()['orphans_purged']);
             self::assertSame(0, $reconciler->run()['orphans_purged']);
             self::assertSame($committed + Usage::charge(1000), $this->usage($this->backupToken($client))['stored_bytes']);
-            self::assertSame('purging', $this->pdo->query(
-                'SELECT state FROM objects WHERE object_id = ' . $this->pdo->quote($orphans[0]['ref']->id)
-            )->fetchColumn());
+            $state = $this->pdo->prepare('SELECT state FROM objects WHERE object_id = ?');
+            $state->execute([$orphans[0]['ref']->id]);
+            self::assertSame('purging', $state->fetchColumn());
             $this->assertConsistent();
         } finally {
             chmod($stuck, 0700);

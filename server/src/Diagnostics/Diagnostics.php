@@ -176,13 +176,24 @@ final class Diagnostics
         } catch (\PDOException $error) {
             return [new Check('database', false, 'cannot connect: ' . $error->getMessage())];
         }
-        $version = (string) $pdo->query('SELECT VERSION()')->fetchColumn();
-        $innodb = $pdo->query("SELECT SUPPORT FROM information_schema.ENGINES WHERE ENGINE = 'InnoDB'")->fetchColumn();
-        $checks = [new Check(
-            'database',
-            in_array($innodb, ['YES', 'DEFAULT'], true),
-            "server $version, InnoDB support: " . ($innodb === false ? 'none' : $innodb),
-        )];
+        $version = (string) $pdo->query('SELECT sqlite_version()')->fetchColumn();
+        $journal = (string) $pdo->query('PRAGMA journal_mode')->fetchColumn();
+        $directory = realpath(dirname($this->config->databasePath));
+        $published = $this->publishedDir();
+        $checks = [match (true) {
+            version_compare($version, Database::MIN_SQLITE_VERSION, '<') => new Check(
+                'database', false, "SQLite $version is older than " . Database::MIN_SQLITE_VERSION,
+            ),
+            $journal !== 'wal' => new Check('database', false, "SQLite $version keeps a $journal journal, not a write-ahead log"),
+            $directory === false => new Check(
+                'database', false, 'the directory of ' . $this->config->databasePath . ' cannot be resolved',
+            ),
+            // A published directory that does not resolve is reported by the checks of the published directory.
+            $published !== null && Paths::isWithin($directory, $published) => new Check(
+                'database', false, 'the database is not outside the published directory: ' . $this->config->databasePath,
+            ),
+            default => new Check('database', true, "SQLite $version with a write-ahead log, outside the published directory"),
+        }];
 
         $migrator = new Migrator($pdo, $this->clock, $this->serverDir . '/migrations');
         $current = $migrator->currentVersion();

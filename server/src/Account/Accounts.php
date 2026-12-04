@@ -31,12 +31,14 @@ final class Accounts
     }
 
     /**
-     * Reads the row and holds it until the surrounding transaction ends, so
-     * every change of one account's state happens after the other.
+     * Reads the row inside the surrounding transaction: what the rest of
+     * the code calls holding the account's lock. The transaction holds the
+     * database's write lock (see Database), so every change of one
+     * account's state happens after the other.
      */
     public function lock(string $accountId): ?Account
     {
-        return $this->one('SELECT * FROM accounts WHERE account_id = ? FOR UPDATE', $accountId);
+        return $this->one('SELECT * FROM accounts WHERE account_id = ?', $accountId);
     }
 
     /** @return list<Account> ordered by handle */
@@ -147,7 +149,7 @@ final class Accounts
         $select = $this->pdo->prepare(sprintf(
             "SELECT account_id FROM accounts
               WHERE state = 'closure_pending' AND closure_eligible_at <= ?
-                AND closure_eligible_at + (? - CAST(closure_delay_days AS SIGNED)) * 86400 <= ? LIMIT %d",
+                AND closure_eligible_at + (? - CAST(closure_delay_days AS INTEGER)) * 86400 <= ? LIMIT %d",
             $limit,
         ));
         $select->execute([$now, $protectionDays, $now]);

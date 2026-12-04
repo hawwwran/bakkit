@@ -24,7 +24,7 @@ final class WebChecks
      * published directory, or the web server hands out dot files.
      */
     public const PRIVATE_PATHS = [
-        '.htaccess', '.bakkit-files', 'config.php', 'config/config.php', 'storage/',
+        '.htaccess', '.bakkit-files', 'config.php', 'config/config.php', 'storage/', 'database/bakkit.sqlite', 'database/bakkit.sqlite-wal', 'database/bakkit.sqlite-shm',
         'src/bootstrap.php', 'bin/install.php', 'migrations/', 'releases/',
     ];
 

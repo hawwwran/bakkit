@@ -26,7 +26,7 @@ use `npm install --before=<date>`. Composer packages are pinned in
 | Rust | 1.100.0 | 2026-11-12 | 1.100.1 (2026-11-27) was too new |
 | Rust targets | `x86_64-unknown-linux-gnu`, `wasm32-unknown-unknown` | | |
 | PHP (dev image) | `php:8.5.12-fpm@sha256:baf3ea13...f875f0` | 2026-11-06 | target host runs 8.5.13; every 8.5.13 image was too new |
-| MariaDB (dev image) | `mariadb:10.11.18@sha256:8020e05c...e61008` | 2026-08-18 | hosting SQL version is still gate G2 |
+| MariaDB (dev image) | `mariadb:10.11.18@sha256:8020e05c...e61008` | 2026-08-18 | removed on 2026-12-04: the server uses SQLite (ADR 0015) |
 | nginx (dev image) | `nginx:1.30.6-alpine@sha256:901e593c...287d0a` | 2026-11-13 | |
 | PHPUnit | 13.4.7 | 2026-11-13 | `nikic/php-parser` held at 5.9.0 (5.10.0 was 5 days old) |
 | TypeScript | 7.0.2 | 2026-07-08 | |

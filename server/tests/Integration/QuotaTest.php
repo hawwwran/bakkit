@@ -239,7 +239,7 @@ final class QuotaTest extends StorageTestCase
             self::assertIsResource($process);
             fwrite($pipes[0], json_encode([
                 'storage_dir' => $this->storageDir,
-                'config' => $config,
+                'config' => $config + ['database' => ['path' => $this->config->databasePath]],
                 'now' => $this->clock->now()->format(\DATE_ATOM),
                 'account_id' => $this->accountId($job['alias']),
                 'token' => $job['token'],

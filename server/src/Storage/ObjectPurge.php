@@ -90,7 +90,7 @@ final class ObjectPurge
 
     /**
      * Marks the manifests of versions that are being collected. For a
-     * caller that holds the account's row lock.
+     * caller that holds the account's lock.
      *
      * @param list<string> $manifestIds
      */
@@ -109,7 +109,7 @@ final class ObjectPurge
     {
         return $this->locked((string) $row['account_id'], function () use ($row, $storedBefore): bool {
             $update = $this->pdo->prepare(
-                "UPDATE objects o SET o.state = 'purging'
+                "UPDATE objects AS o SET state = 'purging'
                   WHERE " . self::ROW . " AND o.state IN ('stored', 'missing') AND o.committed = 0 AND o.stored_at < ?
                     AND " . self::UNREFERENCED . ' AND ' . self::UNPLANNED
             );
@@ -131,7 +131,7 @@ final class ObjectPurge
         return $this->locked((string) $row['account_id'], function () use ($row): bool {
             $key = [$row['repository_id'], $row['object_type'], $row['object_id']];
             $purge = $this->pdo->prepare(
-                "UPDATE objects o SET o.state = 'purging'
+                "UPDATE objects AS o SET state = 'purging'
                   WHERE " . self::ROW . " AND o.state IN ('stored', 'missing') AND o.release_candidate = 1
                     AND " . self::UNREFERENCED . ' AND ' . self::UNPLANNED
             );
@@ -141,7 +141,7 @@ final class ObjectPurge
             }
             // Referred to after all. Whatever removes that reference later marks the object again.
             $this->pdo->prepare(
-                'UPDATE objects o SET o.release_candidate = 0 WHERE ' . self::ROW . ' AND o.release_candidate = 1 AND NOT (' . self::UNREFERENCED . ')'
+                'UPDATE objects AS o SET release_candidate = 0 WHERE ' . self::ROW . ' AND o.release_candidate = 1 AND NOT (' . self::UNREFERENCED . ')'
             )->execute($key);
             return false;
         });
@@ -164,7 +164,7 @@ final class ObjectPurge
         }
         return $this->locked((string) $row['account_id'], function () use ($row, $ref): int {
             $key = [$row['repository_id'], $ref->type, $ref->id];
-            $select = $this->pdo->prepare("SELECT size FROM objects o WHERE " . self::ROW . " AND o.state = 'purging' FOR UPDATE");
+            $select = $this->pdo->prepare("SELECT size FROM objects o WHERE " . self::ROW . " AND o.state = 'purging'");
             $select->execute($key);
             $size = $select->fetchColumn();
             if ($size === false || !$this->store->delete((string) $row['repository_id'], $ref)) {
@@ -189,7 +189,7 @@ final class ObjectPurge
         }
         return $this->locked((string) $row['account_id'], function () use ($row, $ref): int {
             $key = [$row['repository_id'], $ref->type, $ref->id];
-            $select = $this->pdo->prepare('SELECT size FROM objects o WHERE ' . self::ROW . ' FOR UPDATE');
+            $select = $this->pdo->prepare('SELECT size FROM objects o WHERE ' . self::ROW);
             $select->execute($key);
             $size = $select->fetchColumn();
             if ($size === false || !$this->store->delete((string) $row['repository_id'], $ref)) {
@@ -223,10 +223,10 @@ final class ObjectPurge
         // What this object referred to may be free now. The edge goes with
         // its parent, so this is the moment that is recorded.
         $this->pdo->prepare(
-            'UPDATE objects c JOIN object_references e
-                 ON e.repository_id = c.repository_id AND e.child_type = c.object_type AND e.child_id = c.object_id
-                SET c.release_candidate = 1
-              WHERE e.repository_id = ? AND e.parent_type = ? AND e.parent_id = ? AND c.committed = 1'
+            'UPDATE objects AS c SET release_candidate = 1
+               FROM object_references AS e
+              WHERE e.repository_id = c.repository_id AND e.child_type = c.object_type AND e.child_id = c.object_id
+                AND e.repository_id = ? AND e.parent_type = ? AND e.parent_id = ? AND c.committed = 1'
         )->execute($key);
         $this->pdo->prepare('DELETE FROM object_references WHERE repository_id = ? AND parent_type = ? AND parent_id = ?')->execute($key);
         $this->pdo->prepare('DELETE FROM objects WHERE repository_id = ? AND object_type = ? AND object_id = ?')->execute($key);

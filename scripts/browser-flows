@@ -56,7 +56,10 @@ async function compose(...args) {
 }
 
 async function sql(query) {
-  return (await compose("exec", "-T", "db", "mariadb", "-N", "-ubakkit", "-pbakkit-dev-only", "bakkit", "-e", query)).trim();
+  const script = await readFile(join(ROOT, "scripts/lib/dev-database.php"));
+  const running = run("docker", ["compose", "-p", options.project, "-f", join(ROOT, "dev/compose.yaml"), "exec", "-T", "php", "php", "--", "query", query]);
+  running.child.stdin.end(script);
+  return (await running).stdout.trim();
 }
 
 async function inStorage(script) {
@@ -634,7 +637,7 @@ async function cancel() {
   const account = await claim("web-cancel");
   for (const name of ["a", "b", "c", "d"]) await writeLarge(account, `${name}.bin`, 60 * MIB, name);
   await backUp(account);
-  const leases = () => sql("SELECT COUNT(*) FROM read_leases WHERE expires_at > UNIX_TIMESTAMP()");
+  const leases = () => sql("SELECT COUNT(*) FROM read_leases WHERE expires_at > unixepoch()");
   const { browser, page } = await open();
   try {
     await unlock(page, account);
