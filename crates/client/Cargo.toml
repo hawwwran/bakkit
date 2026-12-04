@@ -1,0 +1,33 @@
+[package]
+name = "bakkit-client"
+description = "Bakkit client of the server's API: accounts, sessions, catalog, leases, uploads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The local HTTP server of the unit tests, for the tests of crates that
+# build on this one.
+test-server = []
+
+[dependencies]
+bakkit-core.workspace = true
+bakkit-protocol.workspace = true
+http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq.workspace = true
+
+# In a browser's worker the only HTTP is the browser's own.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true
+
+[lints]
+workspace = true

@@ -9,11 +9,11 @@ use std::time::Duration;
 use crate::{LoopbackHttp, ServerUrl};
 
 /// What a test answers a request with: status and JSON body.
-pub(crate) type Answer = (u16, String);
+pub type Answer = (u16, String);
 
 /// Serves until the test process ends. `answer` gets the request as it was
 /// received, head and body.
-pub(crate) fn serve(answer: impl Fn(&str) -> Answer + Send + 'static) -> ServerUrl {
+pub fn serve(answer: impl Fn(&str) -> Answer + Send + 'static) -> ServerUrl {
     serve_raw(move |request| {
         let (status, body) = answer(request);
         response(status, body.len(), &body)
@@ -22,7 +22,7 @@ pub(crate) fn serve(answer: impl Fn(&str) -> Answer + Send + 'static) -> ServerU
 
 /// The answers that open a read session with any key, for a test whose
 /// subject is what happens after. None for every other request.
-pub(crate) fn sign_in(request: &str) -> Option<Answer> {
+pub fn sign_in(request: &str) -> Option<Answer> {
     let line = request.lines().next().unwrap_or_default();
     if line.contains("/challenges ") {
         let body = format!(
@@ -45,7 +45,7 @@ pub(crate) fn sign_in(request: &str) -> Option<Answer> {
 
 /// What a request asked for below its account, query included:
 /// `leases/<id>/renew`, `events?after=3`.
-pub(crate) fn account_route(request: &str) -> String {
+pub fn account_route(request: &str) -> String {
     let target = request.split(' ').nth(1).unwrap_or_default();
     let below_accounts = target.split_once("/accounts/").map_or("", |(_, rest)| rest);
     below_accounts
@@ -56,14 +56,14 @@ pub(crate) fn account_route(request: &str) -> String {
 
 /// A response that announces `announced` bytes of body and sends `body`:
 /// with a shorter one the connection ends in the middle of the answer.
-pub(crate) fn response(status: u16, announced: usize, body: &str) -> String {
+pub fn response(status: u16, announced: usize, body: &str) -> String {
     format!(
         "HTTP/1.1 {status} Scripted\r\nContent-Type: application/json\r\nContent-Length: {announced}\r\nConnection: close\r\n\r\n{body}"
     )
 }
 
 /// Like [`serve`], with the bytes of the whole response in the test's hands.
-pub(crate) fn serve_raw(answer: impl Fn(&str) -> String + Send + 'static) -> ServerUrl {
+pub fn serve_raw(answer: impl Fn(&str) -> String + Send + 'static) -> ServerUrl {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -81,7 +81,7 @@ pub(crate) fn serve_raw(answer: impl Fn(&str) -> String + Send + 'static) -> Ser
 }
 
 /// The head and, when the head announces one, the whole body.
-pub(crate) fn read_request(stream: &mut impl Read) -> String {
+pub fn read_request(stream: &mut impl Read) -> String {
     let mut received = Vec::new();
     let mut buffer = [0; 4096];
     loop {

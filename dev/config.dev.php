@@ -46,6 +46,19 @@ return [
         ['handle' => 'agent_service', 'alias' => 'agent-service'],
         ['handle' => 'window_flow', 'alias' => 'window-flow'],
         ['handle' => 'agent_quota', 'alias' => 'agent-quota', 'quota_bytes' => 4 << 20],
+        // The browser checks of scripts/browser-flows, one account per check that changes one;
+        // web-roles is the live test of what the browser's read session may do (W02).
+        ['handle' => 'web', 'alias' => 'web'],
+        ['handle' => 'web_batches', 'alias' => 'web-batches'],
+        ['handle' => 'web_inject', 'alias' => 'web-inject'],
+        ['handle' => 'web_cancel', 'alias' => 'web-cancel'],
+        ['handle' => 'web_history', 'alias' => 'web-history'],
+        ['handle' => 'web_exit', 'alias' => 'web-exit'],
+        ['handle' => 'web_broken', 'alias' => 'web-broken'],
+        ['handle' => 'web_lock', 'alias' => 'web-lock'],
+        ['handle' => 'web_roles', 'alias' => 'web-roles'],
+        ['handle' => 'web_stream', 'alias' => 'web-stream'],
+        ['handle' => 'web_large', 'alias' => 'web-large', 'quota_bytes' => 6 << 30],
         ['handle' => 'desk', 'alias' => 'desk'],
     ],
     // The verifier and the client tests send bursts from one address.

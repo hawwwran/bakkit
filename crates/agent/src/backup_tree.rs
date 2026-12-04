@@ -31,11 +31,11 @@ use bakkit_core::{
 use bakkit_protocol::{VersionEntry, VersionState};
 
 use crate::activity::Activity;
-use crate::catalog::{Catalog, CatalogError};
 use crate::commit_batch::CommitBatch;
-use crate::connection::Connection;
 use crate::tree_listing::{Found, FoundKind, Listing, SkipReason, Skipped, list};
-use crate::upload::{RepositoryIdentity, UploadError, UploadStats};
+use bakkit_client::Connection;
+use bakkit_client::{Catalog, CatalogError};
+use bakkit_client::{RepositoryIdentity, UploadError, UploadStats};
 
 #[derive(Debug, Default)]
 pub struct BackupReport {

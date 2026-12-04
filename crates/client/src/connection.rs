@@ -20,7 +20,7 @@ use bakkit_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::account_client::{AccountClient, Session};
-use crate::http::FetchError;
+use crate::http::{FetchError, pause};
 
 /// How often a request is sent again after the connection failed, the
 /// server answered with an error of its own (5xx) or an object was busy.
@@ -260,13 +260,13 @@ impl<'a> Connection<'a> {
                 }
                 None | Some(500 | 502 | 503 | 504) if retries < RETRIES && may_pass(&error) => {
                     retries += 1;
-                    std::thread::sleep(RETRY_PAUSE * retries);
+                    pause(RETRY_PAUSE * retries);
                 }
                 // The server is removing an orphan of this ID, which takes
                 // it a moment; then the ID is free again.
                 Some(409) if retries < RETRIES && error.is_refusal("OBJECT_BUSY") => {
                     retries += 1;
-                    std::thread::sleep(RETRY_PAUSE * retries);
+                    pause(RETRY_PAUSE * retries);
                 }
                 _ => return Err(error),
             }

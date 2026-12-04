@@ -12,9 +12,9 @@ use bakkit_core::{AccountId, Repository};
 use bakkit_protocol::{Credential, Role, Scope};
 
 use super::keys::{self, AccountRecord, KeyError, SecretSource, StateDir};
-use crate::account_client::AccountClient;
-use crate::connection::Connection;
-use crate::http::FetchError;
+use bakkit_client::AccountClient;
+use bakkit_client::Connection;
+use bakkit_client::FetchError;
 
 pub struct DeviceAccess {
     accounts: AccountClient,

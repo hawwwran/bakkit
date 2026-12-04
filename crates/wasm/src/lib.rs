@@ -6,6 +6,10 @@
 
 use wasm_bindgen::prelude::wasm_bindgen;
 
+mod recovery;
+
+pub use recovery::{Piece, Recovery, manage};
+
 #[wasm_bindgen]
 pub fn repository_format_version() -> u32 {
     bakkit_core::REPOSITORY_FORMAT_VERSION

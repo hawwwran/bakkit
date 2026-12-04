@@ -86,3 +86,10 @@ milestone = "M6"
 title = "The window with a real screen reader (gate G9); expected to fail with Iced 0.14, which has no accessibility tree"
 status = "pending"
 how = "docs/evidence/M6.md, section 'Checks in a real session'"
+
+[[check]]
+id = "M7-OTHER-BROWSERS"
+milestone = "M7"
+title = "The recovery page in Firefox and in a mobile browser: unlock, one download, a whole account as bounded archives (W04)"
+status = "pending"
+how = "docs/evidence/M7.md, section 'Checks in other browsers'"

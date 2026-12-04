@@ -38,11 +38,11 @@ pub use setup::{Server, SetupError, claim_account, enroll_device};
 
 pub use crate::activity::{Activity, WorkingOn};
 
-use crate::account_client::{AccountClient, Session};
-use crate::connection::Connection;
-use crate::http::{FetchError, fetch_capabilities};
-use crate::server_url::{LoopbackHttp, ServerUrl};
-use crate::upload::RepositoryIdentity;
+use bakkit_client::Connection;
+use bakkit_client::RepositoryIdentity;
+use bakkit_client::{AccountClient, Session};
+use bakkit_client::{FetchError, fetch_capabilities};
+use bakkit_client::{LoopbackHttp, ServerUrl};
 use engine::{Engine, Link, Scan, Trouble};
 use local_state::LocalState;
 use watch::{Change, Watcher};

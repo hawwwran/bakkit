@@ -6,12 +6,12 @@
 //! while a lease is open the server begins no removal in the repository.
 //! The server bounds a lease: an hour unless renewed, three days at most.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bakkit_protocol::{Hex, Lease};
 
 use crate::connection::Connection;
-use crate::http::FetchError;
+use crate::http::{FetchError, Monotonic};
 
 /// What became of a lease that was due for renewal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub struct ReadLease {
     lease_id: Hex<16>,
     /// Measured on this machine's monotonic clock from the lifetime the
     /// server named, so a wrong wall clock here does not matter.
-    renew_at: Instant,
+    renew_at: Monotonic,
 }
 
 impl ReadLease {
@@ -39,7 +39,7 @@ impl ReadLease {
     /// files. A lease the server no longer has (it ran out, or reached its
     /// greatest age) is replaced by a new one.
     pub fn keep(&mut self, connection: &mut Connection<'_>) -> Result<Kept, FetchError> {
-        if Instant::now() < self.renew_at {
+        if Monotonic::now() < self.renew_at {
             return Ok(Kept::Unbroken);
         }
         match connection.renew_lease(self.lease_id) {
@@ -63,7 +63,7 @@ impl ReadLease {
     fn of(lease: Lease) -> Self {
         Self {
             lease_id: lease.lease_id,
-            renew_at: Instant::now() + Duration::from_secs(lease.lifetime_seconds / 2),
+            renew_at: Monotonic::now().after(Duration::from_secs(lease.lifetime_seconds / 2)),
         }
     }
 }

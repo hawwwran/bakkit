@@ -17,12 +17,13 @@ use std::time::{Duration, SystemTime};
 use bakkit_agent::{
     AccountClient, BackupReport, BackupTreeError, Catalog, Change, Connection, EmptyRoot,
     FetchError, LoopbackHttp, PendingClaim, ReadLease, RepositoryIdentity, RestoreReport,
-    ServerUrl, UploadError, back_up_directory, envelope_credentials, fetch_capabilities, recover,
-    restore_tree,
+    ServerUrl, Upload, UploadError, back_up_directory, envelope_credentials, fetch_capabilities,
+    recover, restore_tree,
 };
 use bakkit_core::{BackupError, OsRandom, RandomSource, RecoverySecret, Repository, RootId};
 use bakkit_protocol::{
-    AccountState, Credential, Hex, LifecycleEvent, RemovalReason, Role, Scope, VersionState,
+    AccountState, Credential, Hex, LifecycleEvent, RemovalReason, Role, Scope, VersionLifecycle,
+    VersionState,
 };
 
 const MIB: usize = 1024 * 1024;
@@ -1006,6 +1007,161 @@ fn recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled() {
         ]
     );
     assert_eq!(events[1].eligible_at, scheduled.eligible_at);
+}
+
+/// W02, with the client the browser runs: after recovery it holds the read
+/// key and, for one request at a time, the management key. The read key
+/// reads and takes leases; it opens no other session, signs no operation
+/// and uploads nothing, and what it tried leaves no trace. The management
+/// key does the owner's operations and opens no session at all, so it
+/// neither reads nor uploads. `ManagementTest` on the server tries a read
+/// session's token at every route of the table.
+#[test]
+#[ignore = "needs the development stack"]
+fn the_read_key_changes_nothing_and_the_management_key_only_what_is_its_own() {
+    let client = client_of(server());
+    let (recovery, pending) = claim(&client, "web-roles");
+    let device = Device::of(&pending);
+    let root_id = random_root();
+    let source = Scratch::new("web-roles");
+    let path = source.write("a.txt", b"first\n");
+    device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    fs::write(&path, b"second\n").unwrap();
+    device
+        .back_up(&client, &pending, root_id, &source.0)
+        .unwrap();
+    let device_key = device.credential.key_id();
+    let identity = device.identity;
+    let words = recovery.words().join(" ");
+    drop((recovery, device));
+
+    // What a browser has: the address, the alias, the words.
+    let recovered = recover(
+        &client,
+        "web-roles",
+        &RecoverySecret::parse(&words).unwrap(),
+    )
+    .unwrap();
+    let account_id = recovered.account_id;
+    let repository = Repository::new(account_id, recovered.repository_id, &recovered.secrets);
+    let (management, read) = envelope_credentials(&recovered.secrets);
+    let mut reading = Connection::open(&client, account_id, &read, Scope::Read).unwrap();
+    let facts = |reading: &mut Connection<'_>| {
+        let catalog = Catalog::load(reading, &repository).unwrap();
+        let versions: Vec<_> = catalog
+            .versions()
+            .iter()
+            .map(|version| (version.version_id, version.state, version.eligible_at))
+            .collect();
+        let status = reading.lifecycle().unwrap();
+        format!(
+            "{versions:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            status.account_state,
+            status.generation,
+            status.closure,
+            status.versions,
+            status.bytes,
+            reading.events_after(0).unwrap(),
+        )
+    };
+    let before = facts(&mut reading);
+    let old = Catalog::load(&mut reading, &repository).unwrap().versions()[0].version_id;
+
+    // The read key: no session but a read session, and no operation.
+    assert_refused(
+        client.open_session(account_id, &read, Scope::Backup),
+        403,
+        "KEY_NOT_AUTHORIZED",
+    );
+    let mut seed = [0; 32];
+    bakkit_core::RandomSource::fill(&mut OsRandom, &mut seed);
+    let another = Credential::from_seed(Role::Device, &seed);
+    let refused = [
+        client.schedule_removal(account_id, &read, old).map(drop),
+        client.recall_version(account_id, &read, old).map(drop),
+        client.release_hold(account_id, &read, old).map(drop),
+        client.schedule_closure(account_id, &read, 30).map(drop),
+        client.cancel_closure(account_id, &read).map(drop),
+        client
+            .enroll_device(account_id, &read, another.public_key())
+            .map(drop),
+        client
+            .revoke_device(account_id, &read, device_key)
+            .map(drop),
+    ];
+    for outcome in refused {
+        assert_refused(outcome, 403, "KEY_NOT_AUTHORIZED");
+    }
+    // A read session at the upload routes, through the code that backs up:
+    // a changed file, so that there is something to send.
+    fs::write(&path, b"third\n").unwrap();
+    match back_up_directory(
+        &mut reading,
+        &repository,
+        identity,
+        root_id,
+        &source.0,
+        EmptyRoot::KeepFiles,
+    ) {
+        Err(error) => assert!(
+            format!("{error:?}").contains("SCOPE_NOT_SUFFICIENT"),
+            "{error:?}"
+        ),
+        Ok(_) => panic!("a read session was let into an upload"),
+    }
+    match Upload::begin(identity).abort(&mut reading) {
+        Err(UploadError::Server(FetchError::Refused { status: 403, code }))
+            if code == "SCOPE_NOT_SUFFICIENT" => {}
+        other => panic!("a read session was let into an upload: {other:?}"),
+    }
+    assert_eq!(facts(&mut reading), before, "the read key left a trace");
+
+    // The management key: no session of any scope, so no reading and no upload.
+    for scope in [Scope::Read, Scope::Backup] {
+        assert_refused(
+            client.open_session(account_id, &management, scope),
+            403,
+            "KEY_NOT_AUTHORIZED",
+        );
+    }
+    assert_eq!(facts(&mut reading), before);
+    // And what it is for.
+    let state = |outcome: Result<VersionLifecycle, FetchError>| outcome.unwrap().state;
+    assert_eq!(
+        state(client.schedule_removal(account_id, &management, old)),
+        VersionState::Pending
+    );
+    assert_eq!(
+        state(client.recall_version(account_id, &management, old)),
+        VersionState::Held
+    );
+    assert_eq!(
+        state(client.release_hold(account_id, &management, old)),
+        VersionState::Retained
+    );
+    client
+        .schedule_closure(account_id, &management, 30)
+        .unwrap();
+    assert_eq!(
+        reading.lifecycle().unwrap().account_state,
+        AccountState::ClosurePending
+    );
+    client.cancel_closure(account_id, &management).unwrap();
+    assert_eq!(
+        reading.lifecycle().unwrap().account_state,
+        AccountState::Active
+    );
+    // Everything that was there is still read.
+    let catalog = Catalog::load(&mut reading, &repository).unwrap();
+    assert_eq!(catalog.versions().len(), 2);
+    assert!(
+        catalog
+            .versions()
+            .iter()
+            .all(|version| version.state == VersionState::Retained)
+    );
 }
 
 /// Passes bytes between a client and the stack and keeps all of them.

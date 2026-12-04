@@ -325,6 +325,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "bakkit-agent"
 version = "0.0.0"
 dependencies = [
+ "bakkit-client",
  "bakkit-core",
  "bakkit-protocol",
  "inotify",
@@ -344,6 +345,22 @@ dependencies = [
  "bakkit-agent",
  "bakkit-core",
  "bakkit-protocol",
+ "zeroize",
+]
+
+[[package]]
+name = "bakkit-client"
+version = "0.0.0"
+dependencies = [
+ "bakkit-core",
+ "bakkit-protocol",
+ "http",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "ureq",
+ "wasm-bindgen",
+ "web-sys",
  "zeroize",
 ]
 
@@ -413,6 +430,7 @@ dependencies = [
 name = "bakkit-wasm"
 version = "0.0.0"
 dependencies = [
+ "bakkit-client",
  "bakkit-core",
  "bakkit-protocol",
  "serde",

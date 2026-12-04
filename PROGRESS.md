@@ -14,8 +14,9 @@ next. Details per milestone are in `docs/evidence/`.
 | M4 History and protected deletion | Automated checks pass (41/41, the 37 of M0 to M3 included). Automatic pruning is implemented and off until gate G1 is settled. The browser halves of D11 and A14 are carried to M7, the agent's half of D16 to M5 |
 | M5 Background agent | Automated checks pass (45/45, the 41 of M0 to M4 included). The check with the real keyring (M5-KEYRING) is the owner's. Choosing folders, notifications and restore in a window are M6 |
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
-| M7 Browser recovery and account exit | Next |
-| M8, M9 | Not started |
+| M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
+| M8 Distribution and actual hosting | Next |
+| M9 | Not started |
 
 ## Plan and where it stands
 
@@ -71,9 +72,35 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: real-session checks on GNOME, Cinnamon and KDE (P02, B03), the portal's folder grant (P03), screen reader (G9): docs/evidence/M6.md
   - [ ] not in the agent yet, so not in the window: exclusions, bandwidth cap, start at login (M8 brings the last with the package)
-- [ ] **M7 Browser recovery and account exit** (W01 to W12)
+- [x] **M7 Browser recovery and account exit** (W01 to W12)
+  - [x] the client of the server's API in a crate of its own (`bakkit-client`), out of the agent, with the transport chosen by the target: the browser has to run the same catalog, session, lease and recovery code
+  - [x] ADR 0013: the browser application (worker and WASM, synchronous requests in the worker, keys in memory only, export methods, CSP)
+  - [x] ZIP64 writer without compression, incremental, checked against `unzip` and Python's `zipfile`
+  - [x] export engine: selection (current files, whole account, all recoverable history), safe and disambiguated paths, index, leases, step by step so it can be cancelled; the same code natively and in the browser
+  - [x] WASM bindings: unlock from URL, alias and words; catalog as data; one version; export steps; lifecycle and its management actions; lock
+  - [x] page: unlock, Files, History, Pending deletion, Exports, Account, Lock; names escaped, nothing of a file executed; inactivity lock
+  - [x] saving: a stream to a file where the browser can, bounded independent archives with an index and a checklist where it cannot
+  - [x] browser driver for the checks (DevTools protocol, no package) and W01, W04 to W12 against the real PHP server
+  - [x] W02: the permission matrix of the read and the management session against every route
+  - [x] W03: 5 GiB export, hashes against the native restore, memory under the budget
+  - [x] verifier steps, evidence, review, commit
+  - [x] preview of text and raster images; selecting whole folders; the licence in the footer
+  - [ ] owner: M7-OTHER-BROWSERS, the page in Firefox and on a phone (docs/evidence/M7.md)
 - [ ] **M8 Distribution and actual hosting** (P01 to P07)
+  - [ ] ADR 0014: how the server and the desktop program are delivered, updated and upgraded
+  - [ ] production ZIP: server with Composer's vendor and the built page, no npm, Composer or root on the host; `scripts/build-server-zip`, reproducible
+  - [ ] installation on a host: configuration with generated IDs, `doctor` that checks Sodium by verifying a signature, the PDO driver, storage outside the web root, cron; subdirectory deployment
+  - [ ] the ZIP on a stand-in for shared hosting (Apache with PHP, no root, a subdirectory, cron by command): claim, backup, restore, recall, closure; direct fetch of storage denied (the local half of P06)
+  - [ ] Flatpak of the application: manifest with every dependency inside, no network at build time, least permissions, built into a local repository signed with a test key; stable and beta branches (P04)
+  - [ ] upgrade: state and schema of an older version read by the new one, an upgrade interrupted during an upload retried safely, deadlines unchanged (P05)
+  - [ ] the verifier fails on a missing prerequisite and on a skipped required test (P07), tested as such
+  - [ ] deployment, upgrade and runbook documentation
+  - [ ] verifier steps, evidence, review, commit
+  - [ ] owner: the ZIP on the real host (P06, gates G2 and G10), the installed Flatpak in real sessions (P01, P02, P03), the signing key
 - [ ] **M9 Release candidate**
+  - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 is the owner's)
+  - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
+  - [ ] concurrency stress; the 24-hour soak is started for the owner to judge
 
 ## M0
 
@@ -325,11 +352,77 @@ Open for the owner (none of it blocks M7):
   program: something that still holds at the next start is told again.
 - M5-KEYRING, gate G1 and the M0 checks, as before.
 
+## M7
+
+Verified with:
+
+```
+scripts/verify --milestone M7 --automated-only   # 65 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence, the checks, the 5 GiB measurement, screenshots and the steps for
+the owner's check: [docs/evidence/M7.md](docs/evidence/M7.md). Design:
+[ADR 0013](docs/adr/0013-browser-recovery.md).
+
+What works: the server's own page restores without a device or an
+installed program. The account name and the recovery words unlock it; the
+keys stay in a worker's memory until Lock or 15 minutes without input.
+Files, History and Pending deletion show what the account holds; a file
+is previewed, downloaded, or exported with others as ZIP archives that
+other tools read: straight into one file where the browser can write into
+a file, as independent archives of at most 256 MiB with an index and a
+checklist everywhere else. Every file is verified while it is decrypted,
+and an export that could not read something names it and is never called
+complete. Recalling and keeping a version, closing the account and
+cancelling the closure take the words again; an export closes nothing.
+
+Run `20261204T063925Z`, after three rounds of `/code-review medium`.
+
+How it was verified: headless Chrome driven over the DevTools protocol
+with the mouse and the keyboard against the real PHP server, accounts made
+by the command line client, every archive read back by `unzip` and
+Python's `zipfile` and every file's hash compared with the file that was
+backed up. 5 GiB written straight into a file took 129 MiB above the
+browser's baseline (budget 256 MiB) and equals the native restore file by
+file.
+
+Decisions taken without asking, all reversible:
+
+- The client of the server's API moved out of the agent into
+  `bakkit-client`, so that the browser runs the same catalog, session,
+  lease, recovery and export code. In the browser it asks the server
+  synchronously inside a worker.
+- A root is called `folder-<8 hex digits>` in the page and in archives:
+  the server knows no name for it.
+- Archives are stored, not compressed, and always ZIP64.
+- 256 MiB per archive where the browser cannot write into a file; a
+  larger file gets an archive of its own.
+- Previews: text as text, PNG, JPEG, GIF and WebP as pictures, at most
+  8 MiB; SVG and HTML are text.
+- Revoking a device is not in the page (the desktop window has it).
+
+Open for the owner (none of it blocks M8):
+
+- M7-OTHER-BROWSERS: Firefox now; a phone when a server is reachable
+  under HTTPS (M8).
+- Gate G7: confirm 256 MiB as the streaming budget and as the size of a
+  bounded archive.
+- Gate G11: the address of the source, for the link beside the licence
+  in the page's footer and in About.
+- The page's wording and layout, in English and Czech, are a first
+  version to the letter of DESIGN.md.
+- Bounded archives saved over two sittings: the page now says that the
+  numbering holds only while nothing is backed up or removed, and how to
+  notice that it moved. A code of the list in each archive's name and
+  index would let the page notice it by itself (about 40 lines; review
+  round 3).
+- The M6 checks, M5-KEYRING, gates G1 and G9 and the M0 checks, as before.
+
 ## Next step
 
-M7, browser recovery and account exit (W01 to W12): the web application
-that restores without the desktop client, from the recovery words, and
-the export that A10, A14 and D11 still wait for.
+M8, distribution and actual hosting (P01 to P07): the production ZIP of
+the server, its installation on a host without root, the Flatpak of the
+desktop program, upgrades. The slices are in "Plan and where it stands".
 
 ## Resuming
 

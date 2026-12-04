@@ -16,7 +16,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-02 | Watch and back up multiple user-selected folders to a configurable PHP server URL [1] | F01 to F04, Q05 | M3, M5 | done (M5): several roots are watched and backed up by the background agent to the configured server; choosing them in a window is M6 |
 | MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); versions kept and restorable by commit done (M3); retention rules done and switched off (M4, gate G1) |
 | MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | done (M3): no canary in the traffic, the database, the storage or the logs |
-| MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | open |
+| MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | done (M7) in Chrome: with the device's state and the files deleted, the address, the account name and the words give every file back, hashes equal (W09). Other browsers are a manual check (M7-OTHER-BROWSERS) |
 | MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | dev stack only |
 | MUST-07 | AGPL-3.0-or-later: LICENSE, SPDX identifiers, THIRD_PARTY_NOTICES, license review, SBOM, corresponding-source links in desktop and web [1] | P04, verifier header check | M0, M9 | LICENSE and SPDX headers done |
 
@@ -46,7 +46,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | done (M4): keys, sessions and envelope isolated (M2); the old repository is quarantined for the delay and purged then. No way back for the old owner during the quarantine (ADR 0010, section 15) |
 | MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | done and tested (M2); on the real host still `M0-HOST-PROBE` |
 | MUST-35 | Production HTTPS mandatory; HTTP only in explicit loopback development mode [4.3] | agent URL tests | M0 | done for the client |
-| MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | done and tested for the account, session and device routes (M2); later routes join the role tests as they appear |
+| MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | done and tested for the account, session and device routes (M2); the role tests walk the route table, so the upload, lifecycle and lease routes are in them; over HTTP the read session of the browser's client changes nothing and the management key only what is its own (W02, M7) |
 
 ## History and deletion
 
@@ -58,7 +58,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-43 | The delay is server configuration (14 to 30 days); a later reduction never shortens an established deadline [8.1] | D07 | M0, M4 | done (M4) |
 | MUST-44 | Pending, held and closure-frozen data stays recoverable and counts toward quota; full quota never accelerates cleanup [8.1, 9] | D08, Q12 | M3, M4 | done (M4) |
 | MUST-45 | Recall creates a hold that the next retention scan cannot undo; recall is valid until the purge transition and then answers TOO_LATE [8.2] | D03, D05 | M4 | done (M4) |
-| MUST-46 | Account closure blocks writes, keeps recovery, and is cancellable until purge begins; cancellation does not re-enable devices [8.3] | D10 to D13, D17, A14, W11 | M4, M7 | done (M4) on the server and the command line; browser export during a pending closure open (M7) |
+| MUST-46 | Account closure blocks writes, keeps recovery, and is cancellable until purge begins; cancellation does not re-enable devices [8.3] | D10 to D13, D17, A14, W11 | M4, M7 | done (M4) on the server and the command line; a fresh browser exports during a pending closure and cancels it (W11, M7) |
 | MUST-47 | Destructive GC suspends on a suspicious clock jump [12] | D18 | M4 | done (M4): a step of more than 24 hours between two cron runs stops removal until the administrator confirms the clock |
 
 ## Storage and quota
@@ -68,18 +68,18 @@ open decisions are in [gates.md](gates.md).
 | MUST-50 | Per-account quota and global cap over physical ciphertext, protected data, metadata, temporary files and reservations [9] | Q01, Q02, Q12 | M3 | done (M4): stored objects, their rows, reservations and pending, held, frozen and quarantined data |
 | MUST-51 | A file is protected only after server commit acknowledgment; an acknowledged commit survives crashes [9, 10] | Q05, Q06 | M3 | done (M3) |
 | MUST-52 | Private storage outside the web root; direct URL fetch cannot bypass authorization [12] | verifier private-path check, P06 | M0, M8 | dev stack check done |
-| MUST-53 | Corruption is detected and reported; repair of unique historical data is not promised [13] | W12, scrub tests | M3, M7 | a lost object is detected, reported and kept on record (M3); scrub and browser report open (M7) |
+| MUST-53 | Corruption is detected and reported; repair of unique historical data is not promised [13] | W12, scrub tests | M3, M7 | a lost object is detected, reported and kept on record (M3); the browser export names each file it could not read whole and never calls such an export complete (W12, M7). A periodic scrub on the server, which the plan allows and does not require, is not there |
 
 ## Desktop, browser and distribution
 
 | ID | Requirement | Tests | Milestone | Status |
 |---|---|---|---|---|
 | MUST-60 | Missing mounts, failed reads and watcher overflow never become mass tombstones [10] | F03, F04 | M5 | done (M5) for a root that is missing, empty or unreadable, an unreadable subdirectory and dropped events. Not covered: a file system mounted below a root that goes away (ADR 0011, section 11) |
-| MUST-61 | Restore defaults to a new destination and prevents traversal, absolute paths, NUL, symlink escape and zip-slip [10] | F05, F10 | M3, M5 | done for restore to disk (M1, M3, M5): a new place, traversal, absolute paths, NUL and symlink escape refused, nothing replaced. Restore from the desktop window is M6; zip-slip belongs to the browser export of M7 |
+| MUST-61 | Restore defaults to a new destination and prevents traversal, absolute paths, NUL, symlink escape and zip-slip [10] | F05, F10 | M3, M5 | done for restore to disk (M1, M3, M5): a new place, traversal, absolute paths, NUL and symlink escape refused, nothing replaced. Restore from the desktop window is M6; the export's archive writer refuses every name a tool could take out of the folder, and the export gives no two versions one name (M7) |
 | MUST-62 | Closing the window keeps the agent running; Quit stops it; one instance [10] | F07 | M5, M6 | agent done (M5): one instance, a second start activates the first, Quit ends it cleanly. The window that can be closed is M6 |
-| MUST-63 | Browser: no secrets in URL, localStorage or sessionStorage; no third-party scripts, analytics or CDN fonts; restrictive CSP [11] | W05, W07 | M7 | CSP in dev stack; no third-party requests |
-| MUST-64 | Browser export never loads the account into memory; streaming ZIP64 where available and bounded independent archives otherwise [11] | W03, W04, W08 | M7 | open |
-| MUST-65 | Export and closure are separate decisions; export never closes the account [8.3, 11] | W10, W11 | M7 | open |
+| MUST-63 | Browser: no secrets in URL, localStorage or sessionStorage; no third-party scripts, analytics or CDN fonts; restrictive CSP [11] | W05, W07 | M7 | done (M7): keys in the worker's memory only, nothing in the URL or any storage before or after Lock (W07); every request of the page and its worker stays on the server's origin, also with hostile names and files (W05); `script-src 'self' 'wasm-unsafe-eval'`, no inline script |
+| MUST-64 | Browser export never loads the account into memory; streaming ZIP64 where available and bounded independent archives otherwise [11] | W03, W04, W08 | M7 | done (M7): 5 GiB written straight into a file within 256 MiB above the browser's baseline (W03); without that, independent archives of at most 256 MiB with an index, a whole account saved through them (W04); the whole history under names of its own (W08). A single file larger than 256 MiB is held whole by a browser that cannot write into a file, and the page says so first |
+| MUST-65 | Export and closure are separate decisions; export never closes the account [8.3, 11] | W10, W11 | M7 | done (M7): an export changes nothing on the server; a closure is its own page and dialog with the words and a tick (W10); the export works while a closure is pending (W11) |
 | MUST-66 | Linux first (Debian/Ubuntu); GNOME, Cinnamon and KDE tested; window and notification fallback without a tray host [14] | P02, P03, B03 | M6, M8 | open |
 | MUST-67 | Updates through Flatpak tooling only; never overwrite `/app` or run downloaded binaries [14] | P04, P05 | M8 | open |
 | MUST-68 | `./scripts/verify --milestone Mx` fails on missing prerequisites and skipped required tests [16] | P07 | M0 | done for M0 |

@@ -15,7 +15,9 @@ permissions:
 jobs:
   automated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The 5 GiB export of M7 takes its time and about 15 GiB of free disk at
+    # its peak: the server's copy, the archive and its copy out of the browser.
+    timeout-minutes: 150
     steps:
       # actions/checkout v7.0.1 (2026-07-20), pinned by commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,8 +36,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xdotool imagemagick libmagickcore-6.q16-7-extra desktop-file-utils
-      - name: Verify up to M6 (automated checks)
-        run: scripts/verify --milestone M6 --automated-only
+      - name: Verify up to M7 (automated checks)
+        run: scripts/verify --milestone M7 --automated-only
       - name: Keep the verifier log
         if: always()
         # actions/upload-artifact v7.0.2 (2026-10-07), pinned by commit.
