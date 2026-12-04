@@ -25,6 +25,7 @@ use Bakkit\Server\Account\AccountState;
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Database;
 use Bakkit\Server\Lifecycle\ClockGuard;
+use Bakkit\Server\Migrator;
 use Bakkit\Server\ServerState;
 use Bakkit\Server\SystemClock;
 
@@ -36,7 +37,12 @@ $usage = static function (): never {
 };
 
 try {
-    $services = new Services(Database::connect($config), new SystemClock(), $config);
+    $pdo = Database::connect($config);
+    if (!(new Migrator($pdo, new SystemClock(), $serverDir . '/migrations'))->isCurrent()) {
+        fwrite(STDERR, "admin command refused: the database schema is not this release's; finish the upgrade with bin/install.php\n");
+        exit(1);
+    }
+    $services = new Services($pdo, new SystemClock(), $config);
     $arguments = array_slice($argv, 1);
     switch ($arguments[0] ?? '') {
         case 'accounts':
@@ -70,7 +76,7 @@ try {
                 $usage();
             }
             $clock = new SystemClock();
-            $guard = new ClockGuard(new ServerState(Database::connect($config), $clock), $clock);
+            $guard = new ClockGuard(new ServerState($pdo, $clock), $clock);
             $reason = $guard->suspended();
             $guard->accept();
             echo $reason === null ? "removal was not stopped; the clock mark was set to now\n" : "removal goes on; it was stopped because $reason\n";

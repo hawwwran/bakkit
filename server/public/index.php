@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 /*
- * Front controller: the only PHP file inside the published directory.
- * Configuration, source, migrations and storage all stay outside it.
+ * Front controller. In development this directory is the published one; on
+ * a host, bin/install.php writes a stub into the published directory that
+ * requires this file (ADR 0014). Configuration, source, migrations and
+ * storage stay outside the published directory either way.
  */
 
 use Bakkit\Server\App;
@@ -20,7 +22,9 @@ require $serverDir . '/src/bootstrap.php';
 ini_set('display_errors', '0');
 
 try {
-    $configPath = getenv('BAKKIT_CONFIG') ?: $serverDir . '/config/config.php';
+    // $bakkitConfig is set by the stub bin/install.php writes into the
+    // published directory (ADR 0014); in development it is the environment.
+    $configPath = $bakkitConfig ?? (getenv('BAKKIT_CONFIG') ?: $serverDir . '/config/config.php');
     $config = Config::fromFile($configPath);
     $response = (new App($config, new SystemClock(), $serverDir))->handle(Request::fromGlobals($_SERVER));
 } catch (ConfigError $error) {

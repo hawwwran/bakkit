@@ -135,6 +135,8 @@ fn model() -> Model {
         activity_all: false,
         theme_choice: Default::default(),
         lang_choice: Default::default(),
+        start_at_login: Some(true),
+        start_at_login_asked: None,
         dialog: None,
         notice: None,
         busy: false,
@@ -279,6 +281,21 @@ fn cases() -> Vec<Case> {
         &[text::protected(en), "41.5 GB of 100 GB used"],
         act(Action::BackUpNow),
     )];
+
+    // Step 6 of setting up: whether Bakkit starts at login, until it is
+    // answered.
+    let mut first_time = model();
+    first_time.start_at_login = None;
+    cases.push(case(
+        "overview-start-at-login",
+        first_time,
+        &[
+            text::start_at_login_question(en),
+            text::start_at_login_detail(en),
+            text::not_now(en),
+        ],
+        Some(text::start_at_login(en)),
+    ));
 
     let mut uploading = model();
     uploading.status.state = AgentState::Uploading;
@@ -520,8 +537,20 @@ fn cases() -> Vec<Case> {
     cases.push(case(
         "settings",
         settings.clone(),
-        &[text::policy_read_only(en), "Bakkit 0.1.0"],
-        None,
+        &[
+            text::policy_read_only(en),
+            "Bakkit 0.1.0",
+            text::starts_at_login(en),
+        ],
+        Some(text::stop_starting_at_login(en)),
+    ));
+    let mut not_at_login = settings.clone();
+    not_at_login.start_at_login = Some(false);
+    cases.push(case(
+        "settings-not-at-login",
+        not_at_login,
+        &[text::starts_when_opened(en)],
+        Some(text::start_at_login(en)),
     ));
     let mut close = settings;
     close.dialog = Some(Dialog::Words {

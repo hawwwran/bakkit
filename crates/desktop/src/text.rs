@@ -583,6 +583,10 @@ words! {
     recent: "Recent activity", "Nedávná aktivita";
     nothing_recent: "Nothing to report.", "Není co hlásit.";
     all_activity: "All activity", "Veškerá aktivita";
+    start_at_login_question: "Start Bakkit when you log in?", "Spouštět Bakkit po přihlášení?";
+    start_at_login_detail: "Bakkit backs your folders up only while it runs. Started at login, it runs in the background from then on, without its window. You can change this in Settings.", "Bakkit zálohuje vaše složky, jen když běží. Když se spouští po přihlášení, běží od té chvíle na pozadí, bez okna. Změnit to můžete v Nastavení.";
+    start_at_login: "Start at login", "Spouštět po přihlášení";
+    not_now: "Not now", "Teď ne";
 
     // Folders
     folders_selected: "Backed-up folders", "Zálohované složky";
@@ -643,6 +647,12 @@ words! {
     tray_review_pending: "Review pending deletion", "Zkontrolovat čekající odstranění";
     tray_review_closure: "Review account closure", "Zkontrolovat uzavření účtu";
     quit_title: "Quit Bakkit?", "Ukončit Bakkit?";
+    starts_at_login: "Bakkit starts when you log in and backs up in the background.", "Bakkit se spouští po přihlášení a zálohuje na pozadí.";
+    starts_when_opened: "Bakkit backs up while it runs: from when you open it until you quit it.", "Bakkit zálohuje, dokud běží: od chvíle, kdy ho otevřete, do jeho ukončení.";
+    stop_starting_at_login: "Don't start at login", "Nespouštět po přihlášení";
+    start_at_login_reason: "Bakkit backs your folders up in the background from the moment you log in.", "Bakkit zálohuje vaše složky na pozadí od chvíle, kdy se přihlásíte.";
+    start_at_login_refused: "Bakkit may not start at login. It backs up while it runs; you can ask again in Settings.", "Spouštění po přihlášení nebylo povoleno. Bakkit zálohuje, dokud běží; požádat znovu můžete v Nastavení.";
+    start_at_login_failed: "Starting at login could not be changed.", "Spouštění po přihlášení se nepodařilo změnit.";
     quit_detail: "Closing the window keeps Bakkit backing up in the background. Quitting stops it: nothing is backed up until Bakkit is started again.", "Po zavření okna Bakkit zálohuje dál na pozadí. Ukončením se zastaví: dokud Bakkit znovu nespustíte, nic se nezálohuje.";
     first_close_title: "Bakkit keeps backing up in the background", "Bakkit zálohuje dál na pozadí";
     first_close_detail: "Closing this window does not stop the backup. Open Bakkit again from your applications at any time. To stop it, choose Quit Bakkit, here or in Settings.", "Zavřením tohoto okna se zálohování nezastaví. Bakkit kdykoli znovu otevřete z nabídky aplikací. Chcete-li jej zastavit, zvolte Ukončit Bakkit, zde nebo v Nastavení.";

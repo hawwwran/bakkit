@@ -8,3 +8,4 @@
 /server/config/config.php
 /docs/evidence/logs/
 *.log
+__pycache__/

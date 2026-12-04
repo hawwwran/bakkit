@@ -48,6 +48,7 @@ final class DiagnosticsTest extends DatabaseTestCase
             'php-version' => true,
             'ed25519-verification' => true,
             'request-body' => true,
+            'private-code' => true,
             'private-storage' => true,
             'database' => true,
             'schema' => true,
@@ -119,6 +120,31 @@ final class DiagnosticsTest extends DatabaseTestCase
         $this->initialize();
         $config = TestEnvironment::config(self::serverDir() . '/public');
         self::assertFalse(self::outcomes($this->diagnostics($config)->serving())['private-storage']);
+    }
+
+    /** What bin/install.php recorded as published counts, not the development layout. */
+    public function testCodeOrStorageInsideTheRecordedPublishedDirectoryFails(): void
+    {
+        $this->initialize();
+        $site = TestEnvironment::temporaryDirectory();
+        try {
+            $outside = self::outcomes($this->diagnostics(TestEnvironment::config($this->storageDir, ['published_dir' => $site]))->all());
+            self::assertTrue($outside['private-code']);
+            self::assertTrue($outside['private-storage']);
+
+            $release = TestEnvironment::config($this->storageDir, ['published_dir' => dirname(self::serverDir())]);
+            self::assertFalse(self::outcomes($this->diagnostics($release)->all())['private-code']);
+
+            $storage = TestEnvironment::config($this->storageDir, ['published_dir' => dirname($this->storageDir)]);
+            self::assertFalse(self::outcomes($this->diagnostics($storage)->serving())['private-storage']);
+
+            $missing = TestEnvironment::config($this->storageDir, ['published_dir' => $site . '/missing']);
+            self::assertFalse(self::outcomes($this->diagnostics($missing)->all())['private-code']);
+            // What cannot be compared does not pass, also where health asks.
+            self::assertFalse(self::outcomes($this->diagnostics($missing)->serving())['private-storage']);
+        } finally {
+            TestEnvironment::removeDirectory($site);
+        }
     }
 
     public function testReadOnlyStorageFails(): void

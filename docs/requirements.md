@@ -17,7 +17,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-03 | Preserve recoverable versions; deduplicate before encryption [1, 6] | R05, Q04, Q10 | M1, M3 | deduplication before encryption done (M1); versions kept and restorable by commit done (M3); retention rules done and switched off (M4, gate G1) |
 | MUST-04 | Never send plaintext file contents or names to the server [1, 2.1] | C07, C12 | M1, M3 | done (M3): no canary in the traffic, the database, the storage or the logs |
 | MUST-05 | Browser recovery works with only server address, account identifier and recovery phrase, after every original client and device is lost [1, 11] | C08, W01, W09 | M7 | done (M7) in Chrome: with the device's state and the files deleted, the address, the account name and the words give every file back, hashes equal (W09). Other browsers are a manual check (M7-OTHER-BROWSERS) |
-| MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | dev stack only |
+| MUST-06 | Production runs on shared PHP 8.x hosting without root, Docker, a daemon or long-running workers; short cron tasks only [1, 12] | P06, server runtime checks | M0, M8 | done on the stand-in (M8): the ZIP installs and runs unprivileged behind Apache or nginx with cron by command; the real host is pending (M8-REAL-HOST) |
 | MUST-07 | AGPL-3.0-or-later: LICENSE, SPDX identifiers, THIRD_PARTY_NOTICES, license review, SBOM, corresponding-source links in desktop and web [1] | P04, verifier header check | M0, M9 | LICENSE and SPDX headers done |
 
 ## Security model
@@ -67,7 +67,7 @@ open decisions are in [gates.md](gates.md).
 |---|---|---|---|---|
 | MUST-50 | Per-account quota and global cap over physical ciphertext, protected data, metadata, temporary files and reservations [9] | Q01, Q02, Q12 | M3 | done (M4): stored objects, their rows, reservations and pending, held, frozen and quarantined data |
 | MUST-51 | A file is protected only after server commit acknowledgment; an acknowledged commit survives crashes [9, 10] | Q05, Q06 | M3 | done (M3) |
-| MUST-52 | Private storage outside the web root; direct URL fetch cannot bypass authorization [12] | verifier private-path check, P06 | M0, M8 | dev stack check done |
+| MUST-52 | Private storage outside the web root; direct URL fetch cannot bypass authorization [12] | verifier private-path check, P06 | M0, M8 | done on the stand-in (M8): the installer refuses storage, release or base inside the published directory, and no address of a stored object is served by Apache or nginx; the real host is pending |
 | MUST-53 | Corruption is detected and reported; repair of unique historical data is not promised [13] | W12, scrub tests | M3, M7 | a lost object is detected, reported and kept on record (M3); the browser export names each file it could not read whole and never calls such an export complete (W12, M7). A periodic scrub on the server, which the plan allows and does not require, is not there |
 
 ## Desktop, browser and distribution
@@ -81,6 +81,6 @@ open decisions are in [gates.md](gates.md).
 | MUST-64 | Browser export never loads the account into memory; streaming ZIP64 where available and bounded independent archives otherwise [11] | W03, W04, W08 | M7 | done (M7): 5 GiB written straight into a file within 256 MiB above the browser's baseline (W03); without that, independent archives of at most 256 MiB with an index, a whole account saved through them (W04); the whole history under names of its own (W08). A single file larger than 256 MiB is held whole by a browser that cannot write into a file, and the page says so first |
 | MUST-65 | Export and closure are separate decisions; export never closes the account [8.3, 11] | W10, W11 | M7 | done (M7): an export changes nothing on the server; a closure is its own page and dialog with the words and a tick (W10); the export works while a closure is pending (W11) |
 | MUST-66 | Linux first (Debian/Ubuntu); GNOME, Cinnamon and KDE tested; window and notification fallback without a tray host [14] | P02, P03, B03 | M6, M8 | open |
-| MUST-67 | Updates through Flatpak tooling only; never overwrite `/app` or run downloaded binaries [14] | P04, P05 | M8 | open |
-| MUST-68 | `./scripts/verify --milestone Mx` fails on missing prerequisites and skipped required tests [16] | P07 | M0 | done for M0 |
+| MUST-67 | Updates through Flatpak tooling only; never overwrite `/app` or run downloaded binaries [14] | P04, P05 | M8 | done (M8): the program has no updater; the package holds only its two programs, installed from a signed repository; a newer state is refused by an older program |
+| MUST-68 | `./scripts/verify --milestone Mx` fails on missing prerequisites and skipped required tests [16] | P07 | M0, M8 | done (M8): tested by the verifier itself |
 | MUST-69 | Approved name and icon, icon bytes unchanged [DESIGN] | B01, B02 | M0, M6 | icon hash checked by the verifier |

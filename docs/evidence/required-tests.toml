@@ -3,9 +3,11 @@
 # test cannot be dropped or renamed away without this file saying so.
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
 # test stands for. `package` is a Rust crate, "server" for a PHPUnit test
-# named `Class::method`, or "browser" for a check of scripts/browser-flows. The tests in crates/agent/tests/account_flows.rs,
-# storage_flows.rs and agent_flows.rs, and in crates/desktop/tests/window_flows.rs,
-# run against the live stack of the verification run.
+# named `Class::method`, "browser" for a check of scripts/browser-flows, or
+# "hosting" for one of scripts/hosting-checks. The tests in
+# crates/agent/tests/account_flows.rs, storage_flows.rs and agent_flows.rs,
+# and in crates/desktop/tests/window_flows.rs, run against the live stack of
+# the verification run.
 
 [[test]]
 acceptance = "C01"
@@ -1998,3 +2000,123 @@ acceptance = "W12"
 milestone = "M7"
 package = "bakkit-client"
 name = "export::tests::the_note_of_an_incomplete_file_does_not_take_another_files_name"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "hosting"
+name = "install"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testAFreshInstallationWritesConfigurationPageAndStubs"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testConfigurationIsNeverReplaced"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testFilesOfTheSiteAreNeverOverwritten"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testALayoutThatWouldPublishPrivateFilesIsRefused"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testStorageInsideThePublishedDirectoryIsRefused"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testATamperedListOfFilesRemovesNothingOutsideThePublishedDirectory"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "DiagnosticsTest::testCodeOrStorageInsideTheRecordedPublishedDirectoryFails"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testAHostThatFollowsTheRulesPasses"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testAMissingRewriteFailsTheApi"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testAPageWithoutItsPolicyFails"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testWebAssemblyOfAnotherTypeFails"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testAnythingPrivateThatIsServedFails"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testNoAnswerFailsWithTheReason"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "hosting"
+name = "upgrade"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "server"
+name = "AppTest::testNoRouteOfTheDatabaseIsServedWithAnotherSchema"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testAnUpgradeReplacesThePageAndTakesAwayWhatTheNewOneLacks"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "bakkit-agent"
+name = "agent::local_state::tests::a_new_database_has_the_current_version"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "bakkit-agent"
+name = "agent::local_state::tests::a_database_written_before_versions_were_kept_is_read_and_versioned"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "bakkit-agent"
+name = "agent::local_state::tests::a_database_of_a_later_version_is_refused_and_left_as_it_is"

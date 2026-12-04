@@ -185,6 +185,11 @@ impl Backend {
         &self.directory
     }
 
+    /// The program was started for a development server on this computer.
+    pub fn allows_loopback_http(&self) -> bool {
+        self.loopback_http == LoopbackHttp::Allow
+    }
+
     fn service(&self) -> Option<Arc<Service>> {
         lock(&self.running)
             .as_ref()

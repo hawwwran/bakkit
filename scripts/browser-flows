@@ -18,21 +18,16 @@
  * `unzip -t` and Python's zipfile read every archive, and the SHA-256 of
  * each file in it is compared with the file that was backed up.
  */
-import { execFile, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import { Browser } from "./lib/chrome.mjs";
+import { MIB, client, ensure, hashesBelow, log, run, same, sha256, sha256Of, write, writeLarge } from "./lib/checks.mjs";
 
-const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const MIB = 1024 * 1024;
 
 const options = { base: null, bakkit: null, work: null, project: null, shots: null };
 const checks = [];
@@ -44,31 +39,11 @@ for (const args = process.argv.slice(2); args.length > 0; ) {
 }
 if (!options.base || !options.bakkit || !options.work || !options.project || checks.length === 0) usage();
 
+const { cli: bakkit, backUp, history, status } = client(options.bakkit, options.base);
+
 function usage() {
   console.error("usage: browser-flows --base URL --bakkit BINARY --work DIRECTORY --project COMPOSE_PROJECT [--shots DIRECTORY] CHECK...");
   process.exit(2);
-}
-
-function ensure(condition, message) {
-  if (!condition) throw new Error(message);
-}
-
-/** JSON with the keys of every object in order: two objects that hold the same are the same text. */
-function canonical(value) {
-  return JSON.stringify(value, (_, inner) =>
-    inner !== null && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : inner,
-  );
-}
-
-function same(actual, expected, what) {
-  const [a, e] = [canonical(actual), canonical(expected)];
-  ensure(a === e, `${what}: got ${a}, expected ${e}`);
-}
-
-function log(text) {
-  console.log(`  ${text}`);
 }
 
 // The server, from outside the browser
@@ -88,23 +63,6 @@ async function inStorage(script) {
   return (await compose("exec", "-T", "php", "sh", "-c", script)).trim();
 }
 
-/** The command line client: `words` on its input, nothing of the user's in its environment. */
-function bakkit(account, command, args = [], { withState = false, mayFail = false } = {}) {
-  return new Promise((done, failed) => {
-    const all = [command, ...(withState ? ["--state", account.state] : []), "--allow-loopback-http", "--alias", account.alias, ...args];
-    const child = spawn(options.bakkit, all, { env: { PATH: process.env.PATH, HOME: account.home }, stdio: ["pipe", "pipe", "pipe"] });
-    let [out, err] = ["", ""];
-    child.stdout.on("data", (chunk) => (out += chunk));
-    child.stderr.on("data", (chunk) => (err += chunk));
-    child.on("error", failed);
-    child.on("close", (code) => {
-      if (code === 0 || mayFail) done({ code, out, err });
-      else failed(new Error(`bakkit ${command} ended with ${code}: ${err}${out}`));
-    });
-    child.stdin.end(account.words ?? "");
-  });
-}
-
 async function claim(alias) {
   const directory = join(options.work, alias);
   await rm(directory, { recursive: true, force: true });
@@ -122,79 +80,7 @@ async function claim(alias) {
   return account;
 }
 
-async function backUp(account, directory = account.source) {
-  const done = await bakkit(account, "backup", [options.base, directory], { withState: true });
-  return Number(/^last_commit_seq: (\d+)$/m.exec(done.out)?.[1]);
-}
-
-/** Every version as `bakkit history` lists it, oldest first. */
-async function history(account) {
-  const listed = await bakkit(account, "history", [options.base]);
-  return listed.out
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => {
-      const [seq, at, root, file, version, state, deadline, kind, size, path] = line.split("\t");
-      return { seq: Number(seq), at, root, file, version, state, deadline, kind, size: Number(size), path };
-    });
-}
-
-async function status(account) {
-  const { out } = await bakkit(account, "status", [options.base]);
-  return Object.fromEntries(out.split("\n").filter((line) => line.includes(": ")).map((line) => line.split(": ")));
-}
-
-// Files
-
-function sha256(file) {
-  return new Promise((done, failed) => {
-    const hash = createHash("sha256");
-    createReadStream(file)
-      .on("data", (chunk) => hash.update(chunk))
-      .on("error", failed)
-      .on("end", () => done(hash.digest("hex")));
-  });
-}
-
-function sha256Of(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-async function write(account, path, content) {
-  const file = join(account.source, path);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, content);
-}
-
-/** A file of bytes that do not compress and are the same for the same seed. */
-async function writeLarge(account, path, bytes, seed) {
-  const file = join(account.source, path);
-  await mkdir(dirname(file), { recursive: true });
-  const cipher = spawn("openssl", ["enc", "-aes-128-ctr", "-nosalt", "-pass", `pass:${seed}`, "-pbkdf2", "-iter", "1"], {
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const zeros = Buffer.alloc(MIB);
-  const feed = (async () => {
-    for (let left = bytes; left > 0; left -= zeros.length) {
-      const block = left >= zeros.length ? zeros : zeros.subarray(0, left);
-      if (!cipher.stdin.write(block)) await new Promise((drained) => cipher.stdin.once("drain", drained));
-    }
-    cipher.stdin.end();
-  })();
-  await Promise.all([feed, pipeline(cipher.stdout, createWriteStream(file))]);
-  same((await stat(file)).size, bytes, `size of ${path}`);
-}
-
-/** SHA-256 of every regular file below a directory, by its path relative to it. */
-async function hashesBelow(directory) {
-  const hashes = {};
-  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const file = join(entry.parentPath, entry.name);
-    hashes[relative(directory, file)] = await sha256(file);
-  }
-  return hashes;
-}
+// Archives
 
 const READ_ZIP = `
 import hashlib, json, sys, zipfile

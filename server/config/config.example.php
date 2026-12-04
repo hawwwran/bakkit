@@ -13,6 +13,11 @@ return [
     // Absolute path outside the directory the web server publishes.
     'storage_dir' => '/home/example/private/bakkit-data',
 
+    // The directory the web server publishes the page from, as
+    // bin/install.php recorded it. doctor checks that the code and
+    // storage_dir lie outside it; without it, the release's own public/.
+    // 'published_dir' => '/home/example/public_html/bakkit',
+
     'database' => [
         'dsn' => 'mysql:host=localhost;dbname=bakkit;charset=utf8mb4',
         'user' => 'bakkit',

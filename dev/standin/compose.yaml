@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A stand-in for shared hosting (ADR 0014, section 8): Apache that reads
+# .htaccess, PHP-FPM behind FastCGI, MariaDB and a command the cron panel
+# runs, none of them as root. nginx with the rules of docs/deploy.md serves
+# the same directory beside Apache. The hosting user's home directory is a
+# directory of the checks, mounted at /home/host in every container, and the
+# release is put into it the way a person uploads it. Local Docker is not
+# hosting evidence; the real host is the owner's check (P06).
+#
+# STANDIN_HOME, STANDIN_UID, STANDIN_GID, STANDIN_PORT and
+# STANDIN_NGINX_PORT come from scripts/hosting-checks.
+name: bakkit-standin
+
+services:
+  db:
+    mem_limit: 768m
+    memswap_limit: 768m
+    image: mariadb:10.11.18@sha256:8020e05c4c498d06c87f0a1db010eb79bd6f8fb30e9b763d4690c34ce1e61008
+    environment:
+      MARIADB_DATABASE: host_bakkit
+      MARIADB_USER: host_bakkit
+      MARIADB_PASSWORD: standin-only
+      MARIADB_ROOT_PASSWORD: standin-root-only
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  php:
+    mem_limit: 512m
+    memswap_limit: 512m
+    build:
+      context: ../docker
+      dockerfile: php.Dockerfile
+    user: "${STANDIN_UID}:${STANDIN_GID}"
+    volumes:
+      - ${STANDIN_HOME}:/home/host
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The cron panel: one run of the command every interval, once there is one.
+  cron:
+    build:
+      context: ../docker
+      dockerfile: php.Dockerfile
+    init: true
+    mem_limit: 256m
+    memswap_limit: 256m
+    user: "${STANDIN_UID}:${STANDIN_GID}"
+    environment:
+      STANDIN_CRON_INTERVAL: ${STANDIN_CRON_INTERVAL:-5}
+    volumes:
+      - ${STANDIN_HOME}:/home/host
+    command: ["sh", "-c", "while true; do [ -f /home/host/bakkit/cron.php ] && php /home/host/bakkit/cron.php; sleep \"$$STANDIN_CRON_INTERVAL\"; done"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    mem_limit: 128m
+    memswap_limit: 128m
+    image: httpd:2.4.71-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a10d51e43a5c3a24
+    user: "${STANDIN_UID}:${STANDIN_GID}"
+    ports:
+      - "127.0.0.1:${STANDIN_PORT}:8080"
+    volumes:
+      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+      - ${STANDIN_HOME}:/home/host:ro
+    depends_on:
+      - php
+
+  web-nginx:
+    mem_limit: 64m
+    memswap_limit: 64m
+    image: nginx:1.30.6-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
+    user: "${STANDIN_UID}:${STANDIN_GID}"
+    ports:
+      - "127.0.0.1:${STANDIN_NGINX_PORT}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${STANDIN_HOME}:/home/host:ro
+    depends_on:
+      - php

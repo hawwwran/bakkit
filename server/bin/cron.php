@@ -7,6 +7,7 @@ declare(strict_types=1);
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Cron;
 use Bakkit\Server\Database;
+use Bakkit\Server\Migrator;
 use Bakkit\Server\RateLimiter;
 use Bakkit\Server\ServerState;
 use Bakkit\Server\Storage\Services as StorageServices;
@@ -17,6 +18,11 @@ require __DIR__ . '/common.php';
 try {
     $clock = new SystemClock();
     $pdo = Database::connect($config);
+    if (!(new Migrator($pdo, $clock, $serverDir . '/migrations'))->isCurrent()) {
+        // Mid-upgrade: this release's batches do not belong to that schema.
+        fwrite(STDERR, "cron run skipped: the database schema is not this release's; finish the upgrade with bin/install.php\n");
+        exit(1);
+    }
     $services = new Services($pdo, $clock, $config);
     $limiter = new RateLimiter($pdo, $clock, $config->requestsPerAddressPerMinute, $config->requestsPerMinute);
     $storage = new StorageServices($pdo, $clock, $config, $services);

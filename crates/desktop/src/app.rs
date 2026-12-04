@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use bakkit_agent::agent::{AgentState, Status};
-use bakkit_platform_linux::{APP_ID, choose_folder};
+use bakkit_platform_linux::{APP_ID, choose_folder, start_at_login, starts_at_login};
 use iced::{Element, Size, Subscription, Task, theme, window};
 
 use crate::backend::{Backend, Signal};
@@ -158,8 +158,16 @@ async fn chosen_text(title: &'static str) -> Result<Option<String>, String> {
 
 impl App {
     fn boot(backend: Arc<Backend>, signals: Arc<Signals>, show: bool) -> (Self, Task<Event>) {
+        let mut settings = effects::load_settings(backend.directory());
+        // Outside the sandbox the autostart entry is what counts: another
+        // tool may have removed it.
+        if let Some(present) = starts_at_login()
+            && (present || settings.start_at_login.is_some())
+        {
+            settings.start_at_login = Some(present);
+        }
         let session = Session::new(
-            effects::load_settings(backend.directory()),
+            settings,
             backend.status().unwrap_or_else(no_status),
             Clock::system(),
             Lang::of_session(),
@@ -220,6 +228,16 @@ impl App {
             Effect::ChooseDestination => {
                 Task::perform(chosen_text(text::restore_to(lang)), |outcome| {
                     Event::Input(Box::new(Input::DestinationChosen(outcome)))
+                })
+            }
+            Effect::StartAtLogin(on) => {
+                let mut arguments = vec!["--background".to_owned()];
+                if self.backend.allows_loopback_http() {
+                    arguments.push("--allow-loopback-http".to_owned());
+                }
+                let reason = text::start_at_login_reason(lang).to_owned();
+                Task::perform(start_at_login(on, arguments, reason), |outcome| {
+                    Event::Input(Box::new(Input::StartedAtLogin(outcome)))
                 })
             }
             effect => {

@@ -132,9 +132,21 @@ final class App
         }
     }
 
+    /**
+     * @throws ApiError 503 while the database's schema is not the one this
+     *         code expects: between the migration of an upgrade and the
+     *         switch to the new release (ADR 0014, section 4)
+     */
     private function pdo(): PDO
     {
-        return $this->pdo ??= Database::connect($this->config);
+        if ($this->pdo === null) {
+            $pdo = Database::connect($this->config);
+            if (!(new Migrator($pdo, $this->clock, $this->serverDir . '/migrations'))->isCurrent()) {
+                throw new ApiError(503, 'SERVER_UPGRADING', ['Retry-After' => '60']);
+            }
+            $this->pdo = $pdo;
+        }
+        return $this->pdo;
     }
 
     private function accountApi(): AccountApi

@@ -55,6 +55,25 @@ final class Migrator
     }
 
     /**
+     * Whether the database has exactly the schema this code was written
+     * for. Asked on every request, so it is one query; a database without
+     * the migrations table is not current either. Any other database error
+     * is thrown, not taken for an unfinished upgrade.
+     */
+    public function isCurrent(): bool
+    {
+        try {
+            $applied = (int) $this->pdo->query('SELECT COALESCE(MAX(version), 0) FROM schema_migrations')->fetchColumn();
+        } catch (\PDOException $error) {
+            if ($this->hasMigrationsTable()) {
+                throw $error;
+            }
+            return false;
+        }
+        return $applied === $this->latestVersion();
+    }
+
+    /**
      * @return list<int> versions applied by this call
      * @throws \RuntimeException when the lock is busy or the schema is newer than the code
      */

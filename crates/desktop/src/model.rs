@@ -268,6 +268,10 @@ pub struct Model {
     pub activity_all: bool,
     pub theme_choice: ThemeChoice,
     pub lang_choice: LangChoice,
+    /// `None` until the user has answered whether Bakkit starts at login.
+    pub start_at_login: Option<bool>,
+    /// What was asked for while the desktop is asking the user.
+    pub start_at_login_asked: Option<bool>,
     pub dialog: Option<Dialog>,
     /// The outcome of the last thing the user asked for. It stays until
     /// it is dismissed or replaced: nothing is said by a toast that goes
@@ -323,6 +327,9 @@ pub enum Message {
 
     Theme(ThemeChoice),
     Language(LangChoice),
+    StartAtLogin(bool),
+    /// "Not now" to the question whether Bakkit starts at login.
+    NotAtLogin,
     AskQuit,
 
     DialogInput(String),

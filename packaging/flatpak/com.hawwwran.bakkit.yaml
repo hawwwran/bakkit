@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The desktop program as a Flatpak (ADR 0014, section 5). scripts/build-flatpak
+# prepares the two local directories below and builds it without network;
+# flatpak-builder reads it as it is.
+id: com.hawwwran.bakkit
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+# freedesktop-sdk 26.08 as published on 2026-10-26: the newest build that was
+# 14 days old when this was pinned (ADR 0002). Runtime and SDK of one release.
+runtime-commit: df26daaf9d07610b4a72cc4585566194051275ac68396597b06474396f66427c
+sdk: org.freedesktop.Sdk
+sdk-commit: a1b744b072d9f55d061e35382547ae80dad8d92abecc1da7dc1818de2daabfd3
+command: bakkit-desktop
+finish-args:
+  # The server.
+  - --share=network
+  # The window.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Drawing with the GPU; without it Iced draws in software.
+  - --device=dri
+  # The tray icon. Folders, keys, notifications and starting at login go
+  # through portals and need no permission.
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: bakkit
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/bakkit/cargo-home
+        CARGO_NET_OFFLINE: "true"
+        CARGO_PROFILE_RELEASE_STRIP: symbols
+    build-commands:
+      # The compiler of rust-toolchain.toml, installed into the build
+      # directory: it is not part of /app.
+      - for part in rustc cargo rust-std; do toolchain/$part/install.sh --prefix="$PWD/toolchain/installed" --disable-ldconfig >/dev/null; done
+      - PATH="$PWD/toolchain/installed/bin:$PATH" cargo build --offline --locked --release -p bakkit-desktop -p bakkit-cli
+      - install -Dm755 -t /app/bin target/release/bakkit-desktop target/release/bakkit
+      - install -Dm644 -t /app/share/applications packaging/linux/com.hawwwran.bakkit.desktop
+      - install -Dm644 -t /app/share/metainfo packaging/linux/com.hawwwran.bakkit.metainfo.xml
+      - for size in 512 256 128 64 32; do install -Dm644 assets/icons/bakkit-$size.png /app/share/icons/hicolor/${size}x${size}/apps/com.hawwwran.bakkit.png; done
+      - install -Dm644 -t /app/share/icons/hicolor/symbolic/apps assets/tray/com.hawwwran.bakkit-*-symbolic.svg
+    sources:
+      # The files git tracks, as they are in the working tree, with the
+      # vendored crates named in .cargo/config.toml.
+      - type: dir
+        path: ../../target/flatpak/source
+      # Every crate of Cargo.lock.
+      - type: dir
+        path: ../../target/flatpak/vendor
+        dest: vendor
+      # Rust 1.100.0, the official archives (channel-rust-1.100.0.toml).
+      - type: archive
+        only-arches: [x86_64]
+        url: https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: f1d0b1dec81dab6f523cd098507763487b0d4bd7fd2c87582f154128719be03b
+        dest: toolchain/rustc
+      - type: archive
+        only-arches: [x86_64]
+        url: https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 7e29ce07d7c6e92d1826870575ba27d57fff6cb3e754aa57d99099cb88fab35d
+        dest: toolchain/cargo
+      - type: archive
+        only-arches: [x86_64]
+        url: https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 4591b6486594ded52ecd6135db95bf9355bbd3ca7a380888b141528bbcf9a5d4
+        dest: toolchain/rust-std

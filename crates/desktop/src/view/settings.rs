@@ -69,6 +69,7 @@ fn backup(model: &Model) -> El<'_> {
     let lang = model.lang;
     let tokens = model.tokens;
     let paused = model.status.state == AgentState::Paused;
+    let starts = model.start_at_login == Some(true);
     let switch = if paused {
         plain_button(
             tokens,
@@ -98,6 +99,27 @@ fn backup(model: &Model) -> El<'_> {
             muted(
                 model,
                 tr::spool_use(lang, model.status.spool_bytes, model.status.spool_budget)
+            ),
+            muted(
+                model,
+                if starts {
+                    tr::starts_at_login(lang)
+                } else {
+                    tr::starts_when_opened(lang)
+                }
+            ),
+            plain_button(
+                tokens,
+                if starts {
+                    tr::stop_starting_at_login(lang)
+                } else {
+                    tr::start_at_login(lang)
+                },
+                Kind::Secondary,
+                model
+                    .start_at_login_asked
+                    .is_none()
+                    .then_some(Message::StartAtLogin(!starts)),
             ),
         ]
         .spacing(theme::SPACE_3),

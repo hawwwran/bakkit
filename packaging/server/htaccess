@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Bakkit's page and API for Apache and the servers that read .htaccess
+# (LiteSpeed). bin/install.php copies it into the published directory and
+# replaces it at every upgrade: change the server's own configuration, not
+# this file. `bin/doctor.php --url` says whether it took effect.
+
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # PHP behind CGI or FastCGI sees the session's Authorization header only
+    # when it is handed over like this.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^api/ index.php [L]
+</IfModule>
+
+# This file and the installer's list of the page's files.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+AddType application/wasm .wasm
+AddType text/javascript .js
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+    # 'wasm-unsafe-eval' lets the recovery page compile its own WebAssembly;
+    # no other script source, inline script or remote origin is allowed.
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+</IfModule>

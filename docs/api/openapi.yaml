@@ -19,6 +19,9 @@ info:
     API of the Bakkit PHP server. The server stores opaque ciphertext and an
     opaque reference graph; it never receives plaintext, content keys or the
     recovery phrase. No route purges committed data immediately.
+    Every route that reads or writes the database answers 503
+    `SERVER_UPGRADING` with `Retry-After` while the database's schema is
+    not the one the serving release expects (ADR 0014).
 servers:
   - url: "{base}/api/v1"
     variables:
@@ -1363,6 +1366,7 @@ components:
                 - NOT_FOUND
                 - METHOD_NOT_ALLOWED
                 - SERVER_MISCONFIGURED
+                - SERVER_UPGRADING
                 - INTERNAL_ERROR
                 - INVALID_REQUEST
                 - REQUEST_TOO_LARGE
