@@ -44,7 +44,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-31 | Exactly one implicit account when none is configured; configuration errors after initialization fail closed [4.1] | A11 | M2 | done and tested (M2) |
 | MUST-32 | First claim of a pre-authorized account needs no invite or password; unknown aliases cannot create accounts; claim is atomic [4.2] | A01, A02 | M2 | done and tested (M2) |
 | MUST-33 | Admin claim reset isolates the old owner's data and follows delayed deletion [4.2] | A06, D16 | M2, M4 | done (M4): keys, sessions and envelope isolated (M2); the old repository is quarantined for the delay and purged then. No way back for the old owner during the quarantine (ADR 0010, section 15) |
-| MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | done and tested (M2); on the real host still `M0-HOST-PROBE` |
+| MUST-34 | Ed25519 through maintained libraries and PHP Sodium; single-use challenges with canonical encoding; only token hashes stored [4.3] | A03, A04 | M2 | done and tested (M2); on the real host by `M0-HOST-PROBE` (2026-12-04) |
 | MUST-35 | Production HTTPS mandatory; HTTP only in explicit loopback development mode [4.3] | agent URL tests | M0 | done for the client |
 | MUST-36 | Capabilities enforced by the server per role; management actions need a fresh operation-bound authorization [4.3] | A05, A08, A12, A13, A14, W02 | M2, M7 | done and tested for the account, session and device routes (M2); the role tests walk the route table, so the upload, lifecycle and lease routes are in them; over HTTP the read session of the browser's client changes nothing and the management key only what is its own (W02, M7) |
 
