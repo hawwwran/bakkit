@@ -1,0 +1,559 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Release script for Project Manager: ~/git/project-manager/docs/project-folder.md (spec 1).
+#
+# release: runs the Rust tests, sets the version (Cargo.toml and Cargo.lock, web/package.json,
+#          the metainfo's <release>), commits and tags it, builds the server ZIP and the
+#          Flatpak, signs the Flatpak into a clone of the hwnhub channel; then pushes main and
+#          the tag, pushes the channel and makes a GitHub release with the ZIP.
+# hwnhub:  builds the Flatpak of an existing tag and publishes it to the channel again, for a
+#          release whose channel push failed after the tag was out.
+# deploy:  puts the server ZIP of an existing release on the owner's host over FTPS and lets
+#          the host's cron address install it (ADR 0014, section 4a).
+#
+# The deploy's host, user and directories are in .project-manager/deploy.conf of the checkout
+# (gitignored; deploy.conf.example shows the keys). The FTP password stays in ~/.netrc.
+# By hand, `DEPLOY_ZIP=FILE PM_VERSION=... PM_TAG=- PM_WORK_DIR=DIR PM_SOURCE_DIR=. release run deploy`
+# deploys a ZIP built locally instead of the release's, under a name that carries its hash.
+set -euo pipefail
+
+REPO="hawwwran/bakkit"
+APP_ID="com.hawwwran.bakkit"
+APP_NAME="Bakkit"
+METAINFO="packaging/linux/$APP_ID.metainfo.xml"
+
+HWNHUB_REPO="hawwwran/hwnhub"
+HWNHUB_URL="https://hawwwran.github.io/hwnhub"
+# The channel's signing key, by fingerprint; its public half is $HWNHUB_URL/pubkey.gpg.
+HWNHUB_KEY="022A7AF6D8ECA4A0CFA8B9077A0ABB595C41E61B"
+
+# The Flatpak build keeps its private installation (runtime and SDK at the pinned commits)
+# here between releases: the work folder is removed after each one.
+FLATPAK_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/bakkit-release/flatpak"
+
+describe() {
+    cat <<'JSON'
+{
+  "spec": 1,
+  "actions": [
+    {"id": "release", "label": "Release",
+     "summary": "Sets the version, tags it, builds the server ZIP and the Flatpak, publishes the Flatpak to the hwnhub channel and makes a GitHub release with the ZIP.",
+     "tag": "v{version}",
+     "notes": true,
+     "dry_run": true,
+     "notes_context": "Bakkit is encrypted backup for Linux desktops: a desktop program, a server that runs on ordinary shared PHP hosting, and recovery in the browser. The notes are read by the people who run it, on GitHub and in GNOME Software."},
+    {"id": "hwnhub", "label": "hwnhub channel",
+     "summary": "Builds the Flatpak of an existing tag and publishes it to the hwnhub channel.",
+     "kind": "publish",
+     "tag": "v{version}",
+     "dry_run": true},
+    {"id": "deploy", "label": "Server on the host",
+     "summary": "Uploads the server ZIP of an existing release to the host over FTPS; the host's cron address installs it.",
+     "kind": "publish",
+     "tag": "v{version}",
+     "tags_title": "Server release to deploy",
+     "tags_shown": 5,
+     "from_branch": true,
+     "dry_run": true}
+  ]
+}
+JSON
+}
+
+project_dir() {
+    echo "${PM_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+}
+
+load_deploy_conf() {
+    local conf key missing=0
+    conf="$(project_dir)/.project-manager/deploy.conf"
+    if [ ! -f "$conf" ]; then
+        echo "::fail $conf is missing"
+        return 1
+    fi
+    # shellcheck source=/dev/null
+    . "$conf"
+    for key in FTP_HOST FTP_USER FTP_PUBKEY FTP_BASE FTP_WEB BASE_FROM_WEB URL; do
+        [ -n "${!key:-}" ] || { echo "::fail $conf sets no $key"; missing=1; }
+    done
+    [ "$missing" = 0 ] || return 1
+    URL="${URL%/}/"
+}
+
+# curl over FTPS with the host's pinned key. The certificate does not name the host, so it is
+# not verified; the pinned key is. The password comes from ~/.netrc.
+ftp() {
+    curl -sS --fail --netrc --ssl-reqd --insecure --pinnedpubkey "$FTP_PUBKEY" \
+        --connect-timeout 20 --retry 2 "$@"
+}
+
+# The login percent-encoded: hosting logins are often user@domain. curl decodes it and looks
+# up its password in ~/.netrc.
+ftp_url() {
+    local user="${FTP_USER//%/%25}"
+    user="${user//@/%40}"
+    echo "ftp://${user//:/%3A}@$FTP_HOST$1"
+}
+
+# Whether ~/.netrc has a password for exactly this login on this host.
+netrc_has_login() {
+    tr -s ' \t' '\n\n' <~/.netrc 2>/dev/null | awk -v host="$FTP_HOST" -v user="$FTP_USER" '
+        prev == "machine" { here = ($0 == host) }
+        prev == "default" { here = 0 }
+        prev == "login" && here && $0 == user { found = 1 }
+        { prev = $0 }
+        END { exit !found }'
+}
+
+# The version in a release's directory name: bakkit-server-1.2.3, or bakkit-server-1.2.3-<hash>
+# for a ZIP built locally.
+release_version() {
+    local version="${1#bakkit-server-}"
+    [[ "$version" =~ ^(.*)-[0-9a-f]{8}$ ]] && version="${BASH_REMATCH[1]}"
+    echo "$version"
+}
+
+# The release directory the host runs now, by name; nothing before the first installation.
+# Fails when the host cannot tell.
+live_release() {
+    local current code=0
+    current=$(ftp "$(ftp_url "$FTP_BASE/current")" 2>/dev/null) || code=$?
+    case "$code" in
+        0) basename "$(tr -d '\n' <<<"$current")" ;;
+        9 | 78) ;; # no base yet, or no `current` in it
+        *) echo "::fail Cannot read $FTP_BASE/current on the host (curl exit $code)" >&2; return 1 ;;
+    esac
+}
+
+# Whether a file is on the host. A listing would not show a dot file on most FTP servers.
+ftp_has() {
+    ftp --head "$(ftp_url "$1")" >/dev/null 2>&1
+}
+
+channel_version() {
+    curl -fsS --max-time 15 "$HWNHUB_URL/apps.json" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    apps = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+print(next((a["version"] for a in apps if a.get("app_id") == sys.argv[1]), ""))' "$APP_ID" || true
+}
+
+check_tools() {
+    local tool missing=0
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null 2>&1 || { echo "::fail $tool is not installed"; missing=1; }
+    done
+    [ "$missing" = 0 ] && echo "::ok $* are installed"
+    return "$missing"
+}
+
+check_github() {
+    local repo ready=0
+    if ! gh auth status >/dev/null 2>&1; then
+        echo "::fail Not logged in to GitHub"
+        echo "::hint gh auth login"
+        return 1
+    fi
+    echo "::ok Logged in to GitHub as $(gh api user --jq .login 2>/dev/null)"
+    for repo in "$@"; do
+        if [ "$(gh api "repos/$repo" --jq .permissions.push 2>/dev/null)" = true ]; then
+            echo "::ok Can push to $repo"
+        else
+            echo "::fail No push access to $repo"
+            ready=1
+        fi
+    done
+    return "$ready"
+}
+
+check_hwnhub_key() {
+    if gpg --list-secret-keys "$HWNHUB_KEY" >/dev/null 2>&1; then
+        echo "::ok The hwnhub signing key is in the keyring"
+    else
+        echo "::fail The hwnhub signing key ($HWNHUB_KEY) is not in the GPG keyring"
+        echo "::hint Import the key's backup: gpg --import <file>"
+        return 1
+    fi
+}
+
+check() {
+    local action="${1:-release}" ready=0 current
+    case "$action" in
+        release)
+            check_tools git gh cargo node npm python3 curl flatpak ostree gpg cpio xz || ready=1
+            check_hwnhub_key || ready=1
+            check_github "$REPO" "$HWNHUB_REPO" || ready=1
+            current=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml)
+            ;;
+        hwnhub)
+            check_tools git gh cargo python3 curl flatpak ostree gpg cpio xz || ready=1
+            check_hwnhub_key || ready=1
+            check_github "$HWNHUB_REPO" || ready=1
+            current=$(channel_version)
+            ;;
+        deploy)
+            check_tools curl unzip php gh || ready=1
+            check_github || ready=1
+            if ! load_deploy_conf; then
+                echo "::hint cp .project-manager/deploy.conf.example .project-manager/deploy.conf and fill it in"
+                return 1
+            fi
+            echo "::ok deploy.conf names $FTP_USER@$FTP_HOST and $URL"
+            if netrc_has_login; then
+                echo "::ok ~/.netrc has a login for $FTP_USER"
+            else
+                echo "::fail ~/.netrc has no login for $FTP_USER"
+                echo "::hint Add: machine $FTP_HOST login $FTP_USER password <the FTP password>, mode 0600"
+                ready=1
+            fi
+            if ftp --list-only "$(ftp_url "/")" >/dev/null; then
+                echo "::ok The host answers over FTPS with the pinned key"
+                if current=$(live_release 2>&1); then
+                    current=$(release_version "$current")
+                else
+                    echo "$current"
+                    current=""
+                    ready=1
+                fi
+            else
+                echo "::fail Cannot list the FTP root of $FTP_USER@$FTP_HOST"
+                ready=1
+            fi
+            ;;
+        *) echo "::fail Unknown action: $action"; return 1 ;;
+    esac
+    [ -z "${current:-}" ] || echo "::current $current"
+    return "$ready"
+}
+
+# Sets the workspace version, the web package's and a <release> on top of the metainfo's
+# <releases>, with the notes; the development entry goes.
+bump_version() {
+    python3 - "$PM_VERSION" "${PM_NOTES_FILE:-}" "$METAINFO" <<'PY'
+import html
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+version, notes_file, metainfo = sys.argv[1:4]
+
+cargo = Path("Cargo.toml").read_text()
+cargo, count = re.subn(r'(\[workspace\.package\]\n(?:[^\[].*\n)*?version = )"[^"]*"', rf'\1"{version}"', cargo, count=1)
+if count != 1:
+    sys.exit("Cargo.toml: no workspace version")
+Path("Cargo.toml").write_text(cargo)
+
+for path in ("web/package.json", "web/package-lock.json"):
+    data = json.loads(Path(path).read_text())
+    data["version"] = version
+    if "packages" in data and "" in data["packages"]:
+        data["packages"][""]["version"] = version
+    Path(path).write_text(json.dumps(data, indent=2) + "\n")
+
+
+def markup(line):
+    """One Markdown bullet as AppStream markup: `code` stays, links keep their text."""
+    line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
+    line = html.escape(line.replace("**", ""), quote=False)
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", line)
+
+
+bullets = []
+if notes_file and Path(notes_file).is_file():
+    for line in Path(notes_file).read_text().splitlines():
+        if re.match(r"\s*[-*] ", line):
+            bullets.append(re.sub(r"^\s*[-*] ", "", line).strip())
+        elif line.strip() and bullets:
+            bullets[-1] += " " + line.strip()
+
+stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+entry = f'    <release version="{version}" date="{stamp}"'
+if bullets:
+    items = "\n".join(f"          <li>{markup(b)}</li>" for b in bullets)
+    entry += f">\n      <description>\n        <ul>\n{items}\n        </ul>\n      </description>\n    </release>\n"
+else:
+    entry += "/>\n"
+
+text = Path(metainfo).read_text()
+# A release removed and made again: its old entry goes first; so does the development one.
+text = re.sub(rf' *<release version="{re.escape(version)}"[^>]*?(/>|>.*?</release>)\n', "", text, flags=re.S)
+text = re.sub(r' *<release [^>]*type="development"[^>]*/>\n', "", text)
+if "<releases>\n" not in text:
+    sys.exit(f"{metainfo}: no <releases> element")
+Path(metainfo).write_text(text.replace("<releases>\n", "<releases>\n" + entry, 1))
+PY
+    cargo update --workspace --offline --quiet
+}
+
+build_zip() {
+    echo "::step Building the server ZIP"
+    scripts/build-web </dev/null
+    # Its first line is the ZIP; read whole, so that nothing is cut off while it still writes.
+    local out
+    out=$(scripts/build-server-zip --out "$PM_WORK_DIR" --no-web-build </dev/null)
+    zip=${out%%$'\n'*}
+    [ -f "$zip" ] || { echo "::fail The server ZIP was not built"; exit 1; }
+}
+
+# The Flatpak from the clone, signed with the channel's key into a fresh hwnhub clone's
+# gh-pages. Only the stable branch goes to the channel. Nothing leaves the machine here.
+build_into_channel() {
+    hub="$PM_WORK_DIR/hwnhub"
+    echo "::step Fetching the hwnhub channel"
+    rm -rf "$hub"
+    git clone --quiet "https://github.com/$HWNHUB_REPO.git" "$hub"
+
+    echo "::step Building the Flatpak"
+    if ! scripts/build-flatpak --out "$FLATPAK_CACHE" </dev/null; then
+        echo "::fail Building the Flatpak failed; nothing was pushed"
+        exit 1
+    fi
+    local repo="$PM_WORK_DIR/flatpak-repo" arch
+    arch=$(flatpak --default-arch)
+    rm -rf "$repo"
+    ostree init --repo="$repo" --mode=archive-z2
+    # pull-local would refuse the build's signature: no remote in $repo names its key.
+    flatpak build-commit-from --no-update-summary --src-repo="$FLATPAK_CACHE/repo" \
+        --src-ref="app/$APP_ID/$arch/stable" "$repo" "app/$APP_ID/$arch/stable" >/dev/null
+
+    echo "::step Signing the Flatpak into the hwnhub channel"
+    (cd "$PM_WORK_DIR" && "$hub/publish.sh" \
+        --source-dir "$PM_SOURCE_DIR" --prebuilt-repo "$repo" \
+        --app-id "$APP_ID" --app-name "$APP_NAME" \
+        --version "$PM_VERSION" --gpg-key "$HWNHUB_KEY" </dev/null) || {
+        echo "::fail publish.sh failed; nothing was pushed"
+        exit 1
+    }
+    if [ "$(git -C "$hub" log -1 --format=%s gh-pages 2>/dev/null)" != "Publish $APP_ID $PM_VERSION" ]; then
+        echo "::fail publish.sh made no commit for $APP_ID $PM_VERSION on gh-pages; nothing was pushed"
+        exit 1
+    fi
+}
+
+push_channel() {
+    echo "::step Pushing the hwnhub channel"
+    if ! git -C "$hub" push --quiet origin gh-pages; then
+        echo "::fail Pushing gh-pages of $HWNHUB_REPO failed." \
+            "If $PM_TAG is out already, the 'hwnhub channel' action publishes it again"
+        exit 1
+    fi
+    echo "::step Waiting for GitHub Pages to serve $PM_VERSION"
+    for _ in $(seq 36); do
+        [ "$(channel_version)" = "$PM_VERSION" ] && return 0
+        sleep 5
+    done
+    echo "::warn $HWNHUB_URL does not serve $PM_VERSION after 3 minutes; GitHub Pages may be slow:" \
+        "https://github.com/$HWNHUB_REPO/deployments"
+}
+
+run_release() {
+    echo "::step Running the Rust tests"
+    if ! cargo test --locked -j 2 --workspace </dev/null; then
+        echo "::fail The tests failed; nothing was changed"
+        exit 1
+    fi
+
+    echo "::step Setting the version to $PM_VERSION"
+    bump_version
+    git add Cargo.toml Cargo.lock web/package.json web/package-lock.json "$METAINFO"
+    git diff --cached --quiet || git commit --quiet -m "Release $PM_TAG"
+    git tag -a "$PM_TAG" -m "$APP_NAME $PM_VERSION"
+
+    build_zip
+    build_into_channel
+
+    local body="$PM_WORK_DIR/release-body.md"
+    {
+        if [ -s "${PM_NOTES_FILE:-}" ]; then
+            cat "$PM_NOTES_FILE"
+            echo
+        fi
+        echo "## Install"
+        echo
+        echo "**The desktop program**, from the hwnhub Flatpak channel:"
+        echo
+        echo '```'
+        echo "flatpak install --user $HWNHUB_URL/$APP_ID.flatpakref"
+        echo '```'
+        echo
+        echo "**The server**: \`$(basename "$zip")\` below, for PHP 8.5 hosting with SQLite."
+        echo "\`INSTALL.txt\` in it and [docs/deploy.md](https://github.com/$REPO/blob/$PM_TAG/docs/deploy.md)"
+        echo "say how to install and upgrade it, with a shell or with only FTP and a cron panel."
+        if [ -n "${PM_PREVIOUS_TAG:-}" ]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$REPO" "$PM_PREVIOUS_TAG" "$PM_TAG"
+        fi
+    } >"$body"
+
+    if [ "${PM_DRY_RUN:-}" = 1 ]; then
+        echo "::warn Dry run: $PM_TAG was made in the clone, $zip and the channel commit in $PM_WORK_DIR; nothing was pushed"
+        return 0
+    fi
+
+    echo "::point-of-no-return"
+    echo "::step Pushing $PM_DEFAULT_BRANCH and $PM_TAG"
+    if ! git push --quiet origin "HEAD:$PM_DEFAULT_BRANCH"; then
+        echo "::fail Pushing $PM_DEFAULT_BRANCH failed; nothing was pushed"
+        exit 1
+    fi
+    echo "::commit $(git rev-parse HEAD)"
+    if ! git push --quiet origin "$PM_TAG"; then
+        echo "::fail $PM_DEFAULT_BRANCH is pushed but $PM_TAG is not: push the tag from the clone, then make the release"
+        exit 1
+    fi
+
+    echo "::step Creating the GitHub release"
+    gh release create "$PM_TAG" --repo "$REPO" --title "$APP_NAME $PM_VERSION" --notes-file "$body" "$zip"
+
+    push_channel
+    echo "::url $(gh release view "$PM_TAG" --repo "$REPO" --json url --jq .url)"
+}
+
+run_hwnhub() {
+    build_into_channel
+    if [ "${PM_DRY_RUN:-}" = 1 ]; then
+        echo "::warn Dry run: the channel commit was made in $PM_WORK_DIR and not pushed"
+        return 0
+    fi
+    echo "::point-of-no-return"
+    push_channel
+    echo "::url $HWNHUB_URL/"
+}
+
+# GET of the host's address: the status in $status (000 without an answer), the body in $answer.
+http() {
+    local out="$PM_WORK_DIR/answer"
+    rm -f "$out"
+    status=$(curl -sS --max-time 330 -o "$out" -w '%{http_code}' "$1") || true
+    status=${status:-000}
+    answer=$(cat "$out" 2>/dev/null || true)
+}
+
+run_deploy() {
+    load_deploy_conf || exit 1
+    local top="bakkit-server-$PM_VERSION" name zip unpacked="$PM_WORK_DIR/unpacked" live
+    if [ -n "${DEPLOY_ZIP:-}" ]; then
+        zip="$DEPLOY_ZIP"
+        # A local build of the same version differs from the last one: it gets a name of its own.
+        name="$top-$(sha256sum "$zip" | cut -c1-8)"
+    else
+        echo "::step Fetching $top.zip of $PM_TAG"
+        gh release download "$PM_TAG" --repo "$REPO" --pattern "$top.zip" --dir "$PM_WORK_DIR" </dev/null
+        zip="$PM_WORK_DIR/$top.zip"
+        name="$top"
+    fi
+    rm -rf "$unpacked"
+    mkdir -p "$unpacked"
+    unzip -q "$zip" -d "$unpacked"
+    [ -d "$unpacked/$top" ] || { echo "::fail $(basename "$zip") does not hold $top/"; exit 1; }
+    [ "$top" = "$name" ] || mv "$unpacked/$top" "$unpacked/$name"
+    [ -f "$unpacked/$name/SHA256SUMS" ] || { echo "::fail $(basename "$zip") has no SHA256SUMS: too old for a deploy without a shell"; exit 1; }
+    (cd "$unpacked/$name" && sha256sum --quiet --check SHA256SUMS) || { echo "::fail $(basename "$zip") does not match its SHA256SUMS"; exit 1; }
+
+    echo "::step Looking at the host"
+    live=$(live_release) || exit 1
+    echo "The host runs: ${live:-nothing yet}"
+    if [ "$live" = "$name" ]; then
+        echo "::warn The host runs $name already; nothing was uploaded"
+        echo "::url $URL"
+        return 0
+    fi
+    # An older release would refuse the newer schema and leave `next` failing at every cron call.
+    # With `~` for the pre-release's `-`, sort -V puts 1.0.0-rc.1 before 1.0.0.
+    local ours="${PM_VERSION/-/\~}"
+    if [ -n "$live" ] && [ "$(printf '%s\n%s\n' "$(release_version "$live" | sed 's/-/~/')" "$ours" | sort -V | tail -n 1)" != "$ours" ]; then
+        echo "::fail The host runs $live, newer than $PM_VERSION: a server is not taken back to an older release"
+        exit 1
+    fi
+    local stub="" closed=0
+    ftp_has "$FTP_BASE/.htaccess" && closed=1
+    # Never in a base that holds the published directory: it would deny the page (as Installer::activate).
+    case "$FTP_WEB/" in "${FTP_BASE%/}/"*) closed=1 ;; esac
+    if ! ftp_has "$FTP_WEB/cron.php"; then
+        # The first installation: the stub that lets the cron address find the base.
+        stub="$PM_WORK_DIR/cron.php"
+        php "$unpacked/$name/bin/cron-stub.php" "$BASE_FROM_WEB" "$stub" </dev/null
+    fi
+
+    # Every upload of the release in one connection, from a curl config file.
+    local uploads="$PM_WORK_DIR/uploads.curl" file count=0
+    : >"$uploads"
+    while IFS= read -r -d '' file; do
+        printf 'upload-file = "%s"\nurl = "%s"\n' "$unpacked/$name/$file" "$(ftp_url "$FTP_BASE/releases/$name/$file")" >>"$uploads"
+        count=$((count + 1))
+    done < <(cd "$unpacked/$name" && find . -type f -printf '%P\0' | sort -z)
+
+    if [ "${PM_DRY_RUN:-}" = 1 ]; then
+        echo "::warn Dry run: $count files of $name checked and ready; nothing was uploaded"
+        return 0
+    fi
+
+    echo "::point-of-no-return"
+    if [ "$closed" = 0 ]; then
+        echo "::step Closing the base to the web"
+        # The FTP root may be published: the base's .htaccess goes up before any file of the release.
+        printf 'Require all denied\n' >"$PM_WORK_DIR/base.htaccess"
+        ftp --ftp-create-dirs -T "$PM_WORK_DIR/base.htaccess" "$(ftp_url "$FTP_BASE/.htaccess")"
+    fi
+
+    echo "::step Uploading $count files of $name"
+    ftp --ftp-create-dirs -K "$uploads"
+    if [ -n "$stub" ]; then
+        echo "::step Uploading the cron address"
+        ftp --ftp-create-dirs -T "$stub" "$(ftp_url "$FTP_WEB/cron.php")"
+    fi
+    # Last: `next` asks the host to install the release, which is complete now.
+    printf '%s\n' "$name" >"$PM_WORK_DIR/next"
+    ftp -T "$PM_WORK_DIR/next" "$(ftp_url "$FTP_BASE/next")"
+
+    echo "::step Waiting for the host to install $name"
+    # A call runs the installation and is given PHP's time for it; the whole wait is bounded.
+    local failures=0 deadline=$((SECONDS + 900))
+    while [ "$(live_release 2>/dev/null)" != "$name" ]; do
+        [ "$SECONDS" -lt "$deadline" ] || { echo "::fail The host did not install $name in 15 minutes; next is still there"; exit 1; }
+        http "${URL}cron.php"
+        echo "cron.php answered $status: $answer"
+        if [ "$answer" = failed ]; then
+            failures=$((failures + 1))
+            [ "$failures" -lt 3 ] || { echo "::fail The host could not install $name: see the PHP error log of $URL"; exit 1; }
+        fi
+        [ "$(live_release 2>/dev/null)" = "$name" ] || sleep 15
+    done
+
+    echo "::step Checking $URL"
+    http "${URL}api/v1/health"
+    [ "$status" = 200 ] && [ "$answer" = '{"status":"ok"}' ] || { echo "::fail api/v1/health answered $status: $answer"; exit 1; }
+    if [ -n "${PRIVATE_URL:-}" ]; then
+        local path
+        for path in config.php current next database/bakkit.sqlite "releases/$name/VERSION"; do
+            http "${PRIVATE_URL%/}/$path"
+            case "$status" in
+                403 | 404) ;;
+                000) echo "::fail ${PRIVATE_URL%/}/$path did not answer: whether the base is served is unknown"; exit 1 ;;
+                *) echo "::fail ${PRIVATE_URL%/}/$path answered $status: the base is served"; exit 1 ;;
+            esac
+        done
+        echo "The base's files are not served under $PRIVATE_URL"
+    fi
+    echo "::url $URL"
+}
+
+run() {
+    : "${PM_VERSION:?}" "${PM_TAG:?}" "${PM_WORK_DIR:?}" "${PM_SOURCE_DIR:?}"
+    case "${1:-}" in
+        release) : "${PM_DEFAULT_BRANCH:?}"; run_release ;;
+        hwnhub) run_hwnhub ;;
+        deploy) run_deploy ;;
+        *) echo "::fail Unknown action: ${1:-}"; exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    describe) describe ;;
+    check) check "${2:-}" ;;
+    run) run "${2:-}" ;;
+    *) echo "usage: release describe | check ACTION | run ACTION" >&2; exit 2 ;;
+esac

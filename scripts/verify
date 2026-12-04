@@ -183,8 +183,10 @@ check_wasm_dependency_graph() {
 }
 
 check_binaries_run() {
-    [[ "$(target/debug/bakkit --version)" == "bakkit 0.0.0" ]] || return 1
-    [[ "$(target/debug/bakkit-desktop --version)" == "bakkit-desktop 0.0.0" ]]
+    local version
+    version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml)
+    [[ "$(target/debug/bakkit --version)" == "bakkit $version" ]] || return 1
+    [[ "$(target/debug/bakkit-desktop --version)" == "bakkit-desktop $version" ]]
 }
 
 install_php_dependencies() {
