@@ -490,6 +490,12 @@ calls a URL) changed two things that M8 had assumed:
   ([ADR 0015](docs/adr/0015-sqlite.md)). A probe on the host showed WAL,
   `flock()` and 11 600 concurrent transactions without a lost update.
   The development stack lost its MariaDB container.
+- The host has no shell, and its cron panel calls a URL at most every 15
+  minutes. The published directory now has a cron address, `cron.php`,
+  which runs cron at most once a minute and installs a release the owner
+  uploaded and named in `next`, after checking its `SHA256SUMS` (ADR 0014,
+  section 4a). `doctor` reports cron as stopped after an hour instead of
+  15 minutes.
 
 Verified with `scripts/verify --milestone M8 --automated-only` on the
 SQLite port: every check passed except one run of the Rust agent test

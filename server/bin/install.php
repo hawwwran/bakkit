@@ -12,15 +12,14 @@ declare(strict_types=1);
  *
  * The first run writes config.php with a new server_id and creates the
  * SQLite database in the base. Run again, it finishes what an interrupted
- * run left undone.
+ * run left undone. On a host without a shell the cron address does the same
+ * (ADR 0014, section 4a).
  */
 
-use Bakkit\Server\Config;
-use Bakkit\Server\ConfigError;
 use Bakkit\Server\Diagnostics\Diagnostics;
 use Bakkit\Server\Diagnostics\WebChecks;
-use Bakkit\Server\Install\DatabaseSetup;
 use Bakkit\Server\Install\InstallError;
+use Bakkit\Server\Install\Installation;
 use Bakkit\Server\Install\Installer;
 use Bakkit\Server\SystemClock;
 
@@ -50,48 +49,7 @@ if ($base === null || $web === null) {
 
 try {
     $installer = Installer::prepare($releaseDir, $base, $web);
-    $installer->lock();
-    $version = trim((string) @file_get_contents($installer->releaseDir . '/VERSION'));
-    $say('release ' . ($version === '' ? 'without a VERSION file' : $version) . ' in ' . $installer->releaseDir);
-    $before = $installer->currentRelease();
-    $say($before === null ? 'a new installation' : ($before === $installer->releaseDir ? 'this release is installed already; finishing it' : "upgrading from $before"));
-
-    $conflicts = $installer->conflicts();
-    if ($conflicts !== []) {
-        $fail('these files were not put there by Bakkit; move them away or choose another --web-dir: ' . implode(', ', $conflicts));
-    }
-
-    if (!is_file($installer->configPath())) {
-        $installer->writeConfig();
-        $say('wrote ' . $installer->configPath() . ' with a new server_id');
-    } else {
-        $say('kept ' . $installer->configPath());
-    }
-    try {
-        $config = Config::fromFile($installer->configPath());
-    } catch (ConfigError $error) {
-        $fail($installer->configPath() . ': ' . $error->getMessage());
-    }
-    if ($config->publishedDir !== null && realpath($config->publishedDir) !== $installer->webDir) {
-        $fail('config.php records the published directory ' . $config->publishedDir . ', not ' . $installer->webDir);
-    }
-    $installer->ensureStorage($config);
-    $say('storage in ' . $config->storageDir . ', the database in ' . $config->databasePath);
-
-    $say('copied ' . $installer->copyPage() . ' files of the page into ' . $installer->webDir);
-
-    try {
-        $setup = new DatabaseSetup($config, new SystemClock(), $installer->releaseDir);
-        $say($setup->migrate());
-        foreach ($setup->syncAccounts() as $line) {
-            $say($line);
-        }
-    } catch (Throwable $error) {
-        $fail('database: ' . $error->getMessage());
-    }
-
-    $installer->activate();
-    $say('the published directory and the tools in ' . $installer->baseDir . ' now run this release');
+    $config = Installation::run($installer, new SystemClock(), $say);
 } catch (InstallError $error) {
     $fail($error->getMessage());
 }
@@ -108,7 +66,8 @@ foreach ($checks as $check) {
     $failed = $failed || (!$check->passed && !$waiting);
     printf("%s %s: %s\n", $check->passed ? 'PASS' : ($waiting ? 'WAIT' : 'FAIL'), $check->name, $check->detail);
 }
-$say('schedule every five minutes in the cron panel: ' . PHP_BINARY . ' ' . $installer->baseDir . '/cron.php');
+$say('schedule every 15 minutes or more often in the cron panel: ' . PHP_BINARY . ' ' . $installer->baseDir . '/cron.php'
+    . ($url === null ? ', or a call of cron.php at the page\'s address' : ', or a call of ' . rtrim($url, '/') . '/cron.php'));
 if ($failed) {
     $say('installed, but a check failed: see above, then run ' . PHP_BINARY . ' ' . $installer->baseDir . '/doctor.php');
     exit(1);

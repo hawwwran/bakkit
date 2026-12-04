@@ -2087,6 +2087,96 @@ package = "server"
 name = "WebChecksTest::testNoAnswerFailsWithTheReason"
 
 [[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "hosting"
+name = "cron-address"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testTheReleaseThatNextNamesIsInstalledAndCronRuns"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testCallsWithinAMinuteAreSkipped"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testARunAtWorkMakesAnotherCallSkip"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testAReleaseWhoseFilesDifferFromItsSumsIsNotInstalled"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testANewerNextIsLeftForTheNextRun"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testTheCronStubRunsTheReleaseThatNextNamesAndOtherwiseTheCurrentOne"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testActivatingAReleaseTakesNextAway"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testNextMustNameAReleaseInReleases"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "InstallerTest::testABaseThatHoldsThePublishedDirectoryIsNotClosedToTheWeb"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "WebChecksTest::testACronAddressThatIsNotRunFails"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "DatabaseSetupTest::testANewDatabaseIsReadableByItsOwnerOnly"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "DatabaseSetupTest::testNoNewDatabaseIsMadeBesideStoredObjects"
+
+[[test]]
+acceptance = "P06"
+milestone = "M8"
+package = "server"
+name = "DatabaseSetupTest::testNoNewDatabaseIsMadeBesideObjectsThatCannotBeListed"
+
+[[test]]
+acceptance = "P05"
+milestone = "M8"
+package = "server"
+name = "WebCronTest::testAnUpgradeMovesTheInstallationAndKeepsItsServer"
+
+[[test]]
 acceptance = "P05"
 milestone = "M8"
 package = "hosting"

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # A stand-in for shared hosting (ADR 0014, section 8): Apache that reads
-# .htaccess, PHP-FPM behind FastCGI and a command the cron panel
-# runs, none of them as root. nginx with the rules of docs/deploy.md serves
+# .htaccess, PHP-FPM behind FastCGI and a cron panel that calls the cron
+# address, none of them as root. nginx with the rules of docs/deploy.md serves
 # the same directory beside Apache. The hosting user's home directory is a
 # directory of the checks, mounted at /home/host in every container, and the
 # release is put into it the way a person uploads it. Local Docker is not
@@ -22,7 +22,8 @@ services:
     volumes:
       - ${STANDIN_HOME}:/home/host
 
-  # The cron panel: one run of the command every interval, once there is one.
+  # The cron panel: a call of the cron address every interval, as the
+  # owner's host does it. Before an installation there is nothing to call.
   cron:
     build:
       context: ../docker
@@ -35,7 +36,7 @@ services:
       STANDIN_CRON_INTERVAL: ${STANDIN_CRON_INTERVAL:-5}
     volumes:
       - ${STANDIN_HOME}:/home/host
-    command: ["sh", "-c", "while true; do [ -f /home/host/bakkit/cron.php ] && php /home/host/bakkit/cron.php; sleep \"$$STANDIN_CRON_INTERVAL\"; done"]
+    command: ["sh", "-c", "while true; do curl -sS -o /dev/null http://web:8080/bakkit/cron.php; sleep \"$$STANDIN_CRON_INTERVAL\"; done"]
 
   web:
     mem_limit: 128m
