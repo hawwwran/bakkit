@@ -8,6 +8,11 @@ namespace Bakkit\Server\Storage;
  * The files of ADR 0009, section 4: staging files of open uploads and
  * published objects. Paths come from validated IDs only. Nothing here opens
  * a published object for writing, and publishing cannot replace one.
+ *
+ * Publishing is a rename(), which would replace an existing name. It does
+ * not because every writer of a repository's final names holds that
+ * repository's lock, its account row, and looks before it renames. link()
+ * would not need the lock, but shared hosts disable it.
  */
 final class ObjectStore
 {
@@ -35,9 +40,9 @@ final class ObjectStore
      * Copies at most `$size` bytes of `$input` into a new staging file of
      * the upload and flushes it to disk.
      *
-     * Every call writes a file of its own. A published object shares its
-     * inode with the staging file it was linked from, so a second request
-     * for the same object must never open the first one's file.
+     * Every call writes a file of its own. A staging file becomes the
+     * published object when it is renamed, so a second request for the same
+     * object must never open the first one's file.
      *
      * @param resource $input
      * @return ?array{path: string, length: int, sha256: string} what was
@@ -90,7 +95,8 @@ final class ObjectStore
 
     /**
      * Gives the staged file its final name. False when that name exists
-     * already: the object there stays as it is.
+     * already: the object there stays as it is, and so does the staged file.
+     * The caller holds the repository's lock.
      *
      * @param string $stagedPath as `stage()` returned it
      * @throws \RuntimeException when the file cannot be published for another reason
@@ -101,14 +107,20 @@ final class ObjectStore
         if (!is_dir(dirname($final)) && !@mkdir(dirname($final), 0700, true) && !is_dir(dirname($final))) {
             throw new \RuntimeException('cannot create the object directory');
         }
-        // link() never replaces an existing name; rename() would.
-        if (@link($stagedPath, $final)) {
-            return true;
-        }
-        if (is_file($final)) {
+        clearstatcache(true, $final);
+        if (file_exists($final) || is_link($final)) {
             return false;
         }
-        throw new \RuntimeException('cannot publish the object file');
+        // Between filesystems PHP's rename() copies, and a crash would leave part of a file under the final name.
+        $from = @stat(dirname($stagedPath));
+        $to = @stat(dirname($final));
+        if ($from === false || $to === false || $from['dev'] !== $to['dev']) {
+            throw new \RuntimeException('staging and objects are not on one filesystem');
+        }
+        if (!@rename($stagedPath, $final)) {
+            throw new \RuntimeException('cannot publish the object file');
+        }
+        return true;
     }
 
     /** @return ?array{size: int, sha256: string} of the published file, null when there is none */

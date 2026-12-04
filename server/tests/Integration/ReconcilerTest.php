@@ -237,7 +237,7 @@ final class ReconcilerTest extends StorageTestCase
         self::assertNotNull($unknown);
         $path = $store->objectPath($client->repositoryId, $unknown);
         mkdir(dirname($path), 0700, true);
-        file_put_contents($path, 'left by a publication that stopped after its link');
+        file_put_contents($path, 'left by a publication that stopped after its rename');
         touch($path, $this->clock->now()->getTimestamp());
         $stray = $this->storageDir . '/staging/' . bin2hex(random_bytes(16));
         mkdir($stray, 0700, true);

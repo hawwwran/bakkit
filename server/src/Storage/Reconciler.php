@@ -152,7 +152,7 @@ final class Reconciler
 
     /**
      * Files under `objects/` that have no row: a publication stopped after
-     * its link and was never acknowledged. Left alone for the grace period,
+     * its rename and was never acknowledged. Left alone for the grace period,
      * in which a retry of that upload adopts the file.
      */
     public function removeUnknownFiles(int $limit): int
@@ -178,7 +178,7 @@ final class Reconciler
 
     /**
      * Looks again under the account's lock: a publication that adopts the
-     * file holds that lock from before its link until its row is committed.
+     * file holds that lock from before its rename until its row is committed.
      * Files of a repository the database does not know are left alone.
      */
     private function removeUnknownFile(string $repositoryId, ObjectRef $ref): int

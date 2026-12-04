@@ -35,10 +35,10 @@ final class CrashRecoveryTest extends StorageTestCase
     {
         $steps = [
             'staged' => 'the staging file is written and nothing else',
-            'before-link' => 'inside the transaction, before the link',
-            'after-link' => 'the file has its final name and no row',
+            'before-rename' => 'inside the transaction, before the rename',
+            'after-rename' => 'the file has its final name and no row',
             'before-publish-commit' => 'the row is written and not committed',
-            'published' => 'everything is committed and the staging file is still there',
+            'published' => 'everything is committed, before the staging file is discarded',
         ];
         foreach ($steps as $step => $what) {
             yield "$what; the client retries" => [$step, true];

@@ -97,7 +97,7 @@ final class Diagnostics
 
     /**
      * Storage must be outside the directory the web server publishes, and a
-     * file must survive the write, sync and hard link sequence uploads use.
+     * file must survive the write, sync and rename sequence uploads use.
      */
     private function storage(bool $probeWrite): Check
     {
@@ -128,17 +128,14 @@ final class Diagnostics
             }
             $written = fwrite($handle, 'bakkit') === 6 && fflush($handle) && fsync($handle);
             fclose($handle);
-            if (!$written || !@link($temporary, $final) || @file_get_contents($final) !== 'bakkit') {
-                return new Check($name, false, 'write, sync, hard link or read-back failed in storage_dir');
-            }
-            if (@link($temporary, $final)) {
-                return new Check($name, false, 'a hard link replaced an existing file in storage_dir');
+            if (!$written || !@rename($temporary, $final) || @file_get_contents($final) !== 'bakkit') {
+                return new Check($name, false, 'write, sync, rename or read-back failed in storage_dir');
             }
         } finally {
             @unlink($temporary);
             @unlink($final);
         }
-        return new Check($name, true, 'outside the published directory; write, sync, hard link and read-back work');
+        return new Check($name, true, 'outside the published directory; write, sync, rename and read-back work');
     }
 
     /** The release's source, configuration example and tools are not for the web server to hand out. */

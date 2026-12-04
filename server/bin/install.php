@@ -52,6 +52,7 @@ if ($base === null || $web === null) {
 
 try {
     $installer = Installer::prepare($releaseDir, $base, $web);
+    $installer->lock();
     $version = trim((string) @file_get_contents($installer->releaseDir . '/VERSION'));
     $say('release ' . ($version === '' ? 'without a VERSION file' : $version) . ' in ' . $installer->releaseDir);
     $before = $installer->currentRelease();

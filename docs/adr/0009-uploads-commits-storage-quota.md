@@ -110,7 +110,7 @@ below the body limits shared hosts commonly have.
 
 Every attempt to send an object writes a staging file of its own, created
 exclusively. Two requests for the same object therefore never share a file,
-and a retry cannot truncate bytes that an earlier attempt already linked
+and a retry cannot truncate bytes that an earlier attempt already renamed
 into place.
 
 Paths are built only from IDs that were parsed as hex of the right length.
@@ -119,12 +119,20 @@ Paths are built only from IDs that were parsed as hex of the right length.
 Publishing one object:
 
 1. the staging file is complete, verified and flushed to disk (`fsync`);
-2. `link(staging, final)`: it fails when the final name exists, so an
-   existing object is never replaced;
-3. one SQL transaction inserts the object row with its edges and digest,
+2. inside the transaction of step 3, which holds the account's row lock:
+   when the final name does not exist, `rename(staging, final)`. Every
+   writer of a repository's final names holds that lock, so nothing
+   creates the name between the look and the rename, and an existing
+   object is never replaced;
+3. that SQL transaction inserts the object row with its edges and digest,
    moves its charge from reserved to stored and marks it stored in the
    upload;
-4. the staging file is removed.
+4. a staging file that is still there, because the object existed, is
+   removed.
+
+Step 2 was a `link()` at first, which fails by itself when the name exists.
+Shared hosts disable `link()` (the first real host did, with `symlink()`),
+so the lock that step 3 takes anyway does the excluding.
 
 When step 2 or 3 finds the object already there (another upload was first,
 or an earlier attempt of this one got that far), the existing object stays:
@@ -217,7 +225,7 @@ Cron runs bounded steps; each is safe to repeat and to interrupt.
 | staging directory without an open upload | remove it |
 | stored object with no version or stored object referring to it, not planned by any open upload, older than 24 hours | mark it purging, remove the file, then remove the row and its stored charge |
 | object row whose file is missing | mark the object missing and count it for the administrator's report; never silently drop the row |
-| file under `objects/` without a row, older than 24 hours | remove it: a publication that stopped between link and SQL, never acknowledged |
+| file under `objects/` without a row, older than 24 hours | remove it: a publication that stopped between rename and SQL, never acknowledged |
 
 A plan that names an object in state purging is refused with `OBJECT_BUSY`
 and `Retry-After`, and so is its ciphertext if the purge began after the
@@ -243,7 +251,7 @@ and for plans; whether an object can be read is decided by its file
 Orphans are collected in up to three passes per run, so that a manifest, its
 chunk lists and their chunks go in one run and not on three days. An unknown
 file is removed under the locks of section 5 after a second look for its
-row: a publication that has linked the file and not yet committed its row
+row: a publication that has renamed the file and not yet committed its row
 holds those locks. Files below a directory that is no repository of this
 server are left alone.
 
