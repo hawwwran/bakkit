@@ -6,8 +6,8 @@
 #
 # writes DIR/bakkit-server-<version>.zip (DIR defaults to target/server-zip)
 # and prints its SHA-256. The ZIP holds the server's code, the recovery page
-# from web/dist, the .htaccess and INSTALL.txt: nothing to install with
-# Composer or npm on the host. The same tree gives the same bytes: entries
+# from web/dist, the .htaccess, INSTALL.txt and SHA256SUMS: nothing to
+# install with Composer or npm on the host. The same tree gives the same bytes: entries
 # sorted, every time stamp the commit's, fixed permissions.
 #
 # --no-web-build takes web/dist as it is instead of running scripts/build-web.
@@ -39,13 +39,14 @@ fi
 # What git tracks or would track, as it is in the working tree: never a
 # file it ignores (config/config.php, vendor/), never one that is deleted.
 server_files="$(git ls-files --cached --others --exclude-standard -- \
-    server/src server/bin server/migrations server/public/index.php server/config/config.example.php \
+    server/src server/bin server/migrations server/public/index.php server/public/cron.php server/config/config.example.php \
     | while read -r file; do [[ -f "$file" ]] && echo "$file"; done)"
 epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 mkdir -p "$out"
 zip="$out/bakkit-server-$version.zip"
 
 python3 -I - "$zip" "$version" "$epoch" "$server_files" <<'PY'
+import hashlib
 import os
 import sys
 import time
@@ -68,8 +69,13 @@ entries["INSTALL.txt"] = open("packaging/server/INSTALL.txt", "rb").read()
 entries["LICENSE"] = open("LICENSE", "rb").read()
 entries["VERSION"] = (version + "\n").encode()
 
-# index.php in the published directory is the installer's stub, never a file of the page.
-assert "web/index.php" not in entries, "web/dist must not hold an index.php"
+# index.php and cron.php in the published directory are the installer's stubs, never files of the page.
+assert "web/index.php" not in entries and "web/cron.php" not in entries, "web/dist must not hold an index.php or a cron.php"
+
+# What the cron address checks before it installs an upload (ADR 0014, section 4a), as sha256sum writes it.
+entries["SHA256SUMS"] = "".join(
+    f"{hashlib.sha256(entries[name]).hexdigest()}  {name}\n" for name in sorted(entries)
+).encode()
 
 stamp = time.gmtime(max(epoch, 315532800))[:6]  # ZIP cannot say anything before 1980
 temporary = zip_path + ".partial"

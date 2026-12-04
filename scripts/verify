@@ -1024,7 +1024,7 @@ check_server_zip() {
     scripts/build-server-zip --no-web-build --out "$RUN_DIR/server-zip" || return 1
     cmp "$first" "$zip" || { echo "two builds of the same tree differ"; return 1; }
     python3 - "$zip" <<'PY'
-import subprocess, sys, zipfile
+import hashlib, subprocess, sys, zipfile
 
 archive = zipfile.ZipFile(sys.argv[1])
 names = archive.namelist()
@@ -1036,10 +1036,17 @@ problems += [info.filename for info in archive.infolist() if (info.external_attr
 tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "server/src", "server/bin", "server/migrations"],
                          capture_output=True, text=True, check=True).stdout.split()
 needed = {name.removeprefix("server/") for name in tracked} | {
-    "VERSION", "INSTALL.txt", "LICENSE", "public/index.php", "config/config.example.php",
-    "web/index.html", "web/.htaccess",
+    "VERSION", "INSTALL.txt", "LICENSE", "public/index.php", "public/cron.php", "config/config.example.php",
+    "web/index.html", "web/.htaccess", "SHA256SUMS",
 }
 problems += [f"missing {name}" for name in sorted(needed - set(inside))]
+listed = {}
+for line in archive.read(top + "SHA256SUMS").decode().splitlines():
+    digest, name = line.split("  ", 1)
+    listed[name] = digest
+problems += [f"SHA256SUMS: {name}" for name in sorted((set(inside) - {"SHA256SUMS"}) ^ set(listed))]
+problems += [f"SHA256SUMS: {name} differs" for name in sorted(listed)
+             if name in inside and hashlib.sha256(archive.read(top + name)).hexdigest() != listed[name]]
 print(f"{len(names)} entries below {top}, sha256 of the ZIP printed by the build")
 for problem in problems:
     print(f"not as ADR 0014 says: {problem}")
@@ -1328,6 +1335,7 @@ if [[ "$LEVEL" -ge 8 ]]; then
     step "M8 one page policy for nginx and Apache; the guide's nginx rules are the stand-in's" check_web_server_rules
     step "M8 shared hosting stand-in: installed from the ZIP; claim, backup, restore, recall, closure; nothing private served" check_hosting install
     step "M8 upgrade during an upload: the old release refuses the new schema, the backup completes after, deadlines unchanged" check_hosting upgrade
+    step "M8 without a shell: the cron address installs, applies an account change and upgrades; a damaged upload is not installed" check_hosting cron-address
     step "M8 Flatpak: built without network from pinned sources into a signed repository, stable and beta" scripts/build-flatpak
     step "M8 Flatpak: installed from the signed repository, permissions and files as the manifest says, both programs start" check_flatpak_package
     step "M8 the verifier fails without a prerequisite, with a step left out and with a required test missing" check_verifier_fails

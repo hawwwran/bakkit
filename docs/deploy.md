@@ -14,7 +14,8 @@ the hosting's cron panel is `INSTALL.txt` in the server ZIP.
   that owns the files;
 - a web server that reads `.htaccess` with `mod_rewrite` and `mod_headers`
   (Apache, LiteSpeed), or nginx configured as below;
-- a cron job every five minutes;
+- a cron job every 15 minutes or more often: a command, or a call of a
+  URL;
 - a directory the web server does not publish, on a local filesystem (not
   NFS), for the code, the configuration, the database and the stored
   objects.
@@ -22,7 +23,8 @@ the hosting's cron panel is `INSTALL.txt` in the server ZIP.
 No database server: the database is one SQLite file (ADR 0015).
 
 No root, no Composer, no Node and no shell of its own: the installer can
-run once as a cron command.
+run once as a cron command, or the cron address installs what was
+uploaded (see "Without a shell").
 
 ### Installing
 
@@ -56,7 +58,7 @@ installer:
   missing beside stored objects is a lost one, which it reports and does
   not replace;
 - writes the file `~/bakkit/current`, which names the release that runs,
-  and the stubs `~/public_html/bakkit/index.php` and
+  and the stubs `~/public_html/bakkit/{index,cron}.php` and
   `~/bakkit/{cron,doctor,admin,migrate}.php`;
 - runs the checks of `doctor`, through the web server too with `--url`,
   and prints the cron line.
@@ -73,13 +75,55 @@ release explains every key. After a change to `accounts`, run
 
 ### Cron
 
+Every 15 minutes or more often, either the command
+
 ```
-*/5 * * * *  php /home/me/bakkit/cron.php
+*/15 * * * *  php /home/me/bakkit/cron.php
 ```
 
-with the PHP the installer printed (`PHP_BINARY`). One run is bounded in
-time; it reconciles uploads, carries out removals whose delay is over, and
-records that it ran, which `doctor` checks.
+with the PHP the installer printed (`PHP_BINARY`), or, for a cron panel
+that calls a URL, the cron address `https://example.org/bakkit/cron.php`.
+One run is bounded in time; it reconciles uploads, carries out removals
+whose delay is over, and records that it ran, which `doctor` checks: it
+reports cron as stopped after an hour without a run.
+
+The cron address takes no input and answers one word (`ran`, `upgraded`,
+`skipped`, `failed`). It runs at most once a minute and one run at a
+time, whoever calls it, so it needs no password; why a run failed goes to
+the server's PHP log.
+
+### Without a shell
+
+A host with FTP and a cron panel that calls a URL, and nothing that runs
+a command, is installed and upgraded by the cron address (ADR 0014,
+section 4a). The owner uploads, in this order:
+
+1. `.htaccess` with the line `Require all denied` into the base, when the
+   base lies below a directory the web server publishes (some hosts
+   publish the FTP root itself). It has to be there before the release.
+2. The release, unpacked, into `releases/bakkit-server-<version>/` of the
+   base.
+3. Before the first installation only: the stub of the cron address as
+   `cron.php` in the published directory. The release makes it, given the
+   path of the base relative to the published directory, `../../bakkit`
+   from `~/public_html/bakkit` to `~/bakkit`:
+   `php bin/cron-stub.php ../../bakkit cron.php` (on any computer with
+   PHP).
+4. Last, the file `next` into the base, holding the release's directory
+   name, `bakkit-server-<version>`.
+
+Upload in binary mode: an FTP client that converts line endings changes
+the files, and their `SHA256SUMS` then keeps the release from being
+installed.
+
+The next call of the cron address checks every file of the release
+against its `SHA256SUMS`, installs it as `install.php` would, takes
+`next` away and runs cron. Until then the release that ran before goes on
+serving. A failed installation leaves `next`, answers `failed` and is
+tried again at every call; cron does not run meanwhile. After a change of
+`accounts` in `config.php`, `next` with the name of the release that runs
+applies it. An installation by `install.php` from a shell takes away a
+`next` that waits.
 
 ### The web server
 
@@ -117,6 +161,14 @@ location ^~ /bakkit/ {
         fastcgi_param SCRIPT_NAME /bakkit/index.php;
         fastcgi_pass php:9000;
     }
+
+    # The cron address: run by PHP, never handed out as a file.
+    location = /bakkit/cron.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/bakkit/cron.php;
+        fastcgi_param SCRIPT_NAME /bakkit/cron.php;
+        fastcgi_pass php:9000;
+    }
 }
 ```
 <!-- nginx: end -->
@@ -140,7 +192,8 @@ Every line must say `PASS`. What a `FAIL` means:
 | `private-code`, `private-storage` | the release or the storage lies inside the published directory, or the storage cannot be written | move them below the base and run `install.php` again |
 | `database`, `schema` | no connection, no InnoDB, or a schema of another release | see the database settings; for the schema, see "Upgrading" |
 | `server-identity`, `accounts` | `config.php` and the database do not belong together, or an account is missing from `accounts` | put the right `config.php` back, or the account's entry |
-| `cron` | cron has not run for longer than it should | see that the cron job exists and run `cron.php` by hand to see its error |
+| `cron` | cron has not run for an hour | see that the cron job exists and run `cron.php` by hand, or call the cron address, to see its error |
+| `web-cron` | the cron address is not run by PHP, or its run failed | the nginx rules under "The web server", or the PHP log |
 | `removal` | removal has stopped, after a jump of the host's clock | check the host's date, then `php ~/bakkit/admin.php accept-clock --yes` |
 | `web-health` | the API is not reached at `--url` | `mod_rewrite`, `AllowOverride`, or the nginx rules |
 | `web-page`, `web-wasm` | the page lacks its policy or headers, or `.wasm` has another type | `mod_headers`, or the nginx rules |
@@ -166,8 +219,12 @@ removed once the new one passes `doctor`.
 - **The API answers 503 `SERVER_UPGRADING` for longer than a minute.** An
   upgrade stopped after its migration. Run the installer of the newest
   release in `releases/` again.
-- **`cron.php` says "cron run skipped: the database schema is not this
+- **`cron.php` says "cron run failed: the database schema is not this
   release's".** The same: finish the upgrade.
+- **The cron address answers `failed` and `next` stays.** An installation
+  the owner asked for cannot be done: a file of the release is missing or
+  differs from its `SHA256SUMS` (upload it again), or a step failed. The
+  PHP log of the host says which.
 - **A device says the server is full.** `storage.global_limit_bytes`, an
   account's `quota_bytes`, or the free space of the disk below
   `operational_reserve_bytes`. Versions waiting for removal still count

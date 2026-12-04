@@ -10,10 +10,10 @@ use Bakkit\Server\Paths;
 
 /**
  * The files of an installation on a host (ADR 0014, section 3): a private
- * base with config.php, the storage, the database's directory, the file
- * `current` and the stubs of the tools, and the published directory with
- * the page and the stub of the front controller. Nothing here opens the
- * database.
+ * base with config.php, the storage, the database's directory, the files
+ * `current` and `next` and the stubs of the tools, and the published
+ * directory with the page and the stubs of the front controller and the
+ * cron address. Nothing here opens the database.
  *
  * The stubs never name a release: they read `current` on every run, so an
  * opcode cache that keeps a stub for a while, or for good, still follows
@@ -31,8 +31,14 @@ final class Installer
     private const CURRENT = 'current';
     /** In the base: held by the installer that works there. */
     private const LOCK = '.install-lock';
+    /** In the base: the name in releases/ of the release the cron address installs next (ADR 0014, section 4a). */
+    public const NEXT = 'next';
+    /** In a release: the SHA-256 of each of its files, as scripts/build-server-zip lists them. */
+    public const SUMS = 'SHA256SUMS';
+    /** In the published directory: the cron address. */
+    private const CRON_STUB = 'cron.php';
 
-    /** @var ?resource the lock of the base, from lock() until the process ends */
+    /** @var ?resource the lock of the base, from lock() to unlock() or the end of the process */
     private $lock = null;
 
     private function __construct(
@@ -73,7 +79,7 @@ final class Installer
     }
 
     /**
-     * Keeps every other installer out of this base until this process ends.
+     * Keeps every other installer out of this base until unlock() or the end of the process.
      *
      * @throws InstallError when another one is at work there
      */
@@ -98,9 +104,65 @@ final class Installer
         $this->lock = $handle;
     }
 
+    public function unlock(): void
+    {
+        if ($this->lock !== null) {
+            fclose($this->lock);
+            $this->lock = null;
+        }
+    }
+
     public function configPath(): string
     {
         return $this->baseDir . '/config.php';
+    }
+
+    /**
+     * The release that `next` in the base asks for, resolved; null when
+     * there is none.
+     *
+     * @throws InstallError when `next` names no directory of releases/
+     */
+    public static function pendingRelease(string $baseDir): ?string
+    {
+        $next = @file_get_contents($baseDir . '/' . self::NEXT);
+        $name = $next === false ? '' : trim($next);
+        if ($name === '') {
+            return null;
+        }
+        $release = in_array($name, ['.', '..'], true) || basename($name) !== $name ? false : realpath("$baseDir/releases/$name");
+        if ($release === false || !is_dir($release)) {
+            throw new InstallError("$baseDir/" . self::NEXT . " names $name, which is not a directory of releases/");
+        }
+        return $release;
+    }
+
+    /**
+     * Every file the release's SHA256SUMS lists is there with that content:
+     * an upload that stopped half-way is not installed.
+     *
+     * @throws InstallError
+     */
+    public function verifyFiles(): void
+    {
+        $lines = @file($this->releaseDir . '/' . self::SUMS, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($lines === false || $lines === []) {
+            throw new InstallError("$this->releaseDir has no " . self::SUMS . ': is the release complete?');
+        }
+        $differ = [];
+        foreach ($lines as $line) {
+            if (preg_match('/\A([0-9a-f]{64})  (\S.*)\z/', $line, $sum) !== 1) {
+                throw new InstallError(self::SUMS . " of $this->releaseDir has a line that is not a sum and a name");
+            }
+            $file = $this->releaseDir . '/' . $sum[2];
+            if (!is_file($file) || hash_file('sha256', $file) !== $sum[1]) {
+                $differ[] = $sum[2];
+            }
+        }
+        if ($differ !== []) {
+            throw new InstallError('these files of the release are missing or differ from ' . self::SUMS . ': '
+                . implode(', ', array_slice($differ, 0, 10)) . (count($differ) > 10 ? ' and ' . (count($differ) - 10) . ' more' : ''));
+        }
     }
 
     /**
@@ -120,9 +182,11 @@ final class Installer
                 $conflicts[] = $target;
             }
         }
-        $front = $this->webDir . '/index.php';
-        if (file_exists($front) && !str_contains((string) file_get_contents($front), self::STUB_MARK)) {
-            $conflicts[] = $front;
+        foreach (['index.php', self::CRON_STUB] as $stub) {
+            $path = $this->webDir . '/' . $stub;
+            if (file_exists($path) && !str_contains((string) file_get_contents($path), self::STUB_MARK)) {
+                $conflicts[] = $path;
+            }
         }
         return $conflicts;
     }
@@ -211,15 +275,51 @@ final class Installer
     /**
      * Makes this release the one the published directory and the tools run:
      * `current` in one rename, then the stubs. The stubs are the same in
-     * every release, and a first installation's must find `current`.
+     * every release, and a first installation's must find `current`. Any
+     * `next` has been answered.
      */
     public function activate(): void
     {
         self::replace($this->baseDir . '/' . self::CURRENT, $this->releaseDir . "\n", 0600);
         self::replace($this->webDir . '/index.php', $this->stub('public/index.php'), 0644);
+        self::replace($this->webDir . '/' . self::CRON_STUB, self::cronStub($this->baseDir), 0644);
         foreach (self::TOOLS as $tool) {
             self::replace($this->baseDir . "/$tool.php", $this->stub("bin/$tool.php"), 0600);
         }
+        // For a base that lies below a published directory, as on hosts whose FTP root is.
+        // Never in a base that holds the published directory: it would deny the page.
+        if (!Paths::isWithin($this->webDir, $this->baseDir) && !file_exists($this->baseDir . '/.htaccess')) {
+            self::replace($this->baseDir . '/.htaccess', "# Written by bin/install.php of Bakkit: nothing here is for the web.\nRequire all denied\n", 0644);
+        }
+        // This activation is the owner's latest word: a release asked for before
+        // it, by an upload that install.php from a shell overtook, is not installed over it.
+        @unlink($this->baseDir . '/' . self::NEXT);
+    }
+
+    /**
+     * The stub of the cron address. `$base` is a full path, or for a stub
+     * uploaded before the first installation (bin/cron-stub.php) one
+     * relative to the published directory.
+     */
+    public static function cronStub(string $base): string
+    {
+        $where = str_starts_with($base, '/') ? var_export($base, true) : '__DIR__ . ' . var_export('/' . $base, true);
+        return "<?php\n" . self::STUB_MARK . "\n"
+            . "// The cron address. It runs the release that `next` names while an\n"
+            . "// installation waits, otherwise the one that `current` names, which\n"
+            . "// reports a `next` that names no release.\n"
+            . "\$bakkitBase = $where;\n"
+            . "\$bakkitWebDir = __DIR__;\n"
+            . "\$bakkitRelease = \$bakkitBase . '/releases/' . basename(trim((string) @file_get_contents(\$bakkitBase . '/" . self::NEXT . "')));\n"
+            . "if (!is_file(\$bakkitRelease . '/public/cron.php')) {\n"
+            . "    \$bakkitRelease = trim((string) @file_get_contents(\$bakkitBase . '/" . self::CURRENT . "'));\n"
+            . "}\n"
+            . "if (!is_file(\$bakkitRelease . '/public/cron.php')) {\n"
+            . "    http_response_code(500);\n"
+            . "    header('Content-Type: text/plain; charset=utf-8');\n"
+            . "    exit(\"failed\\n\");\n"
+            . "}\n"
+            . "require \$bakkitRelease . '/public/cron.php';\n";
     }
 
     /** The release the installation runs now, if there is one. */

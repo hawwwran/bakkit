@@ -28,7 +28,12 @@ final class InstallerTest extends TestCase
     private function release(string $name, array $page): string
     {
         $dir = "$this->home/bakkit/releases/$name";
-        foreach (['public/index.php' => "<?php \$GLOBALS['ran'] = ['$name', \$bakkitConfig];\n", 'bin/cron.php' => "<?php\n"] + $page as $file => $content) {
+        $files = [
+            'public/index.php' => "<?php \$GLOBALS['ran'] = ['$name', \$bakkitConfig];\n",
+            'public/cron.php' => "<?php \$GLOBALS['cron'] = ['$name', \$bakkitBase, \$bakkitWebDir];\n",
+            'bin/cron.php' => "<?php\n",
+        ];
+        foreach ($files + $page as $file => $content) {
             @mkdir(dirname("$dir/$file"), 0755, true);
             file_put_contents("$dir/$file", $content);
         }
@@ -109,6 +114,8 @@ final class InstallerTest extends TestCase
         } catch (InstallError $error) {
             self::assertStringContainsString('another installation', $error->getMessage());
         }
+        $first->unlock();
+        $this->install($release)->lock();
     }
 
     public function testAnUpgradeReplacesThePageAndTakesAwayWhatTheNewOneLacks(): void
@@ -137,8 +144,9 @@ final class InstallerTest extends TestCase
         mkdir($web);
         file_put_contents("$web/index.html", 'the site');
         file_put_contents("$web/index.php", '<?php echo "the site";');
+        file_put_contents("$web/cron.php", '<?php echo "the site\'s own";');
         $installer = Installer::prepare($this->release('one', ['web/index.html' => 'page']), "$this->home/bakkit", $web);
-        self::assertSame(["$web/index.html", "$web/index.php"], $installer->conflicts());
+        self::assertSame(["$web/index.html", "$web/index.php", "$web/cron.php"], $installer->conflicts());
         try {
             $installer->copyPage();
             self::fail('the site was overwritten');
@@ -199,5 +207,75 @@ final class InstallerTest extends TestCase
         self::assertSame('mine', file_get_contents("$this->home/keep.txt"));
         // Another spelling of a file of the new page does not remove it.
         self::assertSame('page two', file_get_contents("$web/index.html"));
+    }
+
+    public function testTheCronStubRunsTheReleaseThatNextNamesAndOtherwiseTheCurrentOne(): void
+    {
+        $one = $this->install($this->release('one', ['web/index.html' => 'page']));
+        $one->copyPage();
+        $one->activate();
+        $two = $this->release('two', ['web/index.html' => 'page']);
+        $web = "$this->home/public_html/bakkit";
+        $stub = "$web/cron.php";
+        $ran = static function (string $stub): array {
+            require $stub;
+            return $GLOBALS['cron'];
+        };
+        self::assertSame(['one', $one->baseDir, $web], $ran($stub));
+
+        file_put_contents("$this->home/bakkit/next", "two\n");
+        self::assertSame(['two', $one->baseDir, $web], $ran($stub));
+        self::assertSame($two, Installer::pendingRelease($one->baseDir));
+
+        // The release that runs takes a `next` that names nothing to run, and reports it.
+        foreach (['missing', '..', '.', "\n"] as $next) {
+            file_put_contents("$this->home/bakkit/next", $next);
+            self::assertSame(['one', $one->baseDir, $web], $ran($stub), $next);
+        }
+        file_put_contents("$this->home/bakkit/next", 'two');
+
+        // A stub uploaded before the first installation names the base from where it lies.
+        file_put_contents($stub, Installer::cronStub('../../bakkit'));
+        [$release, $base] = $ran($stub);
+        self::assertSame(['two', $one->baseDir], [$release, realpath($base)]);
+    }
+
+    public function testActivatingAReleaseTakesNextAway(): void
+    {
+        $one = $this->install($this->release('one', ['web/index.html' => 'page']));
+        $this->release('two', ['web/index.html' => 'page']);
+        // Uploaded before install.php of `one` ran from a shell: not installed over it afterwards.
+        file_put_contents("$this->home/bakkit/next", 'two');
+        $one->copyPage();
+        $one->activate();
+        self::assertFileDoesNotExist("$this->home/bakkit/next");
+
+        file_put_contents("$this->home/bakkit/next", 'one');
+        $one->activate();
+        self::assertFileDoesNotExist("$this->home/bakkit/next");
+        self::assertNull(Installer::pendingRelease($one->baseDir));
+        self::assertStringContainsString('Require all denied', (string) file_get_contents("$this->home/bakkit/.htaccess"));
+    }
+
+    public function testABaseThatHoldsThePublishedDirectoryIsNotClosedToTheWeb(): void
+    {
+        $installer = Installer::prepare($this->release('one', ['web/index.html' => 'page']), "$this->home/bakkit", "$this->home/bakkit/www");
+        $installer->copyPage();
+        $installer->activate();
+        self::assertFileDoesNotExist("$this->home/bakkit/.htaccess", 'it would deny the page');
+    }
+
+    public function testNextMustNameAReleaseInReleases(): void
+    {
+        $this->release('one', ['web/index.html' => 'page']);
+        foreach (['../one', 'missing', '..'] as $next) {
+            file_put_contents("$this->home/bakkit/next", $next);
+            try {
+                Installer::pendingRelease("$this->home/bakkit");
+                self::fail("next = $next was taken");
+            } catch (InstallError $error) {
+                self::assertStringContainsString('not a directory of releases/', $error->getMessage());
+            }
+        }
     }
 }

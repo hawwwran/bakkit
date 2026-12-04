@@ -29,8 +29,8 @@ final class WebChecks
     ];
 
     /**
-     * @param \Closure(string): (array{status: int, headers: array<string, string>, body: string}|string) $fetch
-     *        the answer to a GET, header names in lowercase, or why there is none
+     * @param \Closure(string, int=): (array{status: int, headers: array<string, string>, body: string}|string) $fetch
+     *        the answer to a GET within a time limit in seconds, header names in lowercase, or why there is none
      */
     public function __construct(private readonly string $url, private readonly \Closure $fetch)
     {
@@ -44,7 +44,7 @@ final class WebChecks
     /** @return list<Check> */
     public function all(): array
     {
-        return [$this->health(), $this->page(), $this->wasm(), $this->privatePaths()];
+        return [$this->health(), $this->page(), $this->wasm(), $this->cronAddress(), $this->privatePaths()];
     }
 
     private function health(): Check
@@ -94,6 +94,27 @@ final class WebChecks
             : 'wasm/bakkit_wasm_bg.wasm answered ' . $answer['status'] . ' as "' . $type . '"; browsers refuse WebAssembly of another type');
     }
 
+    /**
+     * A call of the cron address is a cron run (ADR 0014, section 4a), or
+     * the installation that `next` asks for: it is given the time PHP gives it.
+     */
+    private function cronAddress(): Check
+    {
+        $answer = ($this->fetch)($this->url . 'cron.php', 330);
+        if (is_string($answer)) {
+            return new Check('web-cron', false, 'cron.php: ' . $answer);
+        }
+        $word = trim($answer['body']);
+        $ok = $answer['status'] === 200 && in_array($word, ['ran', 'upgraded', 'skipped'], true);
+        return new Check('web-cron', $ok, $ok
+            ? 'the cron address ' . $this->url . 'cron.php answers'
+            : 'cron.php answered ' . $answer['status'] . match (true) {
+                str_contains($answer['body'], '<?php') => ' with its source: PHP does not run it (see the web server rules of docs/deploy.md)',
+                $word === 'failed' => ': the run failed; the server log says why',
+                default => '',
+            });
+    }
+
     private function privatePaths(): Check
     {
         $served = [];
@@ -112,7 +133,7 @@ final class WebChecks
     }
 
     /** @return array{status: int, headers: array<string, string>, body: string}|string */
-    private static function get(string $url): array|string
+    private static function get(string $url, int $timeout = 10): array|string
     {
         if (!filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
             return 'allow_url_fopen is off in this PHP, so it cannot fetch the page; check from another computer';
@@ -121,7 +142,7 @@ final class WebChecks
             'method' => 'GET',
             'ignore_errors' => true,
             'follow_location' => 0,
-            'timeout' => 10,
+            'timeout' => $timeout,
             'header' => "User-Agent: bakkit-doctor\r\n",
         ]]);
         $body = @file_get_contents($url, false, $context, 0, 64 * 1024 * 1024);

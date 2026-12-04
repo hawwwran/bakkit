@@ -3,11 +3,12 @@ Bakkit server: installing and upgrading
 
 The server needs PHP 8.5 with the Sodium and PDO SQLite extensions (both
 come with PHP), a directory on a local filesystem that the web server
-does not publish, a cron job every five minutes, and a web server that
-reads .htaccess (Apache, LiteSpeed) or is configured as docs/deploy.md of
-the source describes (nginx). It needs no database server, no root, no
-Composer and no shell of its own: the cron panel of the hosting can run
-the installer once.
+does not publish, a cron job every 15 minutes or more often, and a web
+server that reads .htaccess (Apache, LiteSpeed) or is configured as
+docs/deploy.md of the source describes (nginx). It needs no database
+server, no root, no Composer and no shell of its own: the cron panel of
+the hosting can run the installer once, and a host with only FTP is
+served by the cron address (below).
 
 Use absolute paths below; the examples are for a user "me" whose web
 server publishes /home/me/public_html.
@@ -34,9 +35,13 @@ Installing
    result. It never overwrites a file it did not put there, and never
    replaces config.php.
 
-4. Add the cron job it prints, every five minutes:
+4. Add the cron job it prints, every 15 minutes or more often:
 
      php /home/me/bakkit/cron.php
+
+   or, for a cron panel that calls a URL, the cron address:
+
+     https://example.org/bakkit/cron.php
 
 5. Read config.php: who may have an account, how much they may store and
    how long deleted data is protected are set there. After changing the
@@ -58,6 +63,29 @@ install.php with the same --base and --web-dir. It moves the
 installation to the new release in one step. Devices that are backing up
 meanwhile wait and go on by themselves. The old release can be removed
 afterwards.
+
+Without a shell
+---------------
+
+Upload, in this order, and the next call of the cron address installs:
+
+1. into the base, when it lies below a published directory: a file
+   .htaccess with the line "Require all denied";
+2. this directory into releases/ of the base, as it is;
+3. before the first installation only, into the published directory,
+   the file cron.php that "php bin/cron-stub.php ../../bakkit cron.php"
+   writes on any computer with PHP (the path is the base's, from the
+   published directory: ../../bakkit from /home/me/public_html/bakkit
+   to /home/me/bakkit);
+4. last, a file "next" into the base with this directory's name.
+
+Upload in binary mode: a client that converts line endings changes the
+files, and SHA256SUMS then keeps the release from being installed.
+
+The cron panel then calls https://example.org/bakkit/cron.php. Every file
+is checked against SHA256SUMS first; "next" disappears once the release
+is installed. To apply a change of the accounts in config.php, upload
+"next" again with the name of the release that runs.
 
 Checking
 --------

@@ -29,6 +29,7 @@ final class WebChecksTest extends TestCase
                 'referrer-policy' => 'no-referrer',
             ], 'body' => '<!doctype html>'],
             self::URL . 'wasm/bakkit_wasm_bg.wasm' => ['status' => 200, 'headers' => ['content-type' => 'application/wasm'], 'body' => "\0asm"],
+            self::URL . 'cron.php' => ['status' => 200, 'headers' => [], 'body' => "skipped\n"],
         ];
         $fetch = static fn (string $url): array|string => $answers[$url] ?? ['status' => 404, 'headers' => [], 'body' => ''];
         $outcomes = [];
@@ -41,7 +42,7 @@ final class WebChecksTest extends TestCase
 
     public function testAHostThatFollowsTheRulesPasses(): void
     {
-        self::assertSame(['web-health' => true, 'web-page' => true, 'web-wasm' => true, 'web-private' => true], self::outcomes());
+        self::assertSame(['web-health' => true, 'web-page' => true, 'web-wasm' => true, 'web-cron' => true, 'web-private' => true], self::outcomes());
     }
 
     public function testAMissingRewriteFailsTheApi(): void
@@ -62,6 +63,18 @@ final class WebChecksTest extends TestCase
     {
         $octets = ['status' => 200, 'headers' => ['content-type' => 'application/octet-stream'], 'body' => "\0asm"];
         self::assertFalse(self::outcomes([self::URL . 'wasm/bakkit_wasm_bg.wasm' => $octets])['web-wasm']);
+    }
+
+    public function testACronAddressThatIsNotRunFails(): void
+    {
+        foreach ([
+            ['status' => 200, 'headers' => [], 'body' => "<?php\n// Written by bin/install.php of Bakkit\n"],
+            ['status' => 500, 'headers' => [], 'body' => "failed\n"],
+            ['status' => 404, 'headers' => [], 'body' => ''],
+        ] as $answer) {
+            self::assertFalse(self::outcomes([self::URL . 'cron.php' => $answer])['web-cron'], $answer['body']);
+        }
+        self::assertTrue(self::outcomes([self::URL . 'cron.php' => ['status' => 200, 'headers' => [], 'body' => "ran\n"]])['web-cron']);
     }
 
     public function testAnythingPrivateThatIsServedFails(): void

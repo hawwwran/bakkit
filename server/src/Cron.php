@@ -8,14 +8,18 @@ namespace Bakkit\Server;
  * The periodic job a shared host runs through its cron panel. Each run does a
  * bounded amount of work and exits: there is no daemon and no long-lived
  * worker. A run removes what has expired on its own (challenges, session
- * tokens, rate-limit windows), runs the batches `bin/cron.php` hands it
+ * tokens, rate-limit windows), runs the batches CronJob hands it
  * (the reconciler, lease expiry and, behind the clock guard, retention and
  * the collector) and records that it happened.
  */
 final class Cron
 {
-    /** Cron is expected every few minutes; older than this is reported as stopped. */
-    public const MAX_HEARTBEAT_AGE_SECONDS = 900;
+    /**
+     * Cron is expected every 15 minutes or more often, a common minimum of
+     * hosting panels; older than this, with room for missed runs, is
+     * reported as stopped.
+     */
+    public const MAX_HEARTBEAT_AGE_SECONDS = 3600;
 
     /** @param list<\Closure(): int> $cleanups each removes a bounded batch of expired rows */
     public function __construct(

@@ -23,7 +23,8 @@ survive its own update (P01, P05).
 | desktop | the Flatpak `com.hawwwran.bakkit` in an OSTree repository, branches `stable` and `beta` | `scripts/build-flatpak` |
 
 Nothing else is a release. Neither part downloads or runs code of its own
-after it is installed: the server has no updater, and the program shows
+after it is installed: the server fetches nothing and installs only a
+release its owner put beside it (section 4a), and the program shows
 nothing that replaces itself. Updates of the program come from Flatpak and
 the desktop's software manager; the program never writes into `/app`.
 
@@ -33,7 +34,7 @@ One directory, `bakkit-server-<version>/`:
 
 | What | Holds |
 |---|---|
-| the release | `src/`, `bin/`, `migrations/`, `public/index.php` (the front controller), `config/config.example.php`, `VERSION`, `INSTALL.txt`, `LICENSE` |
+| the release | `src/`, `bin/`, `migrations/`, `public/index.php` (the front controller), `public/cron.php` (the cron address), `config/config.example.php`, `VERSION`, `INSTALL.txt`, `LICENSE`, and `SHA256SUMS` with the hash of every other file |
 | `web/` in it | the recovery page as `scripts/build-web` makes it and the `.htaccess`, which `install.php` copies into the published directory |
 
 The directory is put on the host as it is, below a private directory;
@@ -59,10 +60,13 @@ the examples) and the published directory of the page:
     database/                   the SQLite database (ADR 0015), mode 0700
     releases/<name>/            each release as it was unpacked
     current                     the directory of the release that runs
+    next                        while an upload waits: the name of the release to install (section 4a)
     cron.php, doctor.php,       stubs: the release's tool of that name
     admin.php, migrate.php
+    .htaccess                   denies everything, for a base below a published directory
 ~/public_html/bakkit/           published: the release's web/
     index.php                   stub: the release's front controller
+    cron.php                    stub: the cron address (section 4a)
     .htaccess, index.html, ...
 ```
 
@@ -129,6 +133,56 @@ Migrations never touch a deadline: `eligible_at`, a closure's
 their values, and a configuration read later cannot shorten them (ADR
 0010). Going back to an older release after a migration is not offered;
 the runbook says to back the database up before an upgrade.
+
+### 4a. A host without a shell: the cron address
+
+Some hosts offer FTP and a cron panel that calls a URL, and nothing that
+runs a command. For them the published directory has a second stub,
+`cron.php`, written by `install.php` like `index.php`. Called over HTTP,
+it does two things:
+
+- **A cron run**, the same as `php ~/bakkit/cron.php`. The address takes
+  no input and answers one word: `ran`, `upgraded`, `skipped` or
+  `failed`. Why a run failed goes to the server's log. Anyone may call
+  it: a run does only what the next scheduled run would do, at most once
+  a minute whoever calls, and one run at a time; calls in between answer
+  `skipped`. An early run moves no deadline: every deadline is measured
+  by the server's clock (ADR 0010), not by the runs. A side effect is
+  that anyone who calls the address keeps the heartbeat fresh that
+  `doctor` checks; the panel's job can be missing without the check
+  noticing.
+- **An installation that the owner asked for.** The owner uploads a
+  release into `releases/<name>/` and then the file `next`, which holds
+  `<name>`, last. While `next` names a release, the stub runs it instead
+  of the one `current` names, which reports a `next` that names nothing
+  it can run. Before anything else it checks every file
+  against the release's `SHA256SUMS`, which `scripts/build-server-zip`
+  writes, so an upload that stopped half-way is not installed. The check
+  runs in the uploaded release itself: it catches an upload cut short,
+  not one changed on purpose, which needs the FTP password anyway. It then
+  does what `install.php` does (section 3 and 4: the same code), removes
+  `next` and runs cron. A failed check or step leaves `next` where it is
+  and answers `failed`, and every call tries again; meanwhile cron does
+  not run, which `doctor` reports. An installation by `install.php` from
+  a shell removes a `next` that waits, so that an older upload is not
+  installed over it.
+
+The first installation goes the same way. Before it, nothing in the
+published directory knows the base, so the owner uploads the stub once,
+made by `php bin/cron-stub.php ../../bakkit` with the path of the base
+relative to the published directory (here from `~/public_html/bakkit` to
+`~/bakkit`). Asking for the release that runs
+again in `next` finishes its installation once more, which is how a
+change of `accounts` in `config.php` is applied without a shell.
+
+When the base itself lies below a directory the web server publishes, as
+on hosts whose FTP root is reachable over HTTP, nothing in it may be
+served. The installer writes a `.htaccess` with `Require all denied` into
+the base. The owner uploads it before anything else, because the release
+files arrive before the first installation.
+
+`doctor --url` calls the address (check `web-cron`), so that a web server
+that hands out the stub's source instead of running it is noticed.
 
 ### 5. The Flatpak
 
@@ -215,8 +269,8 @@ itself. A refusal changes nothing else: the program runs while it is open.
   and nothing else.
 - A stand-in for shared hosting (`dev/standin`): Apache 2.4 reading
   `.htaccess`, PHP-FPM behind FastCGI as the observed host runs it, and a
-  cron command, every one of them as the unprivileged user that owns
-  the home directory, in pinned images. The ZIP is unpacked into the home
+  cron panel that calls the cron address, every one of them as the
+  unprivileged user that owns the home directory, in pinned images. The ZIP is unpacked into the home
   directory and installed by its `install.php` into a subdirectory of
   `public_html`. Against it the command line claims, backs up, restores,
   removes, recalls, closes and cancels, and `doctor --url` passes; no
@@ -231,6 +285,13 @@ itself. A refusal changes nothing else: the program runs while it is open.
   again completes; everything restores, and the versions from before,
   deadlines included, are unchanged. The state an older build of the
   program wrote is read by the new one (P05).
+- Without a shell (section 4a): the release, the stub `bin/cron-stub.php`
+  made and `next` are put into the stand-in as an upload does, and the
+  stand-in's cron panel installs it through the cron address. An alias
+  written into `config.php` is applied by asking for the running release
+  again; a release with a file that differs from its `SHA256SUMS` is not
+  installed; an upgrade to a release with one more migration keeps every
+  version and restores equal.
 - The Flatpak is built without network into a repository signed with a
   throwaway key, on both branches. The verifier installs both branches from
   that repository into its own installation, compares the permissions with
