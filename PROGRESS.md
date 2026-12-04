@@ -3,7 +3,7 @@
 Short and current: what is done, how it was verified, what blocks, what is
 next. Details per milestone are in `docs/evidence/`.
 
-## Status on 2026-12-03
+## Status on 2026-12-04
 
 | Milestone | State |
 |---|---|
@@ -13,8 +13,9 @@ next. Details per milestone are in `docs/evidence/`.
 | M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). Q08, Q10 and Q12 are finished in M4 |
 | M4 History and protected deletion | Automated checks pass (41/41, the 37 of M0 to M3 included). Automatic pruning is implemented and off until gate G1 is settled. The browser halves of D11 and A14 are carried to M7, the agent's half of D16 to M5 |
 | M5 Background agent | Automated checks pass (45/45, the 41 of M0 to M4 included). The check with the real keyring (M5-KEYRING) is the owner's. Choosing folders, notifications and restore in a window are M6 |
-| M6 Desktop UX | Next |
-| M7 to M9 | Not started |
+| M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
+| M7 Browser recovery and account exit | Next |
+| M8, M9 | Not started |
 
 ## Plan and where it stands
 
@@ -49,23 +50,27 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] `bakkit-desktop --background` and `--setup`, `bakkit agent` commands
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: M5-KEYRING, the agent with the real keyring (docs/evidence/M5.md)
-- [ ] **M6 Desktop UX** (B01 to B03, P02, P03)
-  - [ ] ADR 0012: the window and the agent in one process; what needs the recovery words; tray, notifications, close and quit
+- [x] **M6 Desktop UX** (B01 to B03, P02, P03; automated part)
+  - [x] ADR 0012: the window and the agent in one process; what needs the recovery words; keyboard; tray, notifications, close and quit
   - [x] agent as a service: own thread, status and progress readable while a round runs, pause and quit take effect inside a round
-  - [ ] design tokens (light, dark), typography, spacing; navigation shell with the footer and the issue banner; 820x600
-  - [ ] strings in one place, English and Czech
-  - [ ] onboarding: server and alias, create with the words shown and confirmed, recover access, first folders
-  - [ ] Overview: status card, capacity, folders, recent activity, banners for pending deletion and closure
-  - [ ] Folders: add through the file chooser, remove, unavailable, confirm empty
-  - [ ] Restore: browse the tree and the versions, restore to a new place; deleted files through a filter
-  - [ ] Pending deletion: list with deadlines, recall and release with the recovery words
-  - [ ] Activity: issues with problems/all, action per issue
-  - [ ] Settings: connection, backup, history and protection (read-only policy), security, appearance, about
-  - [ ] tray icon with states, menu, notifications; closing the window keeps the agent, Quit ends it, second start shows the window (F07)
-  - [ ] icon exports and the symbolic tray icon (B01 to B03)
-  - [ ] screenshots of every state from a headless render, light and dark, 100 and 200 percent; keyboard walk
-  - [ ] verifier steps, evidence, review, commit
-  - [ ] owner: real-session checks on GNOME, Cinnamon and KDE (P02, P03, B03), screen reader (G9)
+  - [x] design tokens (light, dark), typography, spacing; navigation shell with the footer and the issue banner; 820x600
+  - [x] strings in one place, English and Czech
+  - [x] onboarding: server and alias, create with the words shown and confirmed, recover access, first folders
+  - [x] Overview: status card, capacity, folders, recent activity, banners for pending deletion and closure
+  - [x] Folders: add through the file chooser, remove, unavailable, confirm empty
+  - [x] Restore: browse the tree and the versions, restore to a new place; deleted files through a filter
+  - [x] Pending deletion: list with deadlines, recall and release with the recovery words
+  - [x] Activity: issues with problems/all, action per issue
+  - [x] Settings: connection, backup, history and protection (read-only policy), security, appearance, about
+  - [x] account closure and its cancellation from the window; reading with the words while a closure is pending
+  - [x] keyboard: every control a stop for Tab, focus ring, dialogs keep the focus, Escape cancels
+  - [x] tray icon with states, menu, notifications; closing the window keeps the agent, Quit ends it, second start shows the window (F07)
+  - [x] icon exports and the symbolic tray icons (B01, B02, the automated part of B03); desktop entry
+  - [x] screenshots of every state from a headless render, light and dark, 100 and 200 percent; keyboard walk
+  - [x] the whole flow against the live server without a terminal; the built program on a virtual display and on a bus of its own
+  - [x] verifier steps, evidence, review, commit
+  - [ ] owner: real-session checks on GNOME, Cinnamon and KDE (P02, B03), the portal's folder grant (P03), screen reader (G9): docs/evidence/M6.md
+  - [ ] not in the agent yet, so not in the window: exclusions, bandwidth cap, start at login (M8 brings the last with the package)
 - [ ] **M7 Browser recovery and account exit** (W01 to W12)
 - [ ] **M8 Distribution and actual hosting** (P01 to P07)
 - [ ] **M9 Release candidate**
@@ -263,12 +268,68 @@ Open for the owner (none of it blocks M6):
   remembering the device number of every directory; say if version 1
   should have it.
 
+## M6
+
+Verified with:
+
+```
+scripts/verify --milestone M6 --automated-only   # 53 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence, the checks, the screenshots and the steps for the owner's
+checks: [docs/evidence/M6.md](docs/evidence/M6.md). Design:
+[ADR 0012](docs/adr/0012-desktop-window.md).
+
+What works: `bakkit-desktop` opens a window in which a device is set up
+(a free account with its recovery words shown and asked back, or an
+account that has backups with the words typed), folders are chosen, the
+state and every problem are shown with the one action that deals with
+them, files and older versions are restored without overwriting anything,
+versions are removed, recalled and released, the account is closed and
+the closure cancelled. The agent runs in the same process: closing the
+window leaves it backing up, Quit ends it, a second start shows the
+window. Outside the window there is a tray item with an icon per state
+and a menu, and notifications for what needs the owner.
+
+Run `20261204T011647Z`, after three rounds of `/code-review medium` whose
+findings are listed in the evidence ("Found while it was built").
+
+How it was verified without the owner's desktop: every state drawn
+without a display in three sizes, dark and Czech, with its words and its
+main action checked; the window's rules as plain functions; the whole
+flow pressed through against the real PHP server; the tray item and the
+notifications on a bus of the test's own with a stand-in host and portal;
+the built program on a virtual display with real key presses.
+
+Decisions taken without asking, all reversible:
+
+- The window's own controls for the keyboard, because Iced's buttons take
+  no focus. No screen reader: Iced 0.14 has no accessibility tree. This
+  is gate G9 and the owner's call.
+- Management operations ask for the recovery words each time and forget
+  them; a pending closure makes reading ask for them too, once per run.
+- Versions waiting to be removed are one notification and do not change
+  the tray's icon; a closure, lost access, a full quota, damage and a
+  failure are told with high priority.
+- Quit in the tray's menu quits without asking.
+- `packaging/linux/install-user` installs for one user below `~/.local`
+  for the session checks. The Flatpak is M8.
+
+Open for the owner (none of it blocks M7):
+
+- The five `M6-*` checks, and with them a look at the window itself:
+  wording, layout and the tray icons are a first version made to the
+  letter of DESIGN.md, not yet seen by the person who has to like them.
+- Gate G9: version 1 without a screen reader, or a GTK4 window.
+- What was told by a notification is remembered for one run of the
+  program: something that still holds at the next start is told again.
+- M5-KEYRING, gate G1 and the M0 checks, as before.
+
 ## Next step
 
-M6, the desktop application (B01 to B03, P02, P03): the window on top of
-the agent that M5 runs, with setup, folder selection, the state and the
-issues, pending deletions with recall, restore, and the tray or its
-fallback. Gates G4 (portals) and G9 (accessibility) touch it.
+M7, browser recovery and account exit (W01 to W12): the web application
+that restores without the desktop client, from the recovery words, and
+the export that A10, A14 and D11 still wait for.
 
 ## Resuming
 

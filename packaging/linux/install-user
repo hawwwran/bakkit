@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Puts a built Bakkit where a desktop session finds it, for one user and
+# without root: the program, the launcher's entry, the icon and the tray
+# icons, below ~/.local (or XDG_DATA_HOME and XDG_BIN_HOME).
+#
+#   packaging/linux/install-user [--profile debug|release] [--loopback-http]
+#   packaging/linux/install-user --remove
+#
+# --loopback-http makes the launcher start Bakkit with
+# --allow-loopback-http, for a development server on this computer.
+#
+# This is for trying Bakkit in a real session before there is a package
+# (M8). It starts nothing and changes no setting; Bakkit's own state in
+# ~/.local/state/bakkit is not touched by either direction.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+ID=com.hawwwran.bakkit
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
+ENTRY="$DATA/applications/$ID.desktop"
+SIZES=(512 256 128 64 32)
+
+refresh() {
+    command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/applications" || true
+    # Only a theme directory that has a cache needs it rebuilt.
+    if [[ -e "$DATA/icons/hicolor/icon-theme.cache" ]] && command -v gtk-update-icon-cache >/dev/null; then
+        gtk-update-icon-cache --quiet "$DATA/icons/hicolor" || true
+    fi
+}
+
+remove() {
+    local size
+    rm -f "$BIN/bakkit-desktop" "$BIN/bakkit" "$ENTRY"
+    for size in "${SIZES[@]}"; do
+        rm -f "$DATA/icons/hicolor/${size}x${size}/apps/$ID.png"
+    done
+    rm -f "$DATA/icons/hicolor/symbolic/apps/$ID"-*-symbolic.svg
+    refresh
+    echo "removed; the state in ${XDG_STATE_HOME:-$HOME/.local/state}/bakkit was left alone"
+}
+
+install_all() {
+    local profile="$1" options="$2" size
+    local built="target/$profile"
+    [[ -x "$built/bakkit-desktop" && -x "$built/bakkit" ]] || {
+        echo "install-user: build first: cargo build -j 2 -p bakkit-desktop -p bakkit-cli$([[ "$profile" == release ]] && echo ' --release')" >&2
+        exit 1
+    }
+    install -Dm755 "$built/bakkit-desktop" "$BIN/bakkit-desktop"
+    install -Dm755 "$built/bakkit" "$BIN/bakkit"
+    # The launcher does not search ~/.local/bin on every desktop.
+    mkdir -p "$(dirname "$ENTRY")"
+    sed "s|^Exec=bakkit-desktop\$|Exec=$BIN/bakkit-desktop$options|" "packaging/linux/$ID.desktop" >"$ENTRY"
+    for size in "${SIZES[@]}"; do
+        install -Dm644 "assets/icons/bakkit-$size.png" "$DATA/icons/hicolor/${size}x${size}/apps/$ID.png"
+    done
+    install -Dm644 -t "$DATA/icons/hicolor/symbolic/apps" assets/tray/"$ID"-*-symbolic.svg
+    refresh
+    echo "installed: $BIN/bakkit-desktop, $ENTRY"
+}
+
+if [[ "${1:-}" == --remove && $# -eq 1 ]]; then
+    remove
+    exit
+fi
+PROFILE=debug
+OPTIONS=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --profile) PROFILE="${2:?debug or release}"; shift 2 ;;
+        --loopback-http) OPTIONS=" --allow-loopback-http"; shift ;;
+        *) sed -n '3,16p' "$0" >&2; exit 2 ;;
+    esac
+done
+install_all "$PROFILE" "$OPTIONS"

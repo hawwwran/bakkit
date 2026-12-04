@@ -9,13 +9,17 @@ AGPL-3.0-or-later.
 exist as a tested library; the server has accounts, sessions, device keys,
 uploads with signed commits, quota and a reconciler, and removes a version
 or a closed account only after a delay of 14 to 30 days in which the owner
-can take the removal back; and the command line can claim an account, back a
-directory up, restore it on another machine from the recovery words and run
-the owner's operations. Automatic thinning of old versions is implemented
-and switched off until its windows are confirmed
-([docs/gates.md](docs/gates.md), G1). There is no background agent and no
-user interface, so this is not ready to be the backup of a real machine. [PROGRESS.md](PROGRESS.md) says what exists, what
-was verified and what is next.
+can take the removal back. On the desktop there is a background agent that
+backs selected folders up as they change, and a window on top of it for
+setting a device up, choosing folders, seeing what is and is not backed up,
+restoring, and reviewing or taking back removals, with a tray icon and
+notifications. Automatic thinning of old versions is implemented and
+switched off until its windows are confirmed
+([docs/gates.md](docs/gates.md), G1). There is no package, no browser
+recovery yet, and the window has not been checked in real desktop sessions
+or by its owner, so this is not ready to be the backup of a real machine.
+[PROGRESS.md](PROGRESS.md) says what exists, what was verified and what is
+next.
 
 ## Where things are
 
@@ -27,14 +31,17 @@ was verified and what is next.
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM, MariaDB, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
-| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe` |
+| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `export-icons`, `x11-close-request` |
+| `assets/` | The approved icon, its PNG exports and the tray icons |
 | `docs/` | ADRs, gates, MUST checklist, traceability, API draft, evidence |
 | `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
+| `packaging/linux/` | The launcher's desktop entry and a per-user install script |
 
 ## Working on it
 
 Prerequisites: Docker with Compose, rustup, Node.js with npm, PHP with
-Composer, Python 3, curl, jq, `dbus-daemon` and Google Chrome. rustup installs the pinned
+Composer, Python 3, curl, jq, `dbus-daemon`, `busctl`, ImageMagick, `desktop-file-validate`,
+Xvfb, xdotool and Google Chrome. rustup installs the pinned
 toolchain from `rust-toolchain.toml` on first use.
 
 ```bash
@@ -42,7 +49,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M5 --automated-only   # every automated check up to M5
+scripts/verify --milestone M6 --automated-only   # every automated check up to M6
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```
@@ -80,6 +87,21 @@ bakkit agent add-root ~/some/directory
 bakkit agent status                      # state, folders, what is waiting, what it has to say
 bakkit agent quit
 ```
+
+Without `--background` the same program opens its window
+([ADR 0012](docs/adr/0012-desktop-window.md)), and everything above is done
+in it instead: setup, folders, restore, removals and their recall. Closing
+the window leaves Bakkit backing up; Quit, in Settings and in the tray's
+menu, ends it. A second start shows the window of the first.
+
+```bash
+bakkit-desktop --allow-loopback-http     # the window; the flag only for a server on this computer
+packaging/linux/install-user             # launcher entry and icons below ~/.local, for trying it in a session
+```
+
+The window is usable from the keyboard alone. It is not usable with a
+screen reader: the toolkit has no support for one yet
+([docs/gates.md](docs/gates.md), G9).
 
 Its state is in `$XDG_STATE_HOME/bakkit`. A folder that is missing, empty
 or unreadable is reported and records no deletion until `bakkit agent

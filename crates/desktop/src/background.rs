@@ -1,44 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The application without its window: the background agent as a process,
-//! and setting a device up from a terminal. The window of M6 runs the same
-//! agent in the same process; until then this is how Bakkit runs.
+//! Setting a device up from a terminal, for a session without a display.
+//! The window does the same from its first screen.
 
 use std::error::Error;
 use std::io::{self, Read, Write};
 
-use bakkit_agent::agent::{
-    self, ControlError, HostError, InstanceLock, Request, SecretSource, Server, StateDir, Timing,
-};
-use bakkit_agent::{AccountClient, LoopbackHttp, ServerUrl, fetch_capabilities};
-use bakkit_core::{OsRandom, REPOSITORY_FORMAT_VERSION, RecoverySecret};
+use bakkit_agent::LoopbackHttp;
+use bakkit_agent::agent::{self, HostError, InstanceLock, SecretSource, Server, StateDir};
+use bakkit_core::{OsRandom, RecoverySecret};
 use bakkit_platform_linux::PortalSecret;
 
 type Outcome = Result<(), Box<dyn Error>>;
 
 fn state_directory() -> Result<StateDir, Box<dyn Error>> {
     StateDir::from_environment().ok_or_else(|| "neither XDG_STATE_HOME nor HOME is set".into())
-}
-
-/// Runs the agent until it is told to quit. A second start asks the first
-/// to show itself and ends.
-pub fn run() -> Outcome {
-    let directory = state_directory()?;
-    match agent::run(
-        directory.clone(),
-        Box::new(PortalSecret),
-        Timing::default(),
-        || {},
-    ) {
-        Err(HostError::AlreadyRunning) => {
-            match agent::request(&directory, &Request::Activate) {
-                Ok(_) | Err(ControlError::Host(HostError::AlreadyRunning)) => {}
-                Err(error) => return Err(error.into()),
-            }
-            eprintln!("Bakkit is running already.");
-            Ok(())
-        }
-        outcome => Ok(outcome?),
-    }
 }
 
 /// Makes this device a device of the account: claims an account nobody has
@@ -79,10 +54,7 @@ pub fn set_up(arguments: &[String]) -> Outcome {
     } else {
         LoopbackHttp::Refuse
     };
-    let server_url = ServerUrl::parse(url, loopback)?;
-    let capabilities = fetch_capabilities(&server_url)?;
-    capabilities.check_compatible(REPOSITORY_FORMAT_VERSION)?;
-    let accounts = AccountClient::new(server_url, capabilities.server_id.parse()?);
+    let accounts = agent::open_server(url, loopback, None)?;
     let server = Server {
         accounts: &accounts,
         url,

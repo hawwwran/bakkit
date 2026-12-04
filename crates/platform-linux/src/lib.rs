@@ -4,9 +4,15 @@
 //! through this one, so a later platform gets its own crate beside it instead
 //! of `cfg` branches spread across the UI and the agent.
 
+mod chooser;
 mod keyring;
+mod notify;
+mod tray;
 
+pub use chooser::{choose_folder, path_from_file_uri};
 pub use keyring::PortalSecret;
+pub use notify::{Notice, Notifier};
+pub use tray::{Tray, TrayEntry, TrayIcon, TrayLook};
 
 /// Reverse-DNS application ID: the Flatpak ID, the `.desktop` and icon file
 /// name, the Wayland `app_id` and the D-Bus name all derive from it.

@@ -1,70 +1,62 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Bakkit desktop application. Iced draws its own widgets: there is no webview
-//! and no GTK here. Retention rules and cryptography live in the agent and the
-//! core; this crate only presents their state.
+//! Bakkit as a process: the window, the agent it carries, and the two
+//! ways of starting without a window.
 
 mod background;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use bakkit_platform_linux::APP_ID;
-use iced::widget::{column, container, text};
-use iced::window;
-use iced::{Element, Fill};
-
-/// DESIGN.md: default desktop window 1100x740.
-const DEFAULT_WINDOW_SIZE: (f32, f32) = (1100.0, 740.0);
-
-struct Desktop;
-
-/// No interaction exists yet, so no message can be constructed.
-#[derive(Debug, Clone)]
-enum Message {}
-
-impl Desktop {
-    fn update(&mut self, message: Message) {
-        match message {}
-    }
-
-    fn view(&self) -> Element<'_, Message> {
-        container(
-            column![
-                text("Bakkit").size(26),
-                text("Not set up yet. This build cannot back up files."),
-            ]
-            .spacing(12),
-        )
-        .center(Fill)
-        .into()
-    }
-}
+use bakkit_agent::LoopbackHttp;
+use bakkit_agent::agent::{self, ControlError, HostError, Request, StateDir, Timing};
+use bakkit_desktop::app::{self, Signals};
+use bakkit_desktop::backend::Backend;
+use bakkit_desktop::presence::Presence;
+use bakkit_platform_linux::PortalSecret;
 
 const USAGE: &str = "\
 Usage:
-  bakkit-desktop
-      Open the window.
-  bakkit-desktop --background
-      Run the background agent without a window, until `bakkit agent quit`.
+  bakkit-desktop [--allow-loopback-http]
+      Open the window. Closing it leaves Bakkit backing up; Quit, in
+      Settings, ends it. Started a second time, shows the first.
+  bakkit-desktop --background [--allow-loopback-http]
+      The same without the window, which opens when Bakkit is started
+      again. Ends with Quit or `bakkit agent quit`.
   bakkit-desktop --setup [--alias <name>] [--allow-loopback-http] <server-url>
-      Set this device up. For an account nobody has claimed, prints the 24
-      recovery words, once; for an existing account, reads them from
-      standard input. Needs the desktop's keyring: the device's keys are
-      kept nowhere else.
-  bakkit-desktop --version";
+      Set this device up from a terminal. For an account nobody has
+      claimed, prints the 24 recovery words, once; for an existing
+      account, reads them from standard input. Needs the desktop's
+      keyring: the device's keys are kept nowhere else.
+  bakkit-desktop --version
+
+  --allow-loopback-http is for development: it lets a server on this
+  computer be reached without TLS.";
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match arguments.first().map(String::as_str) {
-        None => return window(),
         Some("--version") => {
             println!("bakkit-desktop {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
-        Some("--background") if arguments.len() == 1 => background::run(),
         Some("--setup") => background::set_up(&arguments[1..]),
-        Some(_) => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
+        _ => {
+            let mut flag = |name: &str| {
+                let before = arguments.len();
+                arguments.retain(|argument| argument != name);
+                arguments.len() != before
+            };
+            let background = flag("--background");
+            let loopback_http = if flag("--allow-loopback-http") {
+                LoopbackHttp::Allow
+            } else {
+                LoopbackHttp::Refuse
+            };
+            if !arguments.is_empty() {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+            run(background, loopback_http)
         }
     };
     match outcome {
@@ -76,26 +68,81 @@ fn main() -> ExitCode {
     }
 }
 
-fn window() -> ExitCode {
-    match open_window() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
+fn run(background: bool, loopback_http: LoopbackHttp) -> Result<(), Box<dyn std::error::Error>> {
+    let directory = StateDir::from_environment().ok_or("neither XDG_STATE_HOME nor HOME is set")?;
+    let signals = Arc::new(Signals::default());
+    let started = Backend::start(
+        directory.clone(),
+        Arc::new(|| Box::new(PortalSecret)),
+        Timing::default(),
+        loopback_http,
+        Arc::new({
+            let signals = Arc::clone(&signals);
+            move |signal| signals.notify(signal)
+        }),
+    );
+    let backend = match started {
+        Ok(backend) => Arc::new(backend),
+        Err(HostError::AlreadyRunning) => {
+            // The first one shows itself; this one is done.
+            match agent::request(&directory, &Request::Activate) {
+                Ok(_) | Err(ControlError::Host(HostError::AlreadyRunning)) => {}
+                Err(error) => return Err(error.into()),
+            }
+            eprintln!("Bakkit is running already.");
+            return Ok(());
         }
+        Err(error) => return Err(error.into()),
+    };
+    // The tray and the notifications belong to the process, not to the
+    // window: they are there before it and after it.
+    let presence = Presence::start(Arc::clone(&backend), Arc::clone(&signals));
+    let mut show = !background;
+    // The event loop of a process can be made once: after it failed or
+    // crashed, this process has an agent and no way to a window.
+    let mut window_lost = false;
+    loop {
+        if !show {
+            // No connection to a display is made before a window is
+            // asked for: a session without one runs the agent all the
+            // same.
+            signals.wait();
+            if backend.ended() {
+                break;
+            }
+            if !signals.take_activate() {
+                continue;
+            }
+            if window_lost {
+                eprintln!(
+                    "bakkit: this process cannot show a window any more; backups go on. \
+                     Quit it (bakkit agent quit) and start Bakkit again for the window."
+                );
+                continue;
+            }
+        }
+        // A crash of the window is not the end of the backups: the
+        // agent's thread knows nothing of it.
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app::run(Arc::clone(&backend), Arc::clone(&signals), true)
+        }));
+        match ran {
+            // Quit, or the agent ended and took the window with it.
+            Ok(Ok(())) => break,
+            Ok(Err(error)) if background => {
+                eprintln!("bakkit: the window could not be opened: {error}");
+            }
+            Ok(Err(error)) => {
+                presence.stop();
+                backend.stop();
+                return Err(error.into());
+            }
+            Err(_) => eprintln!("bakkit: the window ended unexpectedly; backups go on."),
+        }
+        show = false;
+        window_lost = true;
     }
-}
-
-fn open_window() -> iced::Result {
-    iced::application(|| Desktop, Desktop::update, Desktop::view)
-        .title("Bakkit")
-        .window(window::Settings {
-            size: DEFAULT_WINDOW_SIZE.into(),
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: APP_ID.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .run()
+    presence.stop();
+    backend.stop();
+    Ok(())
 }

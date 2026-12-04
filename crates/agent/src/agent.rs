@@ -6,6 +6,7 @@
 //! the time and does one bounded round of work. [`host`] runs it as the one
 //! agent of a user's session and answers the control socket.
 
+mod access;
 mod control;
 mod engine;
 mod host;
@@ -26,8 +27,9 @@ use bakkit_core::{AccountId, REPOSITORY_FORMAT_VERSION, Repository, RepositoryId
 use bakkit_protocol::{AccountState, Credential, Role, Scope};
 use serde::{Deserialize, Serialize};
 
+pub use access::{AccessError, DeviceAccess};
 pub use control::{ControlError, Request, Response, request};
-pub use engine::Timing;
+pub use engine::{Timing, issue};
 pub use host::{HostError, InstanceLock, Service, run, serve};
 pub use keys::{AccountRecord, KeyError, NoSecret, SecretSource, StateDir};
 pub use local_state::{Issue, StateError};
@@ -41,7 +43,7 @@ use crate::connection::Connection;
 use crate::http::{FetchError, fetch_capabilities};
 use crate::server_url::{LoopbackHttp, ServerUrl};
 use crate::upload::RepositoryIdentity;
-use engine::{Engine, Link, Scan, Trouble, issue};
+use engine::{Engine, Link, Scan, Trouble};
 use local_state::LocalState;
 use watch::{Change, Watcher};
 
@@ -99,6 +101,9 @@ impl fmt::Display for AgentState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RootStatus {
+    /// The root's ID as the server's records name it, in hex.
+    #[serde(default)]
+    pub id: String,
     pub path: String,
     pub files: u64,
     pub waiting_for_rescan: bool,
@@ -128,6 +133,10 @@ pub struct Status {
     /// Unix seconds of the server's clock.
     pub next_removal_at: Option<i64>,
     pub issues: Vec<Issue>,
+    /// Whether the keyring gave the agent its keys. Until it has, whoever
+    /// else asks the keyring puts a second prompt on the screen.
+    #[serde(default)]
+    pub keys_open: bool,
     /// The file being read at this moment. Only a running agent's own
     /// process knows.
     #[serde(default)]
@@ -319,6 +328,11 @@ impl Agent {
         Ok(wake.min(self.next_rescan_at))
     }
 
+    /// Which account this device backs up to, once it is set up.
+    pub fn account(&self) -> Result<Option<AccountRecord>, AgentError> {
+        Ok(AccountRecord::load(&self.engine.state)?)
+    }
+
     /// What the agent is reading right now, and the way to interrupt it,
     /// for another thread.
     pub fn activity(&self) -> Activity {
@@ -437,7 +451,7 @@ impl Agent {
             return Ok(());
         }
         if self.accounts.is_none() {
-            match server_of(account) {
+            match connect_server(account) {
                 Ok(accounts) => self.accounts = Some(accounts),
                 Err(reason) => {
                     self.go_offline(reason, now);
@@ -531,7 +545,7 @@ impl Agent {
         // An agent that was started with the answer of an earlier run has
         // not talked to the server yet.
         if self.accounts.is_none() {
-            match server_of(account) {
+            match connect_server(account) {
                 Ok(accounts) => self.accounts = Some(accounts),
                 Err(reason) => {
                     self.go_offline(reason, now);
@@ -631,8 +645,22 @@ impl Agent {
     /// Look at everything now. Also ends the wait before a locked keyring
     /// is asked again: the user is there.
     pub fn request_rescan(&mut self) -> Result<(), AgentError> {
+        // Asked for by a person: the keyring, the server and the state of
+        // the account are tried now, not when their pauses end.
         self.unlock_retry_at = 0;
+        self.wait_until = 0;
+        self.check_account_now();
         Ok(self.engine.state.set_rescan_everywhere()?)
+    }
+
+    /// The next round asks the server about the account instead of
+    /// waiting for the quarter of an hour to pass: something was just
+    /// changed there from this computer.
+    pub fn check_account_now(&mut self) {
+        self.next_lifecycle_at = 0;
+        if let Some(offline) = &mut self.offline {
+            offline.retry_at = 0;
+        }
     }
 
     /// Takes a notice the user has read out of the list. An issue whose
@@ -674,6 +702,7 @@ impl Agent {
         let mut roots = Vec::new();
         for root in state.roots()? {
             roots.push(RootStatus {
+                id: root.root_id.to_string(),
                 files: state.count_files(root.root_id)?,
                 waiting_for_rescan: root.rescan,
                 unavailable: self.engine.unavailable(&root)?,
@@ -746,6 +775,7 @@ impl Agent {
             pending_versions: state.integer("pending_versions")?.unwrap_or(0) as u64,
             next_removal_at: state.integer("next_removal_at")?,
             issues,
+            keys_open: self.unlocked.is_some(),
             working_on: self.engine.activity.working_on(),
         })
     }
@@ -753,23 +783,32 @@ impl Agent {
 
 /// Asks the server who it is. It has to be the server the device was set
 /// up with: a session's signature is made for that one.
-fn server_of(account: &AccountRecord) -> Result<AccountClient, String> {
+pub fn connect_server(account: &AccountRecord) -> Result<AccountClient, String> {
     let loopback = if account.allow_loopback_http {
         LoopbackHttp::Allow
     } else {
         LoopbackHttp::Refuse
     };
-    let server =
-        ServerUrl::parse(&account.server_url, loopback).map_err(|error| error.to_string())?;
+    open_server(&account.server_url, loopback, Some(&account.server_id))
+}
+
+/// A Bakkit server at `url` that this version can talk to. Plain HTTP is
+/// taken for this computer's own addresses only, and only when allowed.
+/// With `expected`, it has to be the server of that identity.
+pub fn open_server(
+    url: &str,
+    loopback: LoopbackHttp,
+    expected: Option<&str>,
+) -> Result<AccountClient, String> {
+    let server = ServerUrl::parse(url.trim(), loopback).map_err(|error| error.to_string())?;
     let capabilities =
         fetch_capabilities(&server).map_err(|error: FetchError| error.to_string())?;
     capabilities
         .check_compatible(REPOSITORY_FORMAT_VERSION)
         .map_err(|error| error.to_string())?;
-    if capabilities.server_id != account.server_id {
+    if expected.is_some_and(|expected| capabilities.server_id != expected) {
         return Err(format!(
-            "{} is another server than the one this device was set up with",
-            account.server_url
+            "{url} is another server than the one this device was set up with"
         ));
     }
     let server_id = capabilities

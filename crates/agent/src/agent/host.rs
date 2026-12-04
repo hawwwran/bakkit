@@ -19,7 +19,7 @@ use rustix::pipe::{PipeFlags, pipe_with};
 
 use super::control::{self, Request, Response, Then};
 use super::engine::Timing;
-use super::keys::{NoSecret, SecretSource, StateDir};
+use super::keys::{AccountRecord, NoSecret, SecretSource, StateDir};
 use super::{Activity, Agent, AgentError, Status};
 
 /// The longest a request line may be; a path is at most 4096 bytes.
@@ -86,6 +86,9 @@ pub struct Service {
 
 /// What the agent's thread shares with the others.
 struct Board {
+    /// Set when the service starts: setting a device up happens while
+    /// no service runs.
+    account: Option<AccountRecord>,
     status: Mutex<Status>,
     activity: Activity,
     requests: Mutex<mpsc::Sender<Asked>>,
@@ -131,6 +134,7 @@ impl Service {
         let (ended, ends) = pipe_with(flags).map_err(|error| HostError::Io(error.into()))?;
         let (requests, asked) = mpsc::channel();
         let board = Arc::new(Board {
+            account: agent.account().map_err(HostError::Agent)?,
             status: Mutex::new(agent.status().map_err(HostError::Agent)?),
             activity: agent.activity(),
             requests: Mutex::new(requests),
@@ -155,6 +159,11 @@ impl Service {
             thread: Mutex::new(Some(thread)),
             _lock: lock,
         })
+    }
+
+    /// The account this device backs up to; `None` before it is set up.
+    pub fn account(&self) -> Option<&AccountRecord> {
+        self.board.account.as_ref()
     }
 
     /// The agent's state as of its last round, with what it is reading at

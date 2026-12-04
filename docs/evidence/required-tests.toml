@@ -4,8 +4,8 @@
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
 # test stands for. `package` is a Rust crate, or "server" for a PHPUnit test
 # named `Class::method`. The tests in crates/agent/tests/account_flows.rs,
-# storage_flows.rs and agent_flows.rs run against the live stack of the
-# verification run.
+# storage_flows.rs and agent_flows.rs, and in crates/desktop/tests/window_flows.rs,
+# run against the live stack of the verification run.
 
 [[test]]
 acceptance = "C01"
@@ -1518,3 +1518,303 @@ acceptance = "C10"
 milestone = "M5"
 package = "bakkit-agent"
 name = "agent::keys::tests::a_vault_that_was_replaced_can_be_put_back"
+
+[[test]]
+acceptance = "M6 flow without a terminal"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "a_backup_is_set_up_restored_managed_and_closed_from_the_window"
+
+[[test]]
+acceptance = "M6 screens"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "every_state_is_drawn_with_its_words_and_its_action_inside_the_window"
+
+[[test]]
+acceptance = "M6 screens"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "theme::tests::every_pair_in_use_meets_the_contrast_the_design_asks_for"
+
+[[test]]
+acceptance = "M6 screens"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "facts::tests::every_sentence_exists_in_both_languages"
+
+[[test]]
+acceptance = "M6 keyboard"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "tab_walks_the_fields_and_buttons_in_order_and_enter_presses"
+
+[[test]]
+acceptance = "M6 keyboard"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "a_disabled_button_is_passed_by"
+
+[[test]]
+acceptance = "M6 keyboard"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "under_a_dialog_nothing_takes_the_focus_and_escape_leaves_it"
+
+[[test]]
+acceptance = "M6 keyboard"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "the_control_that_gets_the_focus_is_scrolled_into_sight"
+
+[[test]]
+acceptance = "M6 keyboard"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "a_click_takes_the_focus_ring_away_and_still_presses"
+
+[[test]]
+acceptance = "M6 what the screens say"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "facts::tests::backed_up_is_only_said_when_it_is_true_of_every_folder"
+
+[[test]]
+acceptance = "M6 what the screens say"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "facts::tests::a_problem_is_not_covered_by_work_going_on_or_done"
+
+[[test]]
+acceptance = "M6 what the screens say"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "facts::tests::a_closure_is_one_banner_and_pending_versions_another"
+
+[[test]]
+acceptance = "M6 what the screens say"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "facts::tests::pending_and_held_bytes_are_parts_of_what_is_stored"
+
+[[test]]
+acceptance = "M6 what the screens say"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "backend::tests::the_servers_time_of_receipt_is_read_with_and_without_its_fraction"
+
+[[test]]
+acceptance = "M6 setup"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::nothing_is_asked_of_the_server_before_the_device_is_set_up"
+
+[[test]]
+acceptance = "M6 setup"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_free_account_is_claimed_only_after_the_words_were_given_back"
+
+[[test]]
+acceptance = "M6 setup"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::an_account_somebody_else_claimed_leads_to_the_words_that_open_it"
+
+[[test]]
+acceptance = "M6 setup"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "effects::tests::the_three_positions_differ_and_are_in_order"
+
+[[test]]
+acceptance = "M6 recovery words"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::an_owners_operation_takes_the_words_and_drops_them_when_it_is_done"
+
+[[test]]
+acceptance = "M6 recovery words"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::closing_the_window_drops_words_that_were_being_typed"
+
+[[test]]
+acceptance = "M6 recovery words"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_device_whose_key_is_refused_asks_for_the_words_to_read"
+
+[[test]]
+acceptance = "M6 restore"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::restoring_a_deleted_file_takes_what_it_held_before"
+
+[[test]]
+acceptance = "M6 restore"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_list_read_again_keeps_the_selection_on_the_same_files"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_refused_request_is_said_and_a_folder_added_empties_the_field"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::the_servers_side_is_read_at_the_start_after_a_backup_and_not_all_the_time"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::the_theme_and_language_follow_the_choice_and_are_saved"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "effects::tests::settings_come_back_as_they_were_saved"
+
+[[test]]
+acceptance = "F07"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::the_first_close_explains_and_later_ones_just_close"
+
+[[test]]
+acceptance = "M6 tray"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::the_tray_says_what_the_headline_says"
+
+[[test]]
+acceptance = "M6 tray"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::the_menu_offers_what_the_state_allows"
+
+[[test]]
+acceptance = "M6 tray"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::a_pending_closure_leaves_no_backup_action_in_the_menu"
+
+[[test]]
+acceptance = "M6 tray"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "app::tests::a_tray_entry_that_leads_somewhere_asks_for_the_window_and_the_place"
+
+[[test]]
+acceptance = "M6 tray"
+milestone = "M6"
+package = "bakkit-platform-linux"
+name = "tray::tests::every_icon_is_written_where_a_host_looks_and_carries_the_application_id"
+
+[[test]]
+acceptance = "P02"
+milestone = "M6"
+package = "bakkit-platform-linux"
+name = "the_tray_item_and_the_notifications_work_on_a_bus"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::a_healthy_agent_is_not_worth_a_notification"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::a_closure_is_told_at_once_with_high_priority_and_only_once"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::a_keyring_that_opens_a_moment_after_login_is_not_news"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::what_comes_and_goes_is_not_told_every_time"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::a_file_that_cannot_be_read_is_told_when_it_stays_so"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::versions_waiting_to_be_removed_are_one_notice_however_many_follow"
+
+[[test]]
+acceptance = "M6 notifications"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::two_subjects_are_two_notices"
+
+[[test]]
+acceptance = "F06"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "presence::tests::missed_versions_are_told_once_until_the_notice_is_dismissed"
+
+[[test]]
+acceptance = "B01"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "app::tests::the_window_icon_is_the_approved_icon_s_export"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::while_the_keyring_is_shut_the_window_does_not_ask_it"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::an_answer_asked_for_before_a_change_is_thrown_away"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::the_first_close_does_not_hide_the_answer_to_the_words"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "a_dialog_leaves_the_page_where_it_is_in_the_tree"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_destination_that_is_not_a_whole_path_is_refused"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::commits_in_a_row_do_not_each_ask_the_server_again"
+
+[[test]]
+acceptance = "M6 window rules"
+milestone = "M6"
+package = "bakkit-desktop"
+name = "update::tests::a_setup_on_its_way_is_not_started_over_from_the_tray"

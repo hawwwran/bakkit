@@ -15,7 +15,7 @@ use bakkit_core::{
     FileId, FileManifest, ManifestId, ObjectId, ObjectSource, ReferenceDigest, Repository,
     RestoreError, RootId, read_manifest,
 };
-use bakkit_protocol::{Hex, VersionKind, VersionRecord, VersionState};
+use bakkit_protocol::{Hex, RemovalReason, VersionKind, VersionRecord, VersionState};
 
 use crate::connection::Connection;
 use crate::http::FetchError;
@@ -42,6 +42,8 @@ pub struct CatalogVersion {
     pub change: Change,
     /// Normal history, waiting to be removed, or held by the owner.
     pub state: VersionState,
+    /// Why a pending version is pending.
+    pub reason: Option<RemovalReason>,
     /// When a pending version may be removed, Unix seconds of the server's clock.
     pub eligible_at: Option<i64>,
 }
@@ -217,6 +219,7 @@ fn open_record(
         file_id: record.file_id(),
         change,
         state: record.state,
+        reason: record.reason,
         eligible_at: record.eligible_at,
     })
 }
@@ -363,6 +366,7 @@ mod tests {
             version_id: Hex([commit_seq as u8; 16]),
             received_at: String::new(),
             state: VersionState::Retained,
+            reason: None,
             eligible_at: None,
             root_id,
             file_id,
