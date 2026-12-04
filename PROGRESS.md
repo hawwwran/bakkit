@@ -7,7 +7,7 @@ next. Details per milestone are in `docs/evidence/`.
 
 | Milestone | State |
 |---|---|
-| M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 6 real-environment checks pending |
+| M0 Contract and integration spikes | Automated checks pass (21/21). Not complete: 5 real-environment checks pending |
 | M1 Format and crypto | Automated checks pass (28/28, the 21 of M0 included). C10 and the server halves of C07, C08, C09 and C12 are carried to M2, M3 and M5 |
 | M2 Accounts and authorization | Automated checks pass (32/32, the 28 of M0 and M1 included). The parts of A10 and A14 that need export are carried to M7 |
 | M3 Transactional backup and restore | Automated checks pass (37/37, the 32 of M0 to M2 included). Q08, Q10 and Q12 are finished in M4 |
@@ -26,7 +26,7 @@ milestone is ticked when `scripts/verify --milestone Mx --automated-only`
 passes on the committed tree. "owner" marks what only the owner can do.
 
 - [x] **M0 Contract and integration spikes** (automated part)
-  - [ ] owner: six real-environment checks, see "M0" below
+  - [ ] owner: five real-environment checks, see "M0" below
 - [x] **M1 Format and crypto**
 - [x] **M2 Accounts and authorization**
 - [x] **M3 Transactional backup and restore**
@@ -99,7 +99,7 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] the verifier fails on a missing prerequisite and on a skipped required test (P07), tested as such
   - [x] deployment, upgrade and runbook documentation (`docs/deploy.md`)
   - [x] verifier steps, evidence, review, commit
-  - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06, gates G2 and G10), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03), the release key and homepage (M8-RELEASE-KEY)
+  - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03), the homepage (M8-RELEASE-KEY)
 - [ ] **M9 Release candidate**
   - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 is the owner's)
   - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
@@ -116,15 +116,15 @@ scripts/verify --milestone M0                    # exit 1: manual checks pending
 
 Evidence and the full list of checks: [docs/evidence/M0.md](docs/evidence/M0.md).
 
-Blocked on the owner or on other machines (none of it blocks M1 to M3):
+Blocked on the owner or on other machines (none of it blocks M1 to M3).
+`M0-HOST-PROBE` passed on the owner's host on 2026-12-04.
 
-1. `M0-HOST-PROBE`: run `server/tools/hosting-probe.php` on the real host.
-2. `M0-PORTAL-GNOME`: run the portal spike in this desktop session
+1. `M0-PORTAL-GNOME`: run the portal spike in this desktop session
    (`packaging/flatpak/README.md`); it writes to the login keyring, so it was
    left for the owner.
-3. `M0-PORTAL-CINNAMON`, `M0-PORTAL-KDE`: the same on those desktops.
-4. `M0-SCREEN-READER`: Iced skeleton with Orca.
-5. `M0-GATE-RETENTION`: fixed buckets or rolling window. The fixed-window policy is built and tested (M4) and stays off until this is settled.
+2. `M0-PORTAL-CINNAMON`, `M0-PORTAL-KDE`: the same on those desktops.
+3. `M0-SCREEN-READER`: Iced skeleton with Orca.
+4. `M0-GATE-RETENTION`: fixed buckets or rolling window. The fixed-window policy is built and tested (M4) and stays off until this is settled.
 
 Decisions taken without asking, all reversible:
 
@@ -464,10 +464,10 @@ Decisions taken without asking, all reversible:
 
 Open for the owner (none of it blocks M9):
 
-- M8-REAL-HOST (with gates G2 and G10), M8-FLATPAK-SESSION,
-  M8-FLATPAK-DESKTOPS: the steps are in the evidence.
-- M8-RELEASE-KEY: the release signing key, where the repository is
-  published, and the homepage of the metainfo.
+- M8-REAL-HOST, M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: the steps are
+  in the evidence.
+- M8-RELEASE-KEY: the homepage of the metainfo. The Flatpak goes to the
+  hwnhub channel, signed with its key (the owner's choice, 2026-12-04).
 - Two nits of review round 3, not done: the new page is copied before the
   migration, so a failed migration leaves it with the old release; a
   tampered list of the page's files could remove a file through a

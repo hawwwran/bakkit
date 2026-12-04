@@ -7,8 +7,8 @@
 id = "M0-HOST-PROBE"
 milestone = "M0"
 title = "Real Ed25519 verification, PDO drivers and limits on the actual host"
-status = "pending"
-how = "Upload server/tools/hosting-probe.php to the host, open it once, save the JSON into docs/evidence/M0.md, delete the file from the host. Also note the SQL server version and the cron options of the hosting panel."
+status = "passed"
+how = "Upload server/tools/hosting-probe.php to the host, open it once, save the JSON into docs/evidence/M0.md, delete the file from the host. Also note the SQLite version and the cron options of the hosting panel."
 
 [[check]]
 id = "M0-PORTAL-GNOME"
@@ -97,7 +97,7 @@ how = "docs/evidence/M7.md, section 'Checks in other browsers'"
 [[check]]
 id = "M8-REAL-HOST"
 milestone = "M8"
-title = "The server ZIP on the real shared host: install, cron from the panel, doctor --url, claim, backup, restore, recall, closure, private paths refused (P06, gates G2 and G10)"
+title = "The server ZIP on the real shared host: install, cron from the panel, doctor --url, claim, backup, restore, recall, closure, private paths refused (P06)"
 status = "pending"
 how = "docs/evidence/M8.md, section 'On the real host'"
 
@@ -118,6 +118,6 @@ how = "docs/evidence/M8.md, section 'The Flatpak in a real session', on each des
 [[check]]
 id = "M8-RELEASE-KEY"
 milestone = "M8"
-title = "The release signing key of the Flatpak repository, where the repository is published, and the project's homepage for the AppStream metadata"
+title = "The project's homepage for the AppStream metadata (the Flatpak goes to the hwnhub channel with its key, the owner's choice of 2026-12-04)"
 status = "pending"
 how = "An owner decision; record it in docs/evidence/M8.md. The key stays off this repository."
