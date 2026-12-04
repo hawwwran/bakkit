@@ -1,0 +1,19 @@
+# The host that the release script's action `deploy` puts the server on.
+# Copy to deploy.conf (gitignored) and fill in. The FTP password goes into
+# ~/.netrc (mode 0600): machine <FTP_HOST> login <FTP_USER> password <...>
+FTP_HOST=ftp.example.org
+FTP_USER=me
+# The pinned public key of the FTP server's certificate, as sha256//<base64>:
+# openssl s_client -starttls ftp -connect $FTP_HOST:21 </dev/null | openssl x509 -pubkey -noout \
+#   | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
+FTP_PUBKEY=sha256//...
+# The base (private, ADR 0014 section 3) and the published directory, as FTP paths.
+FTP_BASE=/bakkit
+FTP_WEB=/public_html
+# The base as the cron address's stub reaches it from the published directory.
+BASE_FROM_WEB=../bakkit
+# The address of the published directory.
+URL=https://bakkit.example.org/
+# Optional: where the base would be served if its .htaccess were not honoured,
+# for hosts that publish the FTP root. The deploy checks that nothing answers there.
+PRIVATE_URL=

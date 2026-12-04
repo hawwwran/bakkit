@@ -9,3 +9,4 @@
 /docs/evidence/logs/
 *.log
 __pycache__/
+/.project-manager/deploy.conf

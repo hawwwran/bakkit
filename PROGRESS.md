@@ -520,4 +520,11 @@ are in "Plan and where it stands".
   `crates/agent/tests/account_flows.rs` claim them, so they run once per
   fresh database (`scripts/verify` starts its own). Stop with `docker compose -f dev/compose.yaml down`
   (add `-v` to drop its data).
-- Nothing is pushed anywhere; the repository has no remote.
+- `origin` is https://github.com/hawwwran/bakkit (public). Releases go
+  through `.project-manager/release`, run by Project Manager: `release`
+  tags, builds the server ZIP and the Flatpak, signs the Flatpak into the
+  hwnhub channel and makes a GitHub release with the ZIP; `hwnhub`
+  publishes an existing tag to the channel again; `deploy` puts a
+  release's ZIP on the owner's host over FTPS and lets its cron address
+  install it. The host's settings are in the gitignored
+  `.project-manager/deploy.conf`, the FTP password in `~/.netrc`.
