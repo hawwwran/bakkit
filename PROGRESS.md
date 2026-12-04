@@ -15,7 +15,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M5 Background agent | Automated checks pass (45/45, the 41 of M0 to M4 included). The check with the real keyring (M5-KEYRING) is the owner's. Choosing folders, notifications and restore in a window are M6 |
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
-| M8 Distribution and actual hosting | Next |
+| M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host, the Flatpak in real sessions and the release key are the owner's (four M8 checks) |
 | M9 | Not started |
 
 ## Plan and where it stands
@@ -86,17 +86,20 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [x] preview of text and raster images; selecting whole folders; the licence in the footer
   - [ ] owner: M7-OTHER-BROWSERS, the page in Firefox and on a phone (docs/evidence/M7.md)
-- [ ] **M8 Distribution and actual hosting** (P01 to P07)
-  - [ ] ADR 0014: how the server and the desktop program are delivered, updated and upgraded
-  - [ ] production ZIP: server with Composer's vendor and the built page, no npm, Composer or root on the host; `scripts/build-server-zip`, reproducible
-  - [ ] installation on a host: configuration with generated IDs, `doctor` that checks Sodium by verifying a signature, the PDO driver, storage outside the web root, cron; subdirectory deployment
-  - [ ] the ZIP on a stand-in for shared hosting (Apache with PHP, no root, a subdirectory, cron by command): claim, backup, restore, recall, closure; direct fetch of storage denied (the local half of P06)
-  - [ ] Flatpak of the application: manifest with every dependency inside, no network at build time, least permissions, built into a local repository signed with a test key; stable and beta branches (P04)
-  - [ ] upgrade: state and schema of an older version read by the new one, an upgrade interrupted during an upload retried safely, deadlines unchanged (P05)
-  - [ ] the verifier fails on a missing prerequisite and on a skipped required test (P07), tested as such
-  - [ ] deployment, upgrade and runbook documentation
-  - [ ] verifier steps, evidence, review, commit
-  - [ ] owner: the ZIP on the real host (P06, gates G2 and G10), the installed Flatpak in real sessions (P01, P02, P03), the signing key
+- [x] **M8 Distribution and actual hosting** (P01 to P07) (automated part)
+  - [x] ADR 0014: how the server and the desktop program are delivered, updated and upgraded
+  - [x] schema guard: a request is served only by code that expects the database's schema (503 `SERVER_UPGRADING`)
+  - [x] production ZIP: the server and the built page, nothing for npm, Composer or root to do on the host; `scripts/build-server-zip`, reproducible
+  - [x] installation on a host: configuration with generated IDs, `doctor` that checks Sodium by verifying a signature, the PDO driver, storage outside the web root, cron; subdirectory deployment
+  - [x] the ZIP on a stand-in for shared hosting (Apache with PHP, no root, a subdirectory, cron by command; nginx with the rules of the guide): claim, backup, restore, recall, closure; direct fetch of storage denied (the local half of P06)
+  - [x] Flatpak of the application: manifest with every dependency inside, no network at build time, least permissions, built into a local repository signed with a test key; stable and beta branches (P04)
+  - [x] the program's local state carries a schema version; a newer state is refused, an older one migrated forward
+  - [x] upgrade: state and schema of an older version read by the new one, an upgrade interrupted during an upload retried safely, deadlines unchanged (P05)
+  - [x] start at login: asked for while setting up, a switch in Settings; the Background portal in the sandbox, the XDG autostart entry outside it
+  - [x] the verifier fails on a missing prerequisite and on a skipped required test (P07), tested as such
+  - [x] deployment, upgrade and runbook documentation (`docs/deploy.md`)
+  - [x] verifier steps, evidence, review, commit
+  - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06, gates G2 and G10), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03), the release key and homepage (M8-RELEASE-KEY)
 - [ ] **M9 Release candidate**
   - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 is the owner's)
   - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
@@ -418,11 +421,67 @@ Open for the owner (none of it blocks M8):
   round 3).
 - The M6 checks, M5-KEYRING, gates G1 and G9 and the M0 checks, as before.
 
+## M8
+
+Verified with:
+
+```
+scripts/verify --milestone M8 --automated-only   # 73 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence, the stand-in, what review fixed and the steps of the owner's
+checks: [docs/evidence/M8.md](docs/evidence/M8.md). Design:
+[ADR 0014](docs/adr/0014-distribution-and-upgrades.md); for whoever runs
+a server: [docs/deploy.md](docs/deploy.md).
+
+What works: `scripts/build-server-zip` makes the same ZIP from the same
+tree; its `bin/install.php` installs it as the hosting user, without root
+or a process of its own, into a subdirectory of `public_html`, and
+upgrades it with a 503 `SERVER_UPGRADING` between the migration and the
+switch. On a stand-in for shared hosting (Apache, and nginx with the
+guide's rules, PHP-FPM, cron by command, all unprivileged) the command
+line client claims, backs up, restores, removes, recalls and closes; no
+stored object or private file is served; an upgrade during a 600 MiB
+upload loses nothing and changes no deadline. `scripts/build-flatpak`
+builds the desktop program without network against pinned runtime and
+SDK commits into a signed repository with `stable` and `beta`; installed
+from it, the sandbox has the manifest's permissions and both programs
+start. The program's state carries a version and a newer one is refused.
+Bakkit asks once whether to start at login.
+
+Run `20261204T085216Z`, after three rounds of `/code-review medium`.
+
+Decisions taken without asking, all reversible:
+
+- The runtime and SDK are pinned to the commits of 2026-10-26 in an
+  installation of the build's own, built with the host's `flatpak build`
+  commands: the installed SDK and `org.flatpak.Builder` were two days old.
+- No AppStream catalog in the repository: nothing on this computer
+  composes one.
+- The stand-in keeps the server's default rate limit; the checks wait out
+  the minute when the command line meets it.
+- Starting at login is asked for on Overview once there are folders.
+
+Open for the owner (none of it blocks M9):
+
+- M8-REAL-HOST (with gates G2 and G10), M8-FLATPAK-SESSION,
+  M8-FLATPAK-DESKTOPS: the steps are in the evidence.
+- M8-RELEASE-KEY: the release signing key, where the repository is
+  published, and the homepage of the metainfo.
+- Two nits of review round 3, not done: the new page is copied before the
+  migration, so a failed migration leaves it with the old release; a
+  tampered list of the page's files could remove a file through a
+  symbolic link inside the published directory.
+- Proposed, not done: `scripts/build-flatpak` could delete its own test
+  key once the repository is signed, instead of leaving it for the next
+  build to replace.
+- The checks of M0 and M5 to M7, gates G1, G7, G9 and G11, as before.
+
 ## Next step
 
-M8, distribution and actual hosting (P01 to P07): the production ZIP of
-the server, its installation on a host without root, the Flatpak of the
-desktop program, upgrades. The slices are in "Plan and where it stands".
+M9, release candidate: the requirement and test matrix, SBOM and notices,
+the threat model, the drills, concurrency stress and the soak. The slices
+are in "Plan and where it stands".
 
 ## Resuming
 

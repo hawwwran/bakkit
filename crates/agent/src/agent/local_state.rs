@@ -11,8 +11,19 @@ use std::fmt;
 use std::path::Path;
 
 use bakkit_core::{FileId, FileKind, FileManifest, ManifestId, ObjectId, RootId};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
+/// The version of the schema, kept in the database's `user_version`
+/// (ADR 0014, section 6). The layout of the spool directory is part of it.
+const SCHEMA_VERSION: u32 = 1;
+
+/// At index `n`, what brings a database of version `n` to `n + 1`. A
+/// migration is never edited once released; a change appends one.
+const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [SCHEMA];
+
+/// Version 1. Every statement may run on a database that has it already:
+/// the builds before versions were kept (M5 to M7) wrote this schema and
+/// left `user_version` at 0.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -87,17 +98,32 @@ CREATE TABLE IF NOT EXISTS issues (
 ";
 
 #[derive(Debug)]
-pub struct StateError(rusqlite::Error);
+pub enum StateError {
+    Database(rusqlite::Error),
+    /// A later version of the program wrote the database. It is left as
+    /// it is: what this version does not know it could not keep.
+    Newer {
+        found: u32,
+    },
+}
 
 impl From<rusqlite::Error> for StateError {
     fn from(error: rusqlite::Error) -> Self {
-        Self(error)
+        Self::Database(error)
     }
 }
 
 impl fmt::Display for StateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the agent's database: {}", self.0)
+        match self {
+            Self::Database(error) => write!(f, "the agent's database: {error}"),
+            Self::Newer { found } => write!(
+                f,
+                "the agent's database was written by a newer version of Bakkit \
+                 (version {found} of its format; this one reads up to {SCHEMA_VERSION}); \
+                 install that version again, nothing was changed"
+            ),
+        }
     }
 }
 
@@ -198,12 +224,43 @@ pub(crate) struct LocalState {
 
 impl LocalState {
     pub(crate) fn open(path: &Path) -> Outcome<Self> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
+        // Before the journal mode, which is kept in the file: a newer state
+        // is left as it is.
+        Self::refuse_newer(Self::version(&db)?)?;
         // What the queue accepted has to survive a power cut.
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
-        db.execute_batch(SCHEMA)?;
+        Self::migrate(&mut db)?;
         Ok(Self { db })
+    }
+
+    fn version(db: &Connection) -> Outcome<u32> {
+        Ok(db.pragma_query_value(None, "user_version", |row| row.get(0))?)
+    }
+
+    fn refuse_newer(found: u32) -> Outcome<()> {
+        if found > SCHEMA_VERSION {
+            return Err(StateError::Newer { found });
+        }
+        Ok(())
+    }
+
+    /// Brings the database to `SCHEMA_VERSION` in one transaction.
+    fn migrate(db: &mut Connection) -> Outcome<()> {
+        if Self::version(db)? == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Again inside the transaction: another program may have opened it.
+        let found = Self::version(&transaction)?;
+        Self::refuse_newer(found)?;
+        for migration in &MIGRATIONS[found as usize..] {
+            transaction.execute_batch(migration)?;
+        }
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        transaction.commit()?;
+        Ok(())
     }
 
     pub(crate) fn text(&self, key: &str) -> Outcome<Option<String>> {
@@ -780,6 +837,145 @@ mod tests {
 
     fn state(scratch: &Scratch) -> LocalState {
         LocalState::open(&scratch.path().join("agent.db")).unwrap()
+    }
+
+    fn user_version(path: &Path) -> u32 {
+        Connection::open(path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_database_has_the_current_version() {
+        let scratch = Scratch::new("version-new");
+        drop(state(&scratch));
+        assert_eq!(
+            user_version(&scratch.path().join("agent.db")),
+            SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn a_database_written_before_versions_were_kept_is_read_and_versioned() {
+        let scratch = Scratch::new("version-m7");
+        let path = scratch.path().join("agent.db");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(include_str!("../../../../fixtures/agent-state/m7.sql"))
+            .unwrap();
+        assert_eq!(user_version(&path), 0);
+
+        let state = LocalState::open(&path).unwrap();
+        assert_eq!(user_version(&path), SCHEMA_VERSION);
+        assert_eq!(state.integer("last_commit_seq").unwrap(), Some(42));
+        assert_eq!(state.integer("paused").unwrap(), Some(1));
+        assert_eq!(
+            state.roots().unwrap(),
+            [RootRecord {
+                root_id: ROOT,
+                path: "/home/user/Documents".into(),
+                rescan: false,
+                empty_confirmed: true,
+            }]
+        );
+        assert_eq!(
+            state.file(ROOT, "notes.txt").unwrap(),
+            Some(FileRecord {
+                file_id: FileId::from_bytes([6; 16]),
+                content: RecordedContent::File {
+                    size: 13,
+                    sha256: [0xab; 32],
+                },
+                mode: 0o644,
+                mtime_ns: 1_767_225_600_123_456_789,
+                commit_seq: 42,
+                stale: false,
+            })
+        );
+        let link = state.file(ROOT, "latest").unwrap().unwrap();
+        assert_eq!(
+            (link.content, link.stale),
+            (
+                RecordedContent::Symlink {
+                    target: b"notes.txt".to_vec()
+                },
+                true
+            )
+        );
+        assert_eq!(
+            state.due(130, 10).unwrap(),
+            [DirtyRecord {
+                root_id: ROOT,
+                relative_path: "a.txt".into(),
+                missing_since: Some(100),
+                attempts: 2,
+                uncaptured: Some((5, -3)),
+                file_id: Some(FileId::from_bytes([4; 16])),
+            }]
+        );
+        let spool = state.spool_entries(10).unwrap();
+        assert_eq!(
+            spool
+                .iter()
+                .map(|entry| (
+                    entry.spool_seq,
+                    entry.relative_path.as_str(),
+                    entry.manifest_id
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (1, "new.txt", Some(ManifestId::from_bytes([3; 16]))),
+                (2, "gone.txt", None)
+            ]
+        );
+        assert_eq!(
+            state.spool_objects(1).unwrap(),
+            [(1, vec![0x11; 32]), (2, vec![0x22; 32])]
+        );
+        assert_eq!(state.missed().unwrap(), (3, 1));
+        let issues = state.issues().unwrap();
+        assert_eq!(
+            issues
+                .iter()
+                .map(|issue| (issue.kind.as_str(), issue.count))
+                .collect::<Vec<_>>(),
+            [("file-changing", 2)]
+        );
+        drop(state);
+        // And again, now that it has a version.
+        assert_eq!(LocalState::open(&path).unwrap().roots().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_database_of_a_later_version_is_refused_and_left_as_it_is() {
+        let scratch = Scratch::new("version-later");
+        let path = scratch.path().join("agent.db");
+        drop(state(&scratch));
+        let later = Connection::open(&path).unwrap();
+        later
+            .execute_batch("CREATE TABLE later (x INTEGER); INSERT INTO later VALUES (1);")
+            .unwrap();
+        later
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        later.pragma_update(None, "journal_mode", "DELETE").unwrap();
+        drop(later);
+
+        match LocalState::open(&path).err() {
+            Some(StateError::Newer { found }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        assert_eq!(user_version(&path), SCHEMA_VERSION + 1);
+        let after = Connection::open(&path).unwrap();
+        let rows: i64 = after
+            .query_row("SELECT COUNT(*) FROM later", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+        let journal: String = after
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal, "delete");
     }
 
     #[test]

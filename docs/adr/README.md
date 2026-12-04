@@ -22,5 +22,6 @@ Status values: `accepted`, `proposed` (waiting for the owner), `superseded`.
 | [0011](0011-background-agent.md) | The background agent: one instance, local state, the key vault under the keyring's secret, roots, what counts as changed or deleted, watching and rescans, the offline spool, states and issues | accepted |
 | [0012](0012-desktop-window.md) | The desktop window: one process, pure view and update, who does what with which key, what the screens may say, keyboard, tray and notifications, icon exports | accepted; screen-reader access waits for gate G9 |
 | [0013](0013-browser-recovery.md) | Recovery and account exit in the browser: one client with two transports, keys in a worker only, export as ZIP64 in steps with an index that never says more than is true, saving straight into a file or as bounded archives | accepted |
+| [0014](0014-distribution-and-upgrades.md) | Delivery and upgrades: a reproducible server ZIP installed beside its predecessor and switched by two stubs, a schema guard on every request, the Flatpak built offline with the tested toolchain into a signed repository with stable and beta, the program's state versioned, start at login through the Background portal | accepted |
 
 Open gates are tracked in [../gates.md](../gates.md).

@@ -42,6 +42,7 @@ final class Config
         public readonly int $globalStorageLimitBytes,
         public readonly int $operationalReserveBytes,
         public readonly bool $retentionEnabled,
+        public readonly ?string $publishedDir,
     ) {
     }
 
@@ -82,6 +83,17 @@ final class Config
         $storageDir = self::string($values, 'storage_dir');
         if (!str_starts_with($storageDir, '/')) {
             throw new ConfigError('storage_dir must be an absolute path');
+        }
+
+        // Where the web server publishes the page, as bin/install.php
+        // recorded it: what storage and code must stay out of.
+        $publishedDir = null;
+        if (array_key_exists('published_dir', $values)) {
+            $publishedDir = self::string($values, 'published_dir');
+            if (!str_starts_with($publishedDir, '/')) {
+                throw new ConfigError('published_dir must be an absolute path');
+            }
+            $publishedDir = '/' . trim($publishedDir, '/');
         }
 
         $database = $values['database'] ?? null;
@@ -125,6 +137,7 @@ final class Config
             $globalLimit,
             $reserve,
             self::retentionEnabled($values),
+            $publishedDir,
         );
     }
 

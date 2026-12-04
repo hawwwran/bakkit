@@ -16,9 +16,9 @@ use crate::backend::Backend;
 use crate::model::{LangChoice, ThemeChoice};
 use crate::update::{Effect, Input, Settings};
 
-/// The answer to an effect, or `None` for one that has none. The four
-/// effects that belong to the window itself (the two choosers, closing,
-/// quitting) are not carried out here.
+/// The answer to an effect, or `None` for one that has none. The effects
+/// that belong to the window itself (the two choosers, starting at login,
+/// closing, quitting) are not carried out here.
 pub fn perform(backend: &Backend, effect: Effect, now: i64) -> Option<Input> {
     Some(match effect {
         Effect::Request(request) => {
@@ -58,7 +58,11 @@ pub fn perform(backend: &Backend, effect: Effect, now: i64) -> Option<Input> {
             }
             return None;
         }
-        Effect::ChooseFolder | Effect::ChooseDestination | Effect::CloseWindow | Effect::Quit => {
+        Effect::ChooseFolder
+        | Effect::ChooseDestination
+        | Effect::StartAtLogin(_)
+        | Effect::CloseWindow
+        | Effect::Quit => {
             return None;
         }
     })
@@ -86,6 +90,7 @@ struct Stored {
     theme: String,
     language: String,
     close_explained: bool,
+    start_at_login: Option<bool>,
 }
 
 fn settings_file(directory: &StateDir) -> PathBuf {
@@ -111,6 +116,7 @@ pub fn load_settings(directory: &StateDir) -> Settings {
             _ => LangChoice::System,
         },
         close_explained: stored.close_explained,
+        start_at_login: stored.start_at_login,
     }
 }
 
@@ -129,6 +135,7 @@ fn save_settings(directory: &StateDir, settings: Settings) -> io::Result<()> {
         }
         .to_owned(),
         close_explained: settings.close_explained,
+        start_at_login: settings.start_at_login,
     };
     let file = settings_file(directory);
     let temporary = file.with_extension("json.new");
@@ -172,6 +179,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             lang: LangChoice::Czech,
             close_explained: true,
+            start_at_login: Some(false),
         };
         save_settings(&directory, settings).unwrap();
         assert_eq!(load_settings(&directory), settings);

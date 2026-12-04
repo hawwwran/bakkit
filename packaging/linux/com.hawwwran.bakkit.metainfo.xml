@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>com.hawwwran.bakkit</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Bakkit</name>
+  <summary>Encrypted backups of your folders on your own server</summary>
+  <summary xml:lang="cs">Šifrované zálohy vašich složek na vlastním serveru</summary>
+  <developer id="com.hawwwran">
+    <name>hawwwran</name>
+  </developer>
+  <description>
+    <p>
+      Bakkit backs the folders you choose up as they change, encrypted on
+      this computer, to a server you run on ordinary PHP hosting. The server
+      keeps ciphertext only. Older versions stay restorable, and nothing is
+      removed from the server before a delay in which you can take the
+      removal back.
+    </p>
+    <p xml:lang="cs">
+      Bakkit zálohuje vybrané složky průběžně, jak se mění, zašifrované už
+      na tomto počítači, na server, který provozujete na běžném PHP
+      hostingu. Server uchovává jen šifrovaná data. Starší verze lze
+      obnovit a ze serveru se nic neodstraní dřív, než uplyne lhůta, ve
+      které odstranění můžete vzít zpět.
+    </p>
+    <p>
+      With the server's address, the account name and the recovery words,
+      a browser can show and download everything without this program.
+    </p>
+    <p xml:lang="cs">
+      S adresou serveru, názvem účtu a slovy pro obnovení ukáže a stáhne
+      všechno i prohlížeč, bez tohoto programu.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.hawwwran.bakkit.desktop</launchable>
+  <provides>
+    <binary>bakkit</binary>
+    <binary>bakkit-desktop</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>Archiving</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.0.0" date="2026-12-04" type="development"/>
+  </releases>
+</component>

@@ -29,47 +29,67 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6|M7 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6|M7|M8 [--automated-only] [--keep-stack] [--only PREFIX]..." >&2
     exit 2
 }
 
 MILESTONE=""
 AUTOMATED_ONLY=0
 KEEP_STACK=0
+# --only runs the steps whose names begin with one of the prefixes, to look
+# at them again. The others count as skipped, and a run that skipped
+# anything fails.
+ONLY=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --milestone) MILESTONE="${2:-}"; shift 2 || usage ;;
+        --only) ONLY+=("${2:-}"); shift 2 || usage ;;
         --automated-only) AUTOMATED_ONLY=1; shift ;;
         --keep-stack) KEEP_STACK=1; shift ;;
         *) usage ;;
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3|M4|M5|M6|M7) ;;
+    M0|M1|M2|M3|M4|M5|M6|M7|M8) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
-LOG_DIR="$ROOT/docs/evidence/logs"
+LOG_DIR="${BAKKIT_VERIFY_LOG_DIR:-$ROOT/docs/evidence/logs}"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/$MILESTONE-$RUN_ID.log"
+# Scratch space of the run that needs no stack.
+RUN_DIR="$(mktemp -d)"
 LIVE_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-live-tests.txt"
 RUST_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
 BROWSER_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-browser.txt"
+HOSTING_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-hosting.txt"
 # The window's tests draw with the software renderer: the same pictures on
 # every machine, and no GPU needed where there is none.
 export ICED_TEST_BACKEND=tiny-skia
 PROJECT="bakkit-verify-$$"
 PASSED=0
 FAILED=0
+SKIPPED=0
 FAILED_NAMES=()
 
 say() { echo "$@" | tee -a "$LOG"; }
 
 # step <name> <command...>: output goes to the log, one result line to the terminal.
 step() {
-    local name="$1"; shift
+    local name="$1" prefix; shift
+    if [[ ${#ONLY[@]} -gt 0 ]]; then
+        for prefix in "${ONLY[@]}"; do
+            [[ "$name" == "$prefix"* ]] && break
+            prefix=""
+        done
+        if [[ -z "$prefix" ]]; then
+            SKIPPED=$((SKIPPED + 1))
+            say "SKIP $name"
+            return
+        fi
+    fi
     {
         echo
         echo "=== $name"
@@ -105,17 +125,23 @@ cleanup() {
     fi
     compose down -v --rmi local --remove-orphans >>"$LOG" 2>&1 || true
     [[ -n "${STACK_DIR:-}" ]] && rm -rf "$STACK_DIR"
+    rm -rf "$RUN_DIR"
 }
 
 check_prerequisites() {
     local missing=0 tool
     for tool in docker cargo rustup node npm python3 curl jq composer google-chrome dbus-daemon busctl \
-        convert identify compare desktop-file-validate Xvfb xdotool unzip openssl; do
+        convert identify compare desktop-file-validate Xvfb xdotool unzip openssl \
+        $([[ "$LEVEL" -ge 8 ]] && echo flatpak ostree gpg gpgconf appstreamcli cpio xz); do
         if ! command -v "$tool" >/dev/null; then
             echo "missing prerequisite: $tool"
             missing=1
         fi
     done
+    if [[ "$LEVEL" -ge 8 ]] && ! python3 -I -c 'import yaml'; then
+        echo "missing prerequisite: the yaml module of python3 (PyYAML)"
+        missing=1
+    fi
     docker compose version || missing=1
     docker info --format '{{.ServerVersion}}' || { echo "the Docker daemon is not reachable"; missing=1; }
     cargo --version && rustc --version && node --version && php --version | head -1
@@ -131,7 +157,7 @@ check_source_headers() {
             missing=1
         fi
     done < <(git ls-files -co --exclude-standard -- \
-        'crates/*.rs' 'server/*.php' 'web/src/*' 'scripts/*' 'dev/*.yaml' 'dev/*.php' 'dev/docker/*.conf' 'dev/docker/*.Dockerfile' \
+        'crates/*.rs' 'server/*.php' 'web/src/*' 'scripts/*' 'dev/*.yaml' 'dev/*.php' 'dev/*.conf' 'dev/docker/*.Dockerfile' \
         | grep -v -E '\.(toml|json)$')
     grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' LICENSE || { echo "LICENSE is not the AGPL"; missing=1; }
     return "$missing"
@@ -164,8 +190,16 @@ install_php_dependencies() {
     (cd server && composer install --no-interaction --no-progress)
 }
 
+# N ports free now, bound together so that no two are the same.
+free_ports() {
+    python3 -c 'import socket, sys
+held = [socket.socket() for _ in range(int(sys.argv[1]))]
+for s in held: s.bind(("127.0.0.1", 0))
+print(" ".join(str(s.getsockname()[1]) for s in held))' "$1"
+}
+
 start_stack() {
-    PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    PORT="$(free_ports 1)"
     BASE="http://127.0.0.1:$PORT"
     # The stack reads its own copy of the configuration, which the rename
     # check edits while the stack runs.
@@ -281,51 +315,11 @@ run_rust_tests() {
 }
 
 # Every test docs/evidence/required-tests.toml lists for the given milestone
-# must have run and passed: a test that was renamed away or deleted fails the
-# run. Rust tests are looked up in the output of `cargo test` and of the
-# tests against the live server, PHP tests in PHPUnit's JUnit report, browser
-# checks in the output of scripts/browser-flows.
+# must have run and passed (scripts/lib/required_tests.py).
 check_required_tests() {
-    local milestone="$1"
     [[ -s "$RUST_RESULTS" ]] || { echo "the rust tests of this run left no output"; return 1; }
-    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$BROWSER_RESULTS" "$RUST_RESULTS" "$LIVE_RESULTS" <<'PY'
-import sys, tomllib
-import xml.etree.ElementTree as ET
-from pathlib import Path
-
-milestone, junit, browser, *rust_outputs = sys.argv[1:]
-passed = {"rust": set(), "php": set(), "browser": set()}
-if Path(browser).exists():
-    passed["browser"] = {line[len("PASS "):] for line in Path(browser).read_text().splitlines() if line.startswith("PASS ")}
-for output in rust_outputs:
-    if not Path(output).exists():
-        continue
-    for line in Path(output).read_text().splitlines():
-        if line.startswith("test ") and line.endswith(" ... ok"):
-            passed["rust"].add(line[len("test "):-len(" ... ok")])
-
-# A PHP test with a data provider is one <testcase> per data set: it passed
-# when every one of them did.
-php_failed = set()
-if Path(junit).exists():
-    for case in ET.parse(junit).iter("testcase"):
-        name = case.get("class", "").rsplit("\\", 1)[-1] + "::" + case.get("name", "").split(" with data set ")[0]
-        if any(child.tag in ("failure", "error", "skipped") for child in case):
-            php_failed.add(name)
-        passed["php"].add(name)
-passed["php"] -= php_failed
-
-required = [
-    test for test in tomllib.loads(Path("docs/evidence/required-tests.toml").read_text())["test"]
-    if test["milestone"] == milestone
-]
-kinds = {"server": "php", "browser": "browser"}
-missing = [test for test in required if test["name"] not in passed[kinds.get(test["package"], "rust")]]
-for test in missing:
-    print(f"required test did not pass: {test['acceptance']} {test['package']} {test['name']}")
-print(f"{len(required) - len(missing)} of {len(required)} required {milestone} tests passed")
-sys.exit(1 if missing or not required else 0)
-PY
+    python3 -B scripts/lib/required_tests.py "$1" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" \
+        "$BROWSER_RESULTS" "$HOSTING_RESULTS" "$RUST_RESULTS" "$LIVE_RESULTS"
 }
 
 # The client's account flows against the stack of this run: real HTTP, PHP
@@ -1017,6 +1011,213 @@ check_storage_accounting() {
         && "$server" == "${objects##* } 0" && "$accounts" == "$server" ]]
 }
 
+# M8: the production ZIP (ADR 0014, section 2) is the same bytes when built
+# twice from this tree, and holds what the host needs and nothing else.
+check_server_zip() {
+    local zip first
+    # Into the run's own directory: target/ may keep ZIPs of other versions.
+    zip="$(scripts/build-server-zip --no-web-build --out "$RUN_DIR/server-zip")" || return 1
+    echo "$zip"
+    zip="$(head -1 <<<"$zip")"
+    first="$RUN_DIR/first-build.zip"
+    cp "$zip" "$first"
+    sleep 1
+    scripts/build-server-zip --no-web-build --out "$RUN_DIR/server-zip" || return 1
+    cmp "$first" "$zip" || { echo "two builds of the same tree differ"; return 1; }
+    python3 - "$zip" <<'PY'
+import subprocess, sys, zipfile
+
+archive = zipfile.ZipFile(sys.argv[1])
+names = archive.namelist()
+top = names[0].split("/")[0] + "/"
+inside = [name[len(top):] for name in names]
+problems = [name for name in names if not name.startswith(top)]
+problems += [name for name in inside if name.startswith(("tests/", "vendor/", "config/config.php", "node_modules/")) or name.endswith(".d.ts")]
+problems += [info.filename for info in archive.infolist() if (info.external_attr >> 16) & 0o777 != 0o644]
+tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "server/src", "server/bin", "server/migrations"],
+                         capture_output=True, text=True, check=True).stdout.split()
+needed = {name.removeprefix("server/") for name in tracked} | {
+    "VERSION", "INSTALL.txt", "LICENSE", "public/index.php", "config/config.example.php",
+    "web/index.html", "web/.htaccess",
+}
+problems += [f"missing {name}" for name in sorted(needed - set(inside))]
+print(f"{len(names)} entries below {top}, sha256 of the ZIP printed by the build")
+for problem in problems:
+    print(f"not as ADR 0014 says: {problem}")
+sys.exit(1 if problems else 0)
+PY
+}
+
+# The page's policy is set in three places: for nginx in development, in
+# the .htaccess of the ZIP and in the nginx rules of docs/deploy.md. It must
+# be one policy, and the rules in the guide must be the ones the stand-in
+# runs.
+check_web_server_rules() {
+    local policies
+    policies="$({
+        sed -n 's/^ *add_header Content-Security-Policy "\(.*\)" always;$/\1/p' dev/docker/nginx.conf docs/deploy.md
+        sed -n 's/^ *Header always set Content-Security-Policy "\(.*\)"$/\1/p' packaging/server/htaccess
+    })"
+    echo "$policies"
+    [[ "$(wc -l <<<"$policies")" == 3 && "$(sort -u <<<"$policies" | wc -l)" == 1 ]] || { echo "the policies differ"; return 1; }
+    diff <(sed -n '/^<!-- nginx: begin -->$/,/^<!-- nginx: end -->$/p' docs/deploy.md | sed '1,2d;$d' | sed '$d') \
+        <(sed -n '/# docs\/deploy.md: begin$/,/# docs\/deploy.md: end$/p' dev/standin/nginx.conf | sed '1d;$d' | sed 's/^        //') \
+        || { echo "the nginx rules of docs/deploy.md are not those of dev/standin/nginx.conf"; return 1; }
+    echo "the nginx rules of docs/deploy.md are those the stand-in runs"
+}
+
+# M8: the ZIP on the stand-in for shared hosting (dev/standin), with the
+# command line client as a user runs it; scripts/hosting-checks says what
+# each check does.
+check_hosting() {
+    local output status apache nginx
+    cargo build --locked -j 2 --release -p bakkit-cli || return 1
+    read -r apache nginx <<<"$(free_ports 2)"
+    output="$(scripts/hosting-checks --zip "$(ls "$RUN_DIR"/server-zip/bakkit-server-*.zip)" \
+        --bakkit "$ROOT/target/release/bakkit" --work "$RUN_DIR/hosting" --project "$PROJECT-standin" \
+        --port "$apache" --nginx-port "$nginx" \
+        "$@" 2>&1)"
+    status=$?
+    echo "$output" | tee -a "$HOSTING_RESULTS"
+    return "$status"
+}
+
+# M8, P04: the Flatpak in the repository scripts/build-flatpak made, read
+# back the way a user gets it: installed from the signed repository into a
+# Flatpak installation of the run (the user's is not touched), its
+# permissions and files compared with the manifest's, both programs run in
+# the sandbox without a display or the user's session bus. A repository
+# signed with another key is refused.
+check_flatpak_package() {
+    local out="$ROOT/target/flatpak" app=com.hawwwran.bakkit home="$RUN_DIR/flatpak-user" wrong="$RUN_DIR/wrong-key"
+    local -a isolated=(env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS "HOME=$home" "XDG_RUNTIME_DIR=$home/run"
+        "FLATPAK_USER_DIR=$out/installation" "FLATPAK_SYSTEM_DIR=$out/no-system-installation" "FLATPAK_CONFIG_DIR=$out/no-system-config")
+    local installed output program branch runtime
+    mkdir -p "$home/run" && chmod 700 "$home/run"
+    "${isolated[@]}" flatpak --user uninstall --noninteractive "$app//stable" "$app//beta" >/dev/null 2>&1
+    "${isolated[@]}" flatpak --user remote-delete --force bakkit-check >/dev/null 2>&1
+    "${isolated[@]}" flatpak --user remote-delete --force bakkit-wrong-key >/dev/null 2>&1
+
+    mkdir -m 700 "$wrong"
+    gpg --homedir "$wrong" --batch --quiet --passphrase '' --quick-gen-key 'Not the key of the repository <test@example.org>' ed25519 sign never || return 1
+    gpg --homedir "$wrong" --export >"$wrong/public.gpg"
+    gpgconf --homedir "$wrong" --kill gpg-agent
+    # Refused when the remote is added, or at the latest when the app is.
+    if output="$("${isolated[@]}" flatpak --user remote-add --gpg-import="$wrong/public.gpg" \
+            bakkit-wrong-key "file://$out/repo" 2>&1)" \
+        && output+="$("${isolated[@]}" flatpak --user install --noninteractive --no-related --no-deps \
+            bakkit-wrong-key "$app//stable" 2>&1)"; then
+        echo "a repository signed with another key was accepted"
+        return 1
+    fi
+    echo "$output"
+    grep -qiE 'gpg|signature|public key' <<<"$output" || { echo "refused, but not for its signature"; return 1; }
+    echo "refused with another key, as it must be"
+
+    "${isolated[@]}" flatpak --user remote-add --gpg-import="$out/repo-key.gpg" bakkit-check "file://$out/repo" || return 1
+    # --no-deps: the runtime stays at the commit the manifest pins.
+    "${isolated[@]}" flatpak --user install --noninteractive --no-related --no-deps \
+        bakkit-check "$app//stable" "$app//beta" || return 1
+    runtime="$("${isolated[@]}" flatpak --user info --show-commit org.freedesktop.Platform//26.08)"
+    [[ "$runtime" == "$(python3 -c 'import yaml; print(yaml.safe_load(open("packaging/flatpak/com.hawwwran.bakkit.yaml"))["runtime-commit"])')" ]] \
+        || { echo "the runtime is at $runtime, not at the pinned commit"; return 1; }
+    for branch in stable beta; do
+        "${isolated[@]}" flatpak --user info --show-permissions "$app//$branch" >"$RUN_DIR/permissions-$branch" || return 1
+        installed="$("${isolated[@]}" flatpak --user info --show-location "$app//$branch")" || return 1
+        python3 - "$RUN_DIR/permissions-$branch" "$installed/files" "$branch" <<'PY' || return 1
+import configparser, os, sys, yaml
+
+permissions = configparser.ConfigParser(delimiters="=", interpolation=None)
+permissions.optionxform = str
+permissions.read(sys.argv[1])
+granted = set()
+for section in permissions.sections():
+    for key, value in permissions[section].items():
+        granted |= {f"{section}/{key}={item}" for item in value.split(";") if item}
+expected = set()
+for argument in yaml.safe_load(open("packaging/flatpak/com.hawwwran.bakkit.yaml"))["finish-args"]:
+    name, value = argument[2:].split("=", 1)
+    expected.add({"share": f"Context/shared={value}", "socket": f"Context/sockets={value}", "device": f"Context/devices={value}",
+                  "talk-name": f"Session Bus Policy/{value}=talk"}[name])
+    # Flatpak records fallback-x11 with x11 for its older versions; the X11
+    # socket is given only when there is no Wayland.
+    if argument == "--socket=fallback-x11":
+        expected.add("Context/sockets=x11")
+if granted != expected:
+    print(f"{sys.argv[3]}: permissions {sorted(granted)}, the manifest asks for {sorted(expected)}")
+    sys.exit(1)
+files, executables = [], []
+for directory, _, names in os.walk(sys.argv[2]):
+    for name in names:
+        path = os.path.relpath(os.path.join(directory, name), sys.argv[2])
+        files.append(path)
+        if os.access(os.path.join(directory, name), os.X_OK) and not os.path.islink(os.path.join(directory, name)):
+            executables.append(path)
+needed = {"bin/bakkit", "bin/bakkit-desktop", "share/applications/com.hawwwran.bakkit.desktop",
+          "share/metainfo/com.hawwwran.bakkit.metainfo.xml", "share/icons/hicolor/512x512/apps/com.hawwwran.bakkit.png",
+          "share/icons/hicolor/symbolic/apps/com.hawwwran.bakkit-working-symbolic.svg"}
+# .ref is the mark Flatpak puts into every deployed tree.
+allowed = ("bin/", "share/applications/", "share/metainfo/", "share/icons/hicolor/", ".ref")
+problems = [f"missing {name}" for name in sorted(needed - set(files))]
+problems += [f"not part of the package: {name}" for name in files if not name.startswith(allowed)]
+problems += [f"executable besides the two programs: {name}" for name in executables if name not in ("bin/bakkit", "bin/bakkit-desktop")]
+print(f"{sys.argv[3]}: permissions as the manifest asks: {', '.join(sorted(granted))}; {len(files)} files")
+for problem in problems:
+    print(f"{sys.argv[3]}: {problem}")
+sys.exit(1 if problems else 0)
+PY
+        for program in bakkit bakkit-desktop; do
+            output="$("${isolated[@]}" flatpak --user run --no-documents-portal --no-a11y-bus --die-with-parent \
+                --command="$program" "$app//$branch" --version 2>&1)"
+            echo "$branch: $output"
+            grep -qx "$program [0-9][0-9.]*" <<<"$output" || { echo "$branch: $program did not start in the sandbox"; return 1; }
+        done
+        echo "$branch: installed from the signed repository; both programs start in the sandbox"
+    done
+    "${isolated[@]}" flatpak --user uninstall --noninteractive "$app//stable" "$app//beta" >/dev/null
+    "${isolated[@]}" flatpak --user remote-delete bakkit-check
+    "${isolated[@]}" flatpak --user remote-delete --force bakkit-wrong-key 2>/dev/null
+    return 0
+}
+
+# M8, P07: the verifier is made to fail, and must. A run without docker on
+# its PATH and a run that leaves steps out end non-zero, and the matcher of
+# the required tests fails for every way a required test can be missing
+# (scripts/lib/test_required_tests.py).
+check_verifier_fails() {
+    local dir="$RUN_DIR/self-test" directory copy entry output status shadow_path=""
+    local -a directories
+    IFS=: read -ra directories <<<"$PATH"
+    for directory in "${directories[@]}"; do
+        if [[ -e "$directory/docker" ]]; then
+            copy="$dir/path/$(tr / _ <<<"$directory")"
+            mkdir -p "$copy"
+            for entry in "$directory"/*; do
+                [[ "${entry##*/}" == docker ]] || ln -s "$entry" "$copy/"
+            done
+            directory="$copy"
+        fi
+        shadow_path+="${shadow_path:+:}$directory"
+    done
+    PATH="$shadow_path" command -v docker && { echo "docker is still on the shadow PATH"; return 1; }
+
+    output="$(PATH="$shadow_path" BAKKIT_VERIFY_LOG_DIR="$dir/logs-without-docker" \
+        scripts/verify --milestone "$MILESTONE" --automated-only --only prerequisites 2>&1)"
+    status=$?
+    echo "$output"
+    [[ "$status" != 0 ]] && grep -q '^FAIL prerequisites' <<<"$output" && grep -q '^RESULT: FAILED' <<<"$output" \
+        && grep -q 'missing prerequisite: docker' "$dir"/logs-without-docker/*.log || { echo "a run without docker did not fail"; return 1; }
+
+    output="$(BAKKIT_VERIFY_LOG_DIR="$dir/logs-left-out" \
+        scripts/verify --milestone "$MILESTONE" --automated-only --only prerequisites 2>&1)"
+    status=$?
+    echo "$output"
+    [[ "$status" != 0 ]] && grep -q '^PASS prerequisites' <<<"$output" && grep -q ' 0 failed, [1-9][0-9]* skipped$' <<<"$output" \
+        && grep -q '^RESULT: FAILED' <<<"$output" || { echo "a run that left steps out did not fail"; return 1; }
+
+    python3 -B -m unittest discover -s scripts/lib -p 'test_*.py' -v 2>&1
+}
+
 # Real-environment checks of this milestone and of earlier ones that are not
 # recorded as passed, one per line, prefixed with the milestone they belong to.
 pending_manual_checks() {
@@ -1123,8 +1324,19 @@ if [[ "$LEVEL" -ge 7 ]]; then
     step "M7 required acceptance tests ran and passed" check_required_tests M7
 fi
 
+if [[ "$LEVEL" -ge 8 ]]; then
+    step "M8 server ZIP: the same bytes twice, what the host needs and nothing else" check_server_zip
+    step "M8 one page policy for nginx and Apache; the guide's nginx rules are the stand-in's" check_web_server_rules
+    step "M8 shared hosting stand-in: installed from the ZIP; claim, backup, restore, recall, closure; nothing private served" check_hosting install
+    step "M8 upgrade during an upload: the old release refuses the new schema, the backup completes after, deadlines unchanged" check_hosting upgrade
+    step "M8 Flatpak: built without network from pinned sources into a signed repository, stable and beta" scripts/build-flatpak
+    step "M8 Flatpak: installed from the signed repository, permissions and files as the manifest says, both programs start" check_flatpak_package
+    step "M8 the verifier fails without a prerequisite, with a step left out and with a required test missing" check_verifier_fails
+    step "M8 required acceptance tests ran and passed" check_required_tests M8
+fi
+
 say
-say "automated checks: $PASSED passed, $FAILED failed, 0 skipped"
+say "automated checks: $PASSED passed, $FAILED failed, $SKIPPED skipped"
 for name in "${FAILED_NAMES[@]:-}"; do
     [[ -n "$name" ]] && say "  failed: $name"
 done
@@ -1136,7 +1348,8 @@ if [[ -n "$PENDING" ]]; then
     while IFS= read -r line; do say "  $line"; done <<<"$PENDING"
 fi
 
-if [[ "$FAILED" -gt 0 ]]; then
+if [[ "$FAILED" -gt 0 || "$SKIPPED" -gt 0 ]]; then
+    [[ "$SKIPPED" -gt 0 ]] && say "a run that leaves checks out proves nothing about them"
     say "RESULT: FAILED"
     exit 1
 fi

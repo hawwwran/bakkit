@@ -19,7 +19,8 @@ $serverDir = dirname(__DIR__);
 require $serverDir . '/src/bootstrap.php';
 
 try {
-    $config = Config::fromFile(getenv('BAKKIT_CONFIG') ?: $serverDir . '/config/config.php');
+    // $bakkitConfig is set by the stubs bin/install.php writes (ADR 0014).
+    $config = Config::fromFile($bakkitConfig ?? (getenv('BAKKIT_CONFIG') ?: $serverDir . '/config/config.php'));
 } catch (ConfigError $error) {
     fwrite(STDERR, 'configuration error: ' . $error->getMessage() . "\n");
     exit(2);

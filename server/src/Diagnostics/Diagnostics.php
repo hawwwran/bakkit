@@ -12,6 +12,7 @@ use Bakkit\Server\Database;
 use Bakkit\Server\Ed25519SelfTest;
 use Bakkit\Server\Lifecycle\ClockGuard;
 use Bakkit\Server\Migrator;
+use Bakkit\Server\Paths;
 use Bakkit\Server\ServerState;
 use Bakkit\Server\Storage\Uploads;
 
@@ -26,6 +27,8 @@ use Bakkit\Server\Storage\Uploads;
 final class Diagnostics
 {
     public const MIN_PHP_VERSION = '8.5.0';
+    /** The detail of the cron check before the first run of cron. */
+    public const CRON_NEVER_RAN = 'cron has never run';
 
     public function __construct(
         private readonly Config $config,
@@ -52,7 +55,7 @@ final class Diagnostics
     /** @return list<Check> everything, for the administrator */
     public function all(): array
     {
-        $checks = [$this->phpVersion(), $this->ed25519(), $this->requestBody(), $this->storage(probeWrite: true)];
+        $checks = [$this->phpVersion(), $this->ed25519(), $this->requestBody(), $this->privateCode(), $this->storage(probeWrite: true)];
         array_push($checks, ...$this->database(includeCron: true));
         return $checks;
     }
@@ -103,8 +106,11 @@ final class Diagnostics
         if ($dir === false || !is_dir($dir)) {
             return new Check($name, false, 'storage_dir does not exist: ' . $this->config->storageDir);
         }
-        $webroot = realpath($this->serverDir . '/public');
-        if ($webroot !== false && ($dir === $webroot || str_starts_with($dir . '/', $webroot . '/'))) {
+        $published = $this->publishedDir();
+        if ($published === null) {
+            return new Check($name, false, 'the published directory does not exist: ' . $this->publishedDirAsGiven());
+        }
+        if (Paths::isWithin($dir, $published)) {
             return new Check($name, false, 'storage_dir is inside the published directory');
         }
         if (!$probeWrite) {
@@ -133,6 +139,36 @@ final class Diagnostics
             @unlink($final);
         }
         return new Check($name, true, 'outside the published directory; write, sync, hard link and read-back work');
+    }
+
+    /** The release's source, configuration example and tools are not for the web server to hand out. */
+    private function privateCode(): Check
+    {
+        $name = 'private-code';
+        $published = $this->publishedDir();
+        $release = realpath($this->serverDir);
+        if ($published === null || $release === false) {
+            return new Check($name, false, 'the published directory does not exist: ' . $this->publishedDirAsGiven());
+        }
+        if (Paths::isWithin($release, $published)) {
+            return new Check($name, false, 'the release ' . $release . ' is inside the published directory');
+        }
+        $assumed = $this->config->publishedDir === null
+            ? ' (config.php has no published_dir: the release\'s own public/, as in development)'
+            : '';
+        return new Check($name, true, 'the release is outside the published directory ' . $published . $assumed);
+    }
+
+    /** As bin/install.php recorded it; without it, the release's own public/ as in development. */
+    private function publishedDir(): ?string
+    {
+        $published = realpath($this->publishedDirAsGiven());
+        return $published === false ? null : $published;
+    }
+
+    private function publishedDirAsGiven(): string
+    {
+        return $this->config->publishedDir ?? $this->serverDir . '/public';
     }
 
     /** @return list<Check> */
@@ -187,7 +223,7 @@ final class Diagnostics
             $checks[] = new Check(
                 'cron',
                 $age !== null && $age <= Cron::MAX_HEARTBEAT_AGE_SECONDS,
-                $age === null ? 'cron has never run' : "last cron run $age s ago",
+                $age === null ? self::CRON_NEVER_RAN : "last cron run $age s ago",
             );
             // Nothing is unreadable while removal is stopped, so health
             // does not report it; storage fills up until someone looks.

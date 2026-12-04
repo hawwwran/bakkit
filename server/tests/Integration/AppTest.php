@@ -57,6 +57,31 @@ final class AppTest extends DatabaseTestCase
         self::assertSame(['status' => 'ok'], $after->body);
     }
 
+    /**
+     * Mid-upgrade the old code meets a newer schema, or the new code an
+     * older one: neither serves anything from the database.
+     */
+    public function testNoRouteOfTheDatabaseIsServedWithAnotherSchema(): void
+    {
+        $this->migrator()->migrate();
+        (new ServerState($this->pdo, $this->clock))->setOnce(ServerState::SERVER_ID, TestEnvironment::SERVER_ID);
+        $lookup = new Request('GET', '/api/v1/accounts', ['alias' => ''], '', null, '198.51.100.7');
+        // Served from the database: there is no such account yet.
+        self::assertSame(['error' => ['code' => 'ACCOUNT_NOT_FOUND']], $this->app()->handle($lookup)->body);
+
+        $latest = $this->migrator()->latestVersion();
+        $this->pdo->prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
+            ->execute([$latest + 1, 'from_a_newer_release', '2026-01-01 12:00:00.000000']);
+        $newer = $this->app()->handle($lookup);
+        self::assertSame(503, $newer->status);
+        self::assertSame(['error' => ['code' => 'SERVER_UPGRADING']], $newer->body);
+        self::assertSame('60', $newer->headers['Retry-After']);
+
+        $this->pdo->exec('DELETE FROM schema_migrations WHERE version >= ' . $latest);
+        self::assertSame(503, $this->app()->handle($lookup)->status, 'an older schema');
+        self::assertSame(200, $this->app()->handle(new Request('GET', '/api/v1/capabilities'))->status, 'nothing of the database');
+    }
+
     public function testUnknownPathIsNotFound(): void
     {
         foreach (['/', '/api/v1', '/api/v1/capabilities/', '/api/v2/capabilities', '/api/v1/purge'] as $path) {

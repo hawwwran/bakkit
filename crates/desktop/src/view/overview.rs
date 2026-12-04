@@ -3,6 +3,7 @@
 //! room is left. Within five seconds, without a number that needs
 //! explaining.
 
+use bakkit_agent::agent::AgentState;
 use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Length};
 
@@ -17,16 +18,58 @@ use crate::text as tr;
 use crate::theme;
 
 pub(super) fn view<'a>(model: &'a Model, banners: El<'a>) -> El<'a> {
-    column![
+    let mut screen = column![
         title(model, tr::screen(model.lang, Screen::Overview)),
         status_card(model),
         banners,
-        capacity_card(model),
-        folders_card(model),
-        recent_card(model),
     ]
-    .spacing(theme::SPACE_4)
-    .into()
+    .spacing(theme::SPACE_4);
+    if asks_start_at_login(model) {
+        screen = screen.push(start_at_login_card(model));
+    }
+    screen
+        .push(capacity_card(model))
+        .push(folders_card(model))
+        .push(recent_card(model))
+        .into()
+}
+
+/// Step 6 of setting up (DESIGN.md): asked once there are folders to back
+/// up, until it is answered, and never in the way of anything else.
+fn asks_start_at_login(model: &Model) -> bool {
+    model.start_at_login.is_none()
+        && model.status.state != AgentState::InitialSetup
+        && !model.status.roots.is_empty()
+}
+
+fn start_at_login_card(model: &Model) -> El<'_> {
+    let tokens = model.tokens;
+    let lang = model.lang;
+    let idle = model.start_at_login_asked.is_none();
+    card(
+        tokens,
+        column![
+            section(model, tr::start_at_login_question(lang)),
+            body(model, tr::start_at_login_detail(lang)),
+            row![
+                super::plain_button(
+                    tokens,
+                    tr::start_at_login(lang),
+                    Kind::Primary,
+                    idle.then_some(Message::StartAtLogin(true)),
+                ),
+                super::plain_button(
+                    tokens,
+                    tr::not_now(lang),
+                    Kind::Secondary,
+                    idle.then_some(Message::NotAtLogin),
+                ),
+            ]
+            .spacing(theme::SPACE_2)
+            .wrap(),
+        ]
+        .spacing(theme::SPACE_3),
+    )
 }
 
 fn status_card(model: &Model) -> El<'_> {

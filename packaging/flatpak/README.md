@@ -1,6 +1,47 @@
 # Flatpak packaging
 
-Only the M0 portal spike is here so far. The application package is M8.
+`com.hawwwran.bakkit.yaml` is the application (ADR 0014, section 5);
+`com.hawwwran.bakkit.spike.yaml` is the M0 portal spike.
+
+## The application
+
+```bash
+scripts/build-flatpak                       # a throwaway signing key
+scripts/build-flatpak --gpg-homedir DIR --gpg-key ID   # the release key
+```
+
+It builds without network from the files git tracks, the vendored crates
+and the pinned Rust archives, against the runtime and SDK commits the
+manifest pins, in a Flatpak installation of its own below
+`target/flatpak`. Nothing is installed into your installation. The result
+is `target/flatpak/repo`, signed, with the branches `stable` and `beta`,
+and `target/flatpak/bakkit.flatpakrepo`, which names it and carries the
+public key. The first run downloads the runtime and the SDK (about 1 GB)
+and every crate of `Cargo.lock`; later runs only build.
+
+To try it in your own session, which is up to you:
+
+```bash
+flatpak --user remote-add --gpg-import=target/flatpak/repo-key.gpg bakkit-local target/flatpak/repo
+flatpak --user install bakkit-local com.hawwwran.bakkit//stable
+```
+
+Updates come from Flatpak: `flatpak update`, or the software centre when it
+is set to update by itself. Bakkit never downloads or replaces code of its
+own. The channel is the branch: `flatpak --user install
+bakkit-local com.hawwwran.bakkit//beta` installs the beta beside stable,
+and `flatpak make-current com.hawwwran.bakkit beta` makes it the one the
+launcher starts. Removing the remote stops updates.
+
+The repository has no AppStream catalog yet: flatpak-builder composes one
+with `appstreamcli compose`, which neither the SDK nor the build host has.
+A software centre browsing the repository shows the ID only; once
+installed, the program's own metainfo gives its name and description.
+
+The runtime and SDK commits are pinned by the 14-day rule of ADR 0002:
+moving to a newer one means looking up its date with `flatpak remote-info
+--log flathub org.freedesktop.Sdk//26.08` and changing `runtime-commit`
+and `sdk-commit` together.
 
 ## Portal spike (manual checks `M0-PORTAL-*`)
 

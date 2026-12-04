@@ -32,6 +32,9 @@ pub struct Settings {
     pub lang: LangChoice,
     /// The first close of the window said that Bakkit keeps running.
     pub close_explained: bool,
+    /// Whether Bakkit starts at login, as last asked for and granted;
+    /// `None` until the user has answered the question.
+    pub start_at_login: Option<bool>,
 }
 
 pub struct Session {
@@ -69,6 +72,8 @@ pub enum Input {
         positions: [usize; 3],
     },
     SetUp(Result<(), SetupFailure>),
+    /// Whether Bakkit now starts at login.
+    StartedAtLogin(Result<bool, String>),
     Requested(Request, Result<Option<String>, String>),
     Restored(Result<Restored, ReadFailure>),
     Owner(Purpose, Result<(), String>),
@@ -111,6 +116,8 @@ pub enum Effect {
     },
     ChooseFolder,
     ChooseDestination,
+    /// Ask for Bakkit to start at login, or not to.
+    StartAtLogin(bool),
     SaveSettings(Settings),
     CloseWindow,
     Quit,
@@ -135,6 +142,8 @@ impl Session {
                 activity_all: false,
                 theme_choice: settings.theme,
                 lang_choice: settings.lang,
+                start_at_login: settings.start_at_login,
+                start_at_login_asked: None,
                 dialog: None,
                 notice: None,
                 busy: false,
@@ -376,6 +385,34 @@ impl Session {
                                 }
                             }
                         }
+                    }
+                }
+                Vec::new()
+            }
+            Input::StartedAtLogin(outcome) => {
+                let asked = self.model.start_at_login_asked.take();
+                let lang = self.model.lang;
+                match outcome {
+                    Ok(on) => {
+                        // The portal's dialog, or the desktop's settings,
+                        // said no.
+                        if asked == Some(true) && !on {
+                            self.model.notice =
+                                Some((Tone::Bad, text::start_at_login_refused(lang).to_owned()));
+                        }
+                        self.settings.start_at_login = Some(on);
+                        self.model.start_at_login = Some(on);
+                        return vec![Effect::SaveSettings(self.settings)];
+                    }
+                    Err(reason) => {
+                        self.model.notice = Some((
+                            Tone::Bad,
+                            format!(
+                                "{} {}",
+                                text::start_at_login_failed(lang),
+                                sentence(&reason)
+                            ),
+                        ));
                     }
                 }
                 Vec::new()
@@ -719,6 +756,17 @@ impl Session {
                 return vec![Effect::SaveSettings(self.settings)];
             }
             Message::AskQuit => self.model.dialog = Some(Dialog::Quit),
+            Message::StartAtLogin(on) => {
+                if self.model.start_at_login_asked.is_none() {
+                    self.model.start_at_login_asked = Some(on);
+                    return vec![Effect::StartAtLogin(on)];
+                }
+            }
+            Message::NotAtLogin => {
+                self.settings.start_at_login = Some(false);
+                self.model.start_at_login = Some(false);
+                return vec![Effect::SaveSettings(self.settings)];
+            }
 
             Message::DialogInput(words) => {
                 if let Some(Dialog::Words { input, .. }) = &mut self.model.dialog {
@@ -1562,5 +1610,75 @@ mod tests {
         );
         click(&mut session, Message::Language(LangChoice::Czech));
         assert_eq!(session.model.lang, Lang::Cs);
+    }
+
+    #[test]
+    fn starting_at_login_is_asked_for_once_and_what_was_granted_is_kept() {
+        let mut session = session(AgentState::IdleProtected);
+        assert_eq!(session.model.start_at_login, None);
+        assert_eq!(
+            click(&mut session, Message::StartAtLogin(true)),
+            [Effect::StartAtLogin(true)]
+        );
+        // The portal's dialog is open: a second click asks nothing.
+        assert_eq!(click(&mut session, Message::StartAtLogin(true)), []);
+
+        // Refused.
+        let effects = session.update(Input::StartedAtLogin(Ok(false)));
+        let refused = Settings {
+            start_at_login: Some(false),
+            ..Settings::default()
+        };
+        assert_eq!(effects, [Effect::SaveSettings(refused)]);
+        assert_eq!(session.model.start_at_login, Some(false));
+        assert_eq!(
+            session.model.notice,
+            Some((Tone::Bad, text::start_at_login_refused(Lang::En).to_owned()))
+        );
+
+        // Asked again in Settings, and granted.
+        click(&mut session, Message::StartAtLogin(true));
+        let effects = session.update(Input::StartedAtLogin(Ok(true)));
+        assert_eq!(
+            effects,
+            [Effect::SaveSettings(Settings {
+                start_at_login: Some(true),
+                ..Settings::default()
+            })]
+        );
+        assert_eq!(session.model.start_at_login, Some(true));
+
+        // Turned off: that is no refusal.
+        session.model.notice = None;
+        assert_eq!(
+            click(&mut session, Message::StartAtLogin(false)),
+            [Effect::StartAtLogin(false)]
+        );
+        session.update(Input::StartedAtLogin(Ok(false)));
+        assert_eq!(session.model.start_at_login, Some(false));
+        assert_eq!(session.model.notice, None);
+    }
+
+    #[test]
+    fn not_now_is_an_answer_and_a_failure_is_not() {
+        let mut session = session(AgentState::IdleProtected);
+        click(&mut session, Message::StartAtLogin(true));
+        assert_eq!(
+            session.update(Input::StartedAtLogin(Err("no portal".to_owned()))),
+            []
+        );
+        // Still unanswered: the question stays.
+        assert_eq!(session.model.start_at_login, None);
+        assert!(matches!(session.model.notice, Some((Tone::Bad, _))));
+
+        let effects = click(&mut session, Message::NotAtLogin);
+        assert_eq!(session.model.start_at_login, Some(false));
+        assert_eq!(
+            effects,
+            [Effect::SaveSettings(Settings {
+                start_at_login: Some(false),
+                ..Settings::default()
+            })]
+        );
     }
 }
