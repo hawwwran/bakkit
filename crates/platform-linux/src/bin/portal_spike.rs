@@ -12,17 +12,15 @@
 //! printed, only its length and a short one-way fingerprint, so that a run
 //! after a re-login can show the secret is still the same one.
 
-use std::ffi::OsString;
 use std::fs;
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use ashpd::desktop::background::Background;
 use ashpd::desktop::file_chooser::SelectedFiles;
 use ashpd::desktop::notification::{Notification, NotificationProxy};
-use bakkit_platform_linux::APP_ID;
+use bakkit_platform_linux::{APP_ID, path_from_file_uri};
 use ksni::TrayMethods;
 use sha2::{Digest, Sha256};
 
@@ -74,8 +72,8 @@ impl ksni::Tray for SpikeTray {
         "Bakkit".into()
     }
 
-    // A stock themed icon: the symbolic tray derivative of the approved icon
-    // is an M6 deliverable.
+    // A stock themed icon: the spike asks whether a host takes an item at
+    // all. The application's own item is `bakkit_platform_linux::Tray`.
     fn icon_name(&self) -> String {
         "folder-symbolic".into()
     }
@@ -263,32 +261,6 @@ async fn choose_folder() -> Outcome {
     list_folder(&path)
 }
 
-/// The portal answers with a percent-encoded `file://` URI; a folder name
-/// with a space or a non-ASCII letter is not usable as a path until decoded.
-fn path_from_file_uri(uri: &str) -> Option<PathBuf> {
-    let encoded = uri.strip_prefix("file://")?.as_bytes();
-    if !encoded.starts_with(b"/") {
-        return None; // a host part: not a local path
-    }
-    let mut decoded = Vec::with_capacity(encoded.len());
-    let mut index = 0;
-    while index < encoded.len() {
-        if encoded[index] == b'%' {
-            // from_str_radix alone would take "+f" for a number.
-            let hex = encoded.get(index + 1..index + 3)?;
-            if !hex.iter().all(u8::is_ascii_hexdigit) {
-                return None;
-            }
-            decoded.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
-            index += 3;
-        } else {
-            decoded.push(encoded[index]);
-            index += 1;
-        }
-    }
-    Some(PathBuf::from(OsString::from_vec(decoded)))
-}
-
 fn list_folder(root: &Path) -> Outcome {
     let mut pending = vec![root.to_path_buf()];
     let mut files = 0usize;
@@ -327,38 +299,6 @@ fn list_folder(root: &Path) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn file_uris_are_percent_decoded() {
-        let decoded = |uri| path_from_file_uri(uri).map(|path| path.to_string_lossy().into_owned());
-        assert_eq!(decoded("file:///home/u/docs"), Some("/home/u/docs".into()));
-        assert_eq!(
-            decoded("file:///home/u/My%20Folder"),
-            Some("/home/u/My Folder".into())
-        );
-        assert_eq!(
-            decoded("file:///home/u/Sta%C5%BEen%C3%A9"),
-            Some("/home/u/Stažené".into())
-        );
-        assert_eq!(
-            decoded("file:///run/user/1000/doc/ab12/100%25"),
-            Some("/run/user/1000/doc/ab12/100%".into())
-        );
-    }
-
-    #[test]
-    fn other_uris_and_broken_escapes_are_refused() {
-        for uri in [
-            "https://example.org/x",
-            "file://host/share",
-            "file:///a%2",
-            "file:///a%zz",
-            "file:///a%+f",
-            "/plain/path",
-        ] {
-            assert_eq!(path_from_file_uri(uri), None, "{uri}");
-        }
-    }
 
     #[test]
     fn the_fingerprint_tells_secrets_apart_without_containing_them() {

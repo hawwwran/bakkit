@@ -27,7 +27,7 @@ pub use backup_tree::{BackupReport, BackupTreeError, EmptyRoot, back_up_director
 pub use catalog::{Catalog, CatalogError, CatalogVersion, Change, FileAt};
 pub use connection::Connection;
 pub use http::{FetchError, fetch_capabilities};
-pub use read_lease::ReadLease;
+pub use read_lease::{Kept, ReadLease};
 pub use restore_to_disk::{RestoreToDiskError, restore_to_directory};
 pub use restore_tree::{
     RestoreFailure, RestoreReport, RestoreTreeError, UnreadableFile, restore_tree,

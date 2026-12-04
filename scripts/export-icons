@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Exports the approved icon to the PNG sizes the launcher, the window and
+# the packages use (acceptance B02). The source is never modified; the
+# exports are derived from it by this command alone, so that anyone can
+# make the same bytes again.
+#
+#   scripts/export-icons           write assets/icons/bakkit-<size>.png
+#   scripts/export-icons --check   export to a scratch directory and fail
+#                                  unless it equals what is committed
+#
+# Needs ImageMagick 6 with WebP support (`convert`). The version that made
+# the committed files is recorded in assets/README.md; another version
+# may resample differently, and --check will say so.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+SOURCE=assets/bakkit-icon-approved.webp
+SOURCE_SHA256=87e81ec83ac136b4752ea17d854f1d69c6bdee952057ea044c617ba8ee69786a
+SIZES=(1024 512 256 128 64 32)
+
+fail() { echo "export-icons: $*" >&2; exit 1; }
+
+command -v convert >/dev/null || fail "ImageMagick's convert is not installed"
+echo "$SOURCE_SHA256  $SOURCE" | sha256sum --check --quiet \
+    || fail "$SOURCE is not the approved icon"
+
+export_to() {
+    local directory=$1 size
+    mkdir -p "$directory"
+    for size in "${SIZES[@]}"; do
+        # The whole square is scaled, nothing is cropped. No timestamps
+        # or other metadata: the same input gives the same file.
+        convert "$SOURCE" -colorspace sRGB -filter Lanczos -resize "${size}x${size}" \
+            -strip -define png:exclude-chunks=date,time,tIME \
+            "PNG24:$directory/bakkit-$size.png"
+    done
+}
+
+if [[ "${1:-}" == --check ]]; then
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    export_to "$scratch"
+    for size in "${SIZES[@]}"; do
+        cmp --silent "$scratch/bakkit-$size.png" "assets/icons/bakkit-$size.png" \
+            || fail "assets/icons/bakkit-$size.png is not what this command makes of the source"
+    done
+    echo "export-icons: ${#SIZES[@]} exports match the source"
+else
+    export_to assets/icons
+fi

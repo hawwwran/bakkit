@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Bakkit
+GenericName=Backup
+GenericName[cs]=Zálohování
+Comment=Encrypted backups of your folders on your own server
+Comment[cs]=Šifrované zálohy vašich složek na vlastním serveru
+Exec=bakkit-desktop
+Icon=com.hawwwran.bakkit
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;restore;archive;
+Keywords[cs]=záloha;zálohování;obnova;archiv;
+StartupNotify=true
+StartupWMClass=com.hawwwran.bakkit

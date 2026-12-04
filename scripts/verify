@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3|M4|M5) ;;
+    M0|M1|M2|M3|M4|M5|M6) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -55,6 +55,10 @@ LOG_DIR="$ROOT/docs/evidence/logs"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/$MILESTONE-$RUN_ID.log"
 LIVE_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-live-tests.txt"
+RUST_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
+# The window's tests draw with the software renderer: the same pictures on
+# every machine, and no GPU needed where there is none.
+export ICED_TEST_BACKEND=tiny-skia
 PROJECT="bakkit-verify-$$"
 PASSED=0
 FAILED=0
@@ -104,7 +108,8 @@ cleanup() {
 
 check_prerequisites() {
     local missing=0 tool
-    for tool in docker cargo rustup node npm python3 curl jq composer google-chrome dbus-daemon; do
+    for tool in docker cargo rustup node npm python3 curl jq composer google-chrome dbus-daemon busctl \
+        convert identify compare desktop-file-validate Xvfb xdotool; do
         if ! command -v "$tool" >/dev/null; then
             echo "missing prerequisite: $tool"
             missing=1
@@ -267,18 +272,21 @@ check_browser_loads_wasm() {
     done
 }
 
+# Every test of the workspace, with the output kept: check_required_tests
+# looks the required ones up in it.
+run_rust_tests() {
+    cargo test --locked -j 2 --workspace 2>&1 | tee "$RUST_RESULTS"
+    return "${PIPESTATUS[0]}"
+}
+
 # Every test docs/evidence/required-tests.toml lists for the given milestone
 # must have run and passed: a test that was renamed away or deleted fails the
 # run. Rust tests are looked up in the output of `cargo test` and of the
 # tests against the live server, PHP tests in PHPUnit's JUnit report.
 check_required_tests() {
     local milestone="$1"
-    local results="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
-    if [[ ! -s "$results" ]]; then
-        cargo test --locked -j 2 -p bakkit-core -p bakkit-protocol -p bakkit-agent >"$results" 2>&1 \
-            || { cat "$results"; return 1; }
-    fi
-    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$results" "$LIVE_RESULTS" <<'PY'
+    [[ -s "$RUST_RESULTS" ]] || { echo "the rust tests of this run left no output"; return 1; }
+    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$RUST_RESULTS" "$LIVE_RESULTS" <<'PY'
 import sys, tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -465,13 +473,38 @@ check_agent_flows() {
     grep -q 'test result: ok. 12 passed; 0 failed' <<<"$output"
 }
 
+# A session bus with nothing on it but the check: no service directory, so
+# it starts nothing. Not a portal, not a keyring, no prompt and no icon on
+# anybody's screen. Leaves the daemon's process ID in PRIVATE_BUS.
+private_bus() {
+    local home="$1"
+    cat >"$home/bus.conf" <<CONF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$home/bus</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+CONF
+    dbus-daemon --config-file="$home/bus.conf" --nofork &
+    PRIVATE_BUS=$!
+    local tries
+    for tries in $(seq 50); do [[ -S "$home/bus" ]] && return 0; sleep 0.1; done
+    return 1
+}
+
 # F07 and the process half of C10 with the binaries a user runs. There is
 # no session bus here, so the Secret portal cannot be reached: that is the
 # machine without a keyring. Then a bus of this check's own with nothing on
 # it: the session whose desktop has no Secret portal. With a keyring the
 # same binaries are the manual check M5-KEYRING.
 check_agent_process() {
-    local home="$STACK_DIR/agent-home" output words agent tries bus
+    local home="$STACK_DIR/agent-home" output words agent tries
     mkdir -p "$home/run" "$home/folder" && chmod 700 "$home/run"
     local -a as_user=(env "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run"
         "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/no-bus")
@@ -500,27 +533,12 @@ check_agent_process() {
     # No service directory, so this bus starts nothing: not a portal, not a
     # keyring, no prompt on anybody's screen. What it shows is that the
     # call reaches a bus and comes back with an answer.
-    cat >"$home/bus.conf" <<EOF
-<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:path=$home/bus</listen>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-EOF
-    dbus-daemon --config-file="$home/bus.conf" --nofork &
-    bus=$!
-    for tries in $(seq 50); do [[ -S "$home/bus" ]] && break; sleep 0.1; done
+    private_bus "$home" || return 1
     words="$(env "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run" \
         "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/bus" timeout 60 target/debug/bakkit-desktop \
         --setup --allow-loopback-http --alias agent-cli "$BASE" 2>"$home/setup-bus.err")"
     tries=$?
-    kill "$bus"; wait "$bus" 2>/dev/null
+    kill "$PRIVATE_BUS"; wait "$PRIVATE_BUS" 2>/dev/null
     cat "$home/setup-bus.err"
     [[ "$tries" == 1 && -z "$words" ]] || { echo "setup on a bus without a portal: exit $tries"; return 1; }
     grep -q 'nothing was set up: no keyring is available' "$home/setup-bus.err" || return 1
@@ -567,6 +585,182 @@ EOF
 # C07 and C12, the server's half: what somebody who copied the whole server
 # would hold. The database twice, as a dump and as the files MariaDB keeps
 # (logs and freed pages included), the storage directory and every log.
+# M6: the window's session and backend, the code the program runs, against
+# the stack of this run: set up, back up, restore, remove and recall a
+# version, close the account and cancel that, lose access and connect
+# again, quit and start again. No terminal command takes part.
+check_window_flows() {
+    local output
+    output="$(BAKKIT_TEST_SERVER="$BASE" \
+        cargo test --locked -j 2 -p bakkit-desktop --test window_flows -- --ignored 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output" | tee -a "$LIVE_RESULTS"
+    grep -q 'test result: ok. 1 passed; 0 failed' <<<"$output"
+}
+
+# B01: the launcher, the window, the web page and About say Bakkit.
+check_branding() {
+    local entry=packaging/linux/com.hawwwran.bakkit.desktop
+    desktop-file-validate "$entry" || return 1
+    grep -qx 'Name=Bakkit' "$entry" && grep -qx 'Icon=com.hawwwran.bakkit' "$entry" \
+        && grep -qx 'StartupWMClass=com.hawwwran.bakkit' "$entry" || { echo "the desktop entry"; return 1; }
+    grep -q '\.title("Bakkit")' crates/desktop/src/app.rs || { echo "the window's title"; return 1; }
+    grep -q 'format!("Bakkit {}", model.version)' crates/desktop/src/view/settings.rs || { echo "About"; return 1; }
+    grep -q '<title>Bakkit' web/src/index.html || { echo "the web page's title"; return 1; }
+    grep -q '"Bakkit".to_owned()' crates/platform-linux/src/tray.rs || { echo "the tray item's title"; return 1; }
+}
+
+# B02: the exports are what the recorded command makes of the approved
+# icon, each a square, opaque PNG of its size, none larger than the source.
+check_icon_exports() {
+    local size
+    scripts/export-icons --check || return 1
+    for size in 1024 512 256 128 64 32; do
+        [[ "$(identify -format '%w %h %m %[channels]' "assets/icons/bakkit-$size.png")" == "$size $size PNG srgb" ]] \
+            || { echo "assets/icons/bakkit-$size.png: $(identify "assets/icons/bakkit-$size.png")"; return 1; }
+    done
+    [[ "$(identify -format '%w %h' assets/bakkit-icon-approved.webp)" == "1254 1254" ]]
+}
+
+# The part of B03 a machine can judge: every tray icon draws at 16, 22, 24
+# and 32 px in a light and a dark panel's colour, leaves neither an empty
+# nor a filled square, and no two states draw the same picture. The sheet
+# it writes is for a person; a real panel is the manual check M6-TRAY-*.
+check_tray_icons() {
+    local scratch="$STACK_DIR/tray-icons" state size colour ink other differing
+    local -a states=(protected working paused attention problem offline setup) row=() rows=()
+    mkdir -p "$scratch"
+    for colour in 2e3436 f2f2f2; do
+        local panel=f6f5f4; [[ "$colour" == f2f2f2 ]] && panel=1e1e1e
+        row=()
+        for state in "${states[@]}"; do
+            sed "s/currentColor/#$colour/g" "assets/tray/com.hawwwran.bakkit-$state-symbolic.svg" >"$scratch/$state-$colour.svg"
+            for size in 16 22 24 32; do
+                convert -background "#$panel" -density "$((96 * size / 16))" "$scratch/$state-$colour.svg" \
+                    -resize "${size}x${size}" -depth 8 "$scratch/$state-$size-$colour.png" || return 1
+                # How much of the square is ink, in percent.
+                ink="$(convert "$scratch/$state-$size-$colour.png" \( +clone -fill "#$panel" -colorize 100 \) \
+                    -compose difference -composite -colorspace gray -threshold 30% -format '%[fx:int(100*mean)]' info:)"
+                [[ "$ink" -ge 8 && "$ink" -le 70 ]] || { echo "$state at $size px on #$panel: $ink% ink"; return 1; }
+                row+=("$scratch/$state-$size-$colour.png")
+            done
+        done
+        for size in 16 22 24 32; do
+            for state in "${states[@]}"; do
+                for other in "${states[@]}"; do
+                    [[ "$state" < "$other" ]] || continue
+                    differing="$(compare -metric AE -fuzz 30% "$scratch/$state-$size-$colour.png" \
+                        "$scratch/$other-$size-$colour.png" null: 2>&1)"
+                    [[ "${differing%%[^0-9]*}" -ge 6 ]] \
+                        || { echo "$state and $other look alike at $size px ($differing pixels differ)"; return 1; }
+                done
+            done
+        done
+        convert "${row[@]}" -background "#$panel" -gravity center -extent 40x40 +append "$scratch/row-$colour.png" || return 1
+        rows+=("$scratch/row-$colour.png")
+    done
+    convert "${rows[@]}" -append +repage "$LOG_DIR/$MILESTONE-$RUN_ID-tray-icons.png" || return 1
+    echo "sheet: $LOG_DIR/$MILESTONE-$RUN_ID-tray-icons.png"
+}
+
+# The program a user starts, without a display, on a bus of this check's
+# own: it offers a tray item that says what the window would, and Quit
+# picked in the item's menu ends it. No tray host is on that bus, which is
+# also the desktop without one: the item waits and nothing fails.
+check_tray_process() {
+    local home="$STACK_DIR/tray-home" item="" layout quit app tries status=0
+    mkdir -p "$home/run" && chmod 700 "$home/run"
+    private_bus "$home" || return 1
+    local -a as_user=(env -u WAYLAND_DISPLAY -u DISPLAY "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run"
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/bus" LANG=C.UTF-8 LANGUAGE= LC_ALL=C.UTF-8)
+    local -a bus=(busctl "--address=unix:path=$home/bus")
+    "${as_user[@]}" target/debug/bakkit-desktop --background 2>"$home/app.err" &
+    app=$!
+    {
+        for tries in $(seq 100); do
+            item="$("${bus[@]}" list --no-legend 2>/dev/null | awk '{print $1}' | grep '^org.kde.StatusNotifierItem-' | head -1)"
+            [[ -n "$item" ]] && break; sleep 0.1
+        done
+        [[ -n "$item" ]] || { echo "no tray item on the bus"; false; }
+    } && {
+        "${bus[@]}" get-property "$item" /StatusNotifierItem org.kde.StatusNotifierItem Id | grep -q '"com.hawwwran.bakkit"'
+    } && {
+        "${bus[@]}" get-property "$item" /StatusNotifierItem org.kde.StatusNotifierItem IconName \
+            | grep -q '"com.hawwwran.bakkit-setup-symbolic"'
+    } && {
+        "${bus[@]}" get-property "$item" /StatusNotifierItem org.kde.StatusNotifierItem ToolTip \
+            | grep -q '"Bakkit is not set up yet"'
+    } && {
+        layout="$("${bus[@]}" --json=short call -- "$item" /MenuBar com.canonical.dbusmenu GetLayout iias 0 -1 0)"
+        jq -c '[.data[1][2][].data[1] | .label.data // "-"]' <<<"$layout"
+        [[ "$(jq -c '[.data[1][2][].data[1] | .label.data // "-"]' <<<"$layout")" \
+            == '["Bakkit is not set up yet","-","Open Bakkit","Set up","-","Quit Bakkit"]' ]]
+    } && {
+        quit="$(jq -r '.data[1][2][].data | select(.[1].label.data == "Quit Bakkit") | .[0]' <<<"$layout")"
+        "${bus[@]}" call -- "$item" /MenuBar com.canonical.dbusmenu Event isvu "$quit" clicked i 0 0
+    } && {
+        for tries in $(seq 100); do kill -0 "$app" 2>/dev/null || break; sleep 0.1; done
+        if kill -0 "$app" 2>/dev/null; then echo "Quit in the tray's menu did not end Bakkit"; false; fi
+    } && wait "$app" && [[ ! -e "$home/run/bakkit/agent.sock" ]] || status=1
+    kill "$app" 2>/dev/null; kill "$PRIVATE_BUS" 2>/dev/null; wait "$PRIVATE_BUS" 2>/dev/null
+    cat "$home/app.err"
+    return "$status"
+}
+
+# The real window on a display of this check's own (Xvfb), driven with key
+# presses and the close request a window manager sends: the first close
+# says that Bakkit goes on and is confirmed from the keyboard, the process
+# and its agent stay, a second start shows the window again, a later close
+# just closes, and `bakkit agent quit` ends it all. No bus: no tray, no
+# notification, no keyring, which is the fallback DESIGN.md asks for.
+check_window_process() {
+    local home="$STACK_DIR/window-home" display app xvfb tries status=0
+    mkdir -p "$home/run" && chmod 700 "$home/run"
+    Xvfb -displayfd 3 -screen 0 1280x900x24 -nolisten tcp 3>"$home/display" 2>"$home/xvfb.err" &
+    xvfb=$!
+    for tries in $(seq 50); do [[ -s "$home/display" ]] && break; sleep 0.1; done
+    display=":$(cat "$home/display")"
+    local -a as_user=(env -u WAYLAND_DISPLAY "DISPLAY=$display" "XDG_STATE_HOME=$home/state" "XDG_RUNTIME_DIR=$home/run"
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=$home/no-bus" ICED_BACKEND=tiny-skia LANG=C.UTF-8 LC_ALL=C.UTF-8)
+    windows() { "${as_user[@]}" xdotool search --onlyvisible --name '^Bakkit$' 2>/dev/null; }
+    ask_to_close() { "${as_user[@]}" scripts/x11-close-request "$(windows | head -1)"; }
+    # wait_windows <yes|no>: until a window is there, or until none is.
+    wait_windows() {
+        for tries in $(seq 100); do
+            if [[ -n "$(windows)" ]]; then [[ "$1" == yes ]] && return 0; else [[ "$1" == no ]] && return 0; fi
+            sleep 0.1
+        done
+        echo "waited in vain for windows: $1"; return 1
+    }
+    "${as_user[@]}" target/debug/bakkit-desktop 2>"$home/app.err" &
+    app=$!
+    {
+        wait_windows yes
+    } && {
+        sleep 0.5 && "${as_user[@]}" xdotool windowfocus "$(windows | head -1)" && sleep 0.5 && ask_to_close
+        for tries in $(seq 50); do grep -qs '"close_explained": true' "$home/state/bakkit/window.json" && break; sleep 0.1; done
+        grep -q '"close_explained": true' "$home/state/bakkit/window.json" || { echo "the first close was not explained"; false; }
+    } && {
+        # The notice is still up, in the window; Tab and Enter confirm it.
+        [[ -n "$(windows)" ]] || { echo "the first close closed the window without a word"; false; }
+    } && {
+        "${as_user[@]}" xdotool key Tab && sleep 0.2 && "${as_user[@]}" xdotool key Return
+        wait_windows no
+    } && {
+        kill -0 "$app" && "${as_user[@]}" target/debug/bakkit agent status | grep -q '^agent: running$'
+    } && {
+        "${as_user[@]}" target/debug/bakkit-desktop 2>&1 | grep -q 'running already' && wait_windows yes
+    } && {
+        sleep 0.5 && ask_to_close
+        wait_windows no
+    } && {
+        kill -0 "$app" && "${as_user[@]}" target/debug/bakkit agent quit
+    } && wait "$app" || status=1
+    kill "$app" 2>/dev/null; kill "$xvfb" 2>/dev/null; wait "$xvfb" 2>/dev/null
+    cat "$home/app.err"
+    return "$status"
+}
+
 check_server_dump() {
     local dump="$STACK_DIR/dump" status=0
     mkdir -p "$dump"
@@ -821,7 +1015,7 @@ step "approved icon is unchanged" check_icon
 step "dependency age and yanked releases" scripts/check-dependency-age --check-yanked
 step "rustfmt" cargo fmt --all --check
 step "clippy" cargo clippy --locked -j 2 --workspace --all-targets -- -D warnings
-step "rust tests" cargo test --locked -j 2 --workspace
+step "rust tests" run_rust_tests
 step "native build (cli, desktop GUI, portal spike)" cargo build --locked -j 2 --workspace --all-targets
 step "native binaries run" check_binaries_run
 step "core builds for wasm32" cargo build --locked -j 2 -p bakkit-core -p bakkit-protocol --target wasm32-unknown-unknown
@@ -875,6 +1069,17 @@ if [[ "$LEVEL" -ge 5 ]]; then
     step "M5 agent process: one instance, clean quit, nothing set up without a keyring" check_agent_process
     step "M5 storage accounting still matches the files" check_storage_accounting
     step "M5 required acceptance tests ran and passed" check_required_tests M5
+fi
+
+if [[ "$LEVEL" -ge 6 ]]; then
+    step "M6 window: set up, back up, restore, manage and close without a terminal" check_window_flows
+    step "M6 launcher, window, web page and About say Bakkit" check_branding
+    step "M6 icon exports are what the recorded command makes of the approved icon" check_icon_exports
+    step "M6 tray icons draw and differ at 16, 22, 24 and 32 px, light and dark" check_tray_icons
+    step "M6 process: tray item on a bus, Quit in its menu" check_tray_process
+    step "M6 process: real window, keyboard, close keeps backing up, second start, quit" check_window_process
+    step "M6 storage accounting still matches the files" check_storage_accounting
+    step "M6 required acceptance tests ran and passed" check_required_tests M6
 fi
 
 say

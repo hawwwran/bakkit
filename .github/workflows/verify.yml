@@ -26,8 +26,16 @@ jobs:
           wasm_bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
           cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version "$wasm_bindgen"
           (cd web && npm ci)
-      - name: Verify up to M5 (automated checks)
-        run: scripts/verify --milestone M5 --automated-only
+      - name: Install what the window's checks need
+        # A display of their own, key presses, the icon exports (the
+        # -extra package is ImageMagick's SVG reader, for the tray icons)
+        # and the desktop entry's validator. ImageMagick has to be the version in
+        # assets/README.md for the exports to come out byte for byte.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xdotool imagemagick libmagickcore-6.q16-7-extra desktop-file-utils
+      - name: Verify up to M6 (automated checks)
+        run: scripts/verify --milestone M6 --automated-only
       - name: Keep the verifier log
         if: always()
         # actions/upload-artifact v7.0.2 (2026-10-07), pinned by commit.

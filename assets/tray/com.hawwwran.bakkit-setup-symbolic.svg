@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Bakkit: not set up</title>
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text { color: #2e3436; }</style>
+  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M1.8 6H14.2A.8.8 0 0 1 15 6.8V7.2A.8.8 0 0 1 14.2 8H1.8A.8.8 0 0 1 1 7.200V6.8A.8.8 0 0 1 1.8 6Z"/>
+  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M2 9H14V12.5A2 2 0 0 1 12 14.5H4A2 2 0 0 1 2 12.5Z M3.200 9V12.500A.8.8 0 0 0 4 13.300H12A.8.8 0 0 0 12.800 12.500V9Z"/>
+</svg>

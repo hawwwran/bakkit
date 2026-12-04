@@ -73,19 +73,20 @@ const BYTES_PER_CALL: u64 = 256 * 1024 * 1024;
 const SPOOL_ENTRIES_PER_CALL: usize = 500;
 
 /// Kinds of issues the engine reports.
-pub(crate) mod issue {
-    pub(crate) const ROOT_UNAVAILABLE: &str = "root-unavailable";
-    pub(crate) const UNREADABLE: &str = "unreadable";
-    pub(crate) const NOT_BACKED_UP: &str = "not-backed-up";
-    pub(crate) const FILE_CHANGING: &str = "file-changing";
-    pub(crate) const FILE_UNREADABLE: &str = "file-unreadable";
-    pub(crate) const FILE_FAILED: &str = "file-failed";
-    pub(crate) const MISSED_VERSIONS: &str = "missed-versions";
-    pub(crate) const SPOOL_DAMAGED: &str = "spool-damaged";
-    pub(crate) const VERSIONS_LEAVING: &str = "versions-leaving";
-    pub(crate) const QUOTA: &str = "quota";
-    pub(crate) const WATCH_LIMIT: &str = "watch-limit";
-    pub(crate) const ERROR: &str = "error";
+/// The kinds of issue the agent reports, as `Issue::kind` names them.
+pub mod issue {
+    pub const ROOT_UNAVAILABLE: &str = "root-unavailable";
+    pub const UNREADABLE: &str = "unreadable";
+    pub const NOT_BACKED_UP: &str = "not-backed-up";
+    pub const FILE_CHANGING: &str = "file-changing";
+    pub const FILE_UNREADABLE: &str = "file-unreadable";
+    pub const FILE_FAILED: &str = "file-failed";
+    pub const MISSED_VERSIONS: &str = "missed-versions";
+    pub const SPOOL_DAMAGED: &str = "spool-damaged";
+    pub const VERSIONS_LEAVING: &str = "versions-leaving";
+    pub const QUOTA: &str = "quota";
+    pub const WATCH_LIMIT: &str = "watch-limit";
+    pub const ERROR: &str = "error";
 }
 
 /// The repository and, when the server can be reached, the way to it.

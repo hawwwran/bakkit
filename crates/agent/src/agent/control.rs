@@ -27,6 +27,9 @@ pub enum Request {
     Pause,
     Resume,
     Rescan,
+    /// Ask the server now what it has to say about the account: what
+    /// waits to be removed, whether it is closing. No folder is looked at.
+    CheckAccount,
     /// A second start of the application: the running one shows itself.
     Activate,
     AddRoot {
@@ -151,6 +154,10 @@ pub(crate) fn apply(
         Request::Pause => agent.set_paused(true).map(|()| done(None)),
         Request::Resume => agent.set_paused(false).map(|()| done(None)),
         Request::Rescan => agent.request_rescan().map(|()| done(None)),
+        Request::CheckAccount => {
+            agent.check_account_now();
+            Ok(done(None))
+        }
         Request::Dismiss { kind } => agent.dismiss(kind).map(|()| done(None)),
         Request::AddRoot { path } => Ok(match agent.add_root(path, now) {
             Ok(path) => done(Some(path)),

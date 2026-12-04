@@ -113,6 +113,7 @@ fn a_second_start_shows_the_first_and_quit_ends_it_cleanly() {
     );
     assert!(!again.ok);
     assert!(again.message.unwrap().contains("selected already"));
+    assert!(ask(&directory, Request::CheckAccount).ok);
     assert!(ask(&directory, Request::Pause).ok);
 
     // A client that sends rubbish is told so and does not take the agent

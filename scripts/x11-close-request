@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Asks an X11 window to close, the way a window manager does when its
+close button is pressed: a WM_DELETE_WINDOW client message. The window
+decides what happens next, which is what scripts/verify checks.
+
+    DISPLAY=:7 scripts/x11-close-request <window id>
+
+For displays without a window manager (Xvfb). xdotool learned the same
+as `windowquit` in 2021; the releases distributions carry are older.
+"""
+
+import ctypes
+import sys
+from ctypes import c_char_p, c_int, c_long, c_ulong, c_void_p
+
+CLIENT_MESSAGE = 33
+
+
+class ClientMessage(ctypes.Structure):
+    _fields_ = [
+        ("type", c_int),
+        ("serial", c_ulong),
+        ("send_event", c_int),
+        ("display", c_void_p),
+        ("window", c_ulong),
+        ("message_type", c_ulong),
+        ("format", c_int),
+        ("data", c_long * 5),
+    ]
+
+
+class Event(ctypes.Union):
+    # Xlib copies a whole XEvent, whatever the kind.
+    _fields_ = [("client", ClientMessage), ("pad", c_long * 24)]
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    window = int(sys.argv[1], 0)
+    xlib = ctypes.CDLL("libX11.so.6")
+    xlib.XOpenDisplay.restype = c_void_p
+    xlib.XOpenDisplay.argtypes = [c_char_p]
+    xlib.XInternAtom.restype = c_ulong
+    xlib.XInternAtom.argtypes = [c_void_p, c_char_p, c_int]
+    xlib.XSendEvent.argtypes = [c_void_p, c_ulong, c_int, c_long, c_void_p]
+    xlib.XFlush.argtypes = [c_void_p]
+    xlib.XCloseDisplay.argtypes = [c_void_p]
+    display = xlib.XOpenDisplay(None)
+    if not display:
+        print("x11-close-request: no display", file=sys.stderr)
+        return 1
+    event = Event()
+    event.client.type = CLIENT_MESSAGE
+    event.client.window = window
+    event.client.message_type = xlib.XInternAtom(display, b"WM_PROTOCOLS", 0)
+    event.client.format = 32
+    event.client.data[0] = xlib.XInternAtom(display, b"WM_DELETE_WINDOW", 0)
+    sent = xlib.XSendEvent(display, window, 0, 0, ctypes.byref(event))
+    xlib.XFlush(display)
+    xlib.XCloseDisplay(display)
+    return 0 if sent else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

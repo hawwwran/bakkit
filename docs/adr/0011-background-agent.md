@@ -44,6 +44,7 @@ back:
 | `add-root`, `remove-root`, `confirm-empty-root` | section 6 and 7 |
 | `pause`, `resume` | stop and continue all work; kept across restarts |
 | `rescan` | look at every root now |
+| `check-account` | ask the server now what waits to be removed and whether the account is closing; no root is looked at (M6: the window sends it after an owner's operation) |
 | `dismiss` | take the issues of one kind out of the list |
 | `activate` | ask the host to show its window |
 | `quit` | end the agent after the round it is in |

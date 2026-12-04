@@ -51,3 +51,38 @@ milestone = "M5"
 title = "Background agent with the real Secret portal: unattended start, and LOCKED with the keyring locked"
 status = "pending"
 how = "docs/evidence/M5.md, section 'The check with a real keyring'"
+
+[[check]]
+id = "M6-SESSION-GNOME"
+milestone = "M6"
+title = "Window, tray, notifications and launcher on GNOME, with and without a tray extension (P02, B03)"
+status = "pending"
+how = "docs/evidence/M6.md, section 'Checks in a real session'"
+
+[[check]]
+id = "M6-SESSION-CINNAMON"
+milestone = "M6"
+title = "Window, tray, notifications and launcher on Linux Mint Cinnamon (P02, B03)"
+status = "pending"
+how = "docs/evidence/M6.md, section 'Checks in a real session'"
+
+[[check]]
+id = "M6-SESSION-KDE"
+milestone = "M6"
+title = "Window, tray, notifications and launcher on KDE Plasma (P02, B03)"
+status = "pending"
+how = "docs/evidence/M6.md, section 'Checks in a real session'"
+
+[[check]]
+id = "M6-PORTAL-FOLDER"
+milestone = "M6"
+title = "A folder chosen through the portal: backed up after a restart, and unavailable, not deleted, when access is taken away (P03)"
+status = "pending"
+how = "docs/evidence/M6.md, section 'Checks in a real session'"
+
+[[check]]
+id = "M6-SCREEN-READER"
+milestone = "M6"
+title = "The window with a real screen reader (gate G9); expected to fail with Iced 0.14, which has no accessibility tree"
+status = "pending"
+how = "docs/evidence/M6.md, section 'Checks in a real session'"

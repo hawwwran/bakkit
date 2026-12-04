@@ -29,7 +29,10 @@ bakkit-platform-linux = { path = "crates/platform-linux" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls", "json"] }
-iced = "=0.14.0"
+iced = { version = "=0.14.0", features = ["advanced", "tokio", "image-without-codecs", "svg"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+iced_test = "=0.14.0"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 ksni = "=0.3.7"
 ashpd = { version = "=0.14.0", default-features = false, features = [
     "tokio",
@@ -40,6 +43,9 @@ ashpd = { version = "=0.14.0", default-features = false, features = [
     "secret",
 ] }
 tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
+# For the test that plays a tray host and a portal on a private bus: the
+# version ksni brings in already.
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 wasm-bindgen = "=0.2.130"
 
 # Format v1 primitives (docs/adr/0007-format-v1-keys-nonces-objects.md).
