@@ -46,6 +46,7 @@ final class InstallerTest extends TestCase
         $installer = $this->install($release);
         self::assertNull($installer->currentRelease());
 
+        $installer->lock();
         $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'secret');
         self::assertSame(0600, fileperms($installer->configPath()) & 0777);
         $config = Config::fromFile($installer->configPath());
@@ -72,11 +73,18 @@ final class InstallerTest extends TestCase
             self::assertStringContainsString("'/bin/$tool.php'", (string) file_get_contents("$this->home/bakkit/$tool.php"));
         }
         self::assertSame([], glob("$web/*.install-*") ?: [], 'no temporary file is left');
+        self::assertSame([], glob("$this->home/bakkit/*.install-*") ?: [], 'no temporary file is left');
     }
 
     public function testConfigurationIsNeverReplaced(): void
     {
         $installer = $this->install($this->release('one', ['web/index.html' => 'page']));
+        try {
+            $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'unlocked');
+            self::fail('a configuration was written without the lock');
+        } catch (\LogicException) {
+        }
+        $installer->lock();
         $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'first');
         $written = file_get_contents($installer->configPath());
         try {
@@ -85,6 +93,20 @@ final class InstallerTest extends TestCase
         } catch (InstallError) {
         }
         self::assertSame($written, file_get_contents($installer->configPath()));
+        self::assertSame([], glob("$this->home/bakkit/*.install-*") ?: [], 'no temporary file is left');
+    }
+
+    public function testOneInstallerAtATimeWorksInABase(): void
+    {
+        $release = $this->release('one', ['web/index.html' => 'page']);
+        $first = $this->install($release);
+        $first->lock();
+        try {
+            $this->install($release)->lock();
+            self::fail('a second installer got the lock');
+        } catch (InstallError $error) {
+            self::assertStringContainsString('another installation', $error->getMessage());
+        }
     }
 
     public function testAnUpgradeReplacesThePageAndTakesAwayWhatTheNewOneLacks(): void

@@ -28,6 +28,11 @@ final class Installer
     private const STUB_MARK = '// Written by bin/install.php of Bakkit (ADR 0014).';
     /** In the base: the directory of the release that runs. */
     private const CURRENT = 'current';
+    /** In the base: held by the installer that works there. */
+    private const LOCK = '.install-lock';
+
+    /** @var ?resource the lock of the base, from lock() until the process ends */
+    private $lock = null;
 
     private function __construct(
         public readonly string $releaseDir,
@@ -66,6 +71,32 @@ final class Installer
         return new self($release, $base, $web);
     }
 
+    /**
+     * Keeps every other installer out of this base until this process ends.
+     *
+     * @throws InstallError when another one is at work there
+     */
+    public function lock(): void
+    {
+        if ($this->lock !== null) {
+            return;
+        }
+        if (!function_exists('flock')) {
+            throw new InstallError('this PHP has flock() disabled; the installer needs it');
+        }
+        $handle = @fopen($this->baseDir . '/' . self::LOCK, 'c');
+        if ($handle === false) {
+            throw new InstallError('cannot open ' . $this->baseDir . '/' . self::LOCK);
+        }
+        if (!flock($handle, LOCK_EX | LOCK_NB, $busy)) {
+            fclose($handle);
+            throw new InstallError($busy
+                ? 'another installation is at work in ' . $this->baseDir
+                : 'cannot lock ' . $this->baseDir . '/' . self::LOCK . ': the filesystem does not support flock()');
+        }
+        $this->lock = $handle;
+    }
+
     public function configPath(): string
     {
         return $this->baseDir . '/config.php';
@@ -97,7 +128,7 @@ final class Installer
 
     /**
      * Writes config.php once, with a new server_id. It is never replaced:
-     * the server_id binds the database to this configuration.
+     * the server_id binds the database to this configuration. Needs lock().
      *
      * @throws InstallError
      */
@@ -125,11 +156,14 @@ final class Installer
             . "// are explained in config/config.example.php of the release. Never change\n"
             . "// server_id: it ties this server to its database.\n"
             . 'return ' . var_export($values, true) . ";\n";
+        if ($this->lock === null) {
+            throw new \LogicException('writeConfig() without lock()');
+        }
         $temporary = self::temporaryFile($this->configPath(), $text, 0600);
-        // link() fails when the name exists: an existing config.php is never replaced.
-        $linked = @link($temporary, $this->configPath());
-        @unlink($temporary);
-        if (!$linked) {
+        // rename() replaces; under the lock, nobody writes config.php between the look and the rename.
+        clearstatcache(true, $this->configPath());
+        if (file_exists($this->configPath()) || is_link($this->configPath()) || !@rename($temporary, $this->configPath())) {
+            @unlink($temporary);
             throw new InstallError($this->configPath() . ' exists already or cannot be written');
         }
     }

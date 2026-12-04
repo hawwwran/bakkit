@@ -377,14 +377,14 @@ final class Uploads
                     throw new ApiError(409, 'REFERENCES_MISSING');
                 }
             }
-            $this->step('before-link');
+            $this->step('before-rename');
             $file = ['size' => $planned['size'], 'sha256' => $planned['sha256']];
             if (!$this->store->publish($stagedPath, $repositoryId, $ref)) {
                 // A file without a row: an earlier publication stopped after
-                // its link. It is a verified upload of this ID, and it stays.
+                // its rename. It is a verified upload of this ID, and it stays.
                 $file = $this->store->describe($repositoryId, $ref) ?? throw new \RuntimeException('published file is unreadable');
             }
-            $this->step('after-link');
+            $this->step('after-rename');
             $this->pdo->prepare(
                 "INSERT INTO objects (repository_id, object_type, object_id, size, sha256, reference_digest, state, stored_at)
                  VALUES (?, ?, ?, ?, ?, ?, 'stored', ?)"
