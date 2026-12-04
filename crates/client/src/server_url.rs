@@ -5,7 +5,7 @@
 use std::fmt;
 use std::net::IpAddr;
 
-use ureq::http::Uri;
+use http::Uri;
 
 /// Whether plain HTTP to a loopback address is acceptable. Production always
 /// uses [`LoopbackHttp::Refuse`]; only an explicit development switch allows it.

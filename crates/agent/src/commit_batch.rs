@@ -15,9 +15,9 @@ use bakkit_core::{
 use bakkit_protocol::{CommittedVersion, MAX_VERSIONS_PER_COMMIT, VersionEntry};
 
 use crate::activity::Activity;
-use crate::connection::Connection;
 use crate::tree_listing::{Found, FoundKind};
-use crate::upload::{RepositoryIdentity, Upload, UploadError, UploadStats};
+use bakkit_client::Connection;
+use bakkit_client::{RepositoryIdentity, Upload, UploadError, UploadStats};
 
 pub(crate) struct CommitBatch {
     identity: RepositoryIdentity,

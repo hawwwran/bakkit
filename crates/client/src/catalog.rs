@@ -103,6 +103,11 @@ impl Catalog {
         Ok(Self { versions })
     }
 
+    #[cfg(test)]
+    pub(crate) fn of_versions(versions: Vec<CatalogVersion>) -> Self {
+        Self { versions }
+    }
+
     pub fn versions(&self) -> &[CatalogVersion] {
         &self.versions
     }
@@ -226,7 +231,7 @@ fn open_record(
 
 /// Whether asking again would change nothing: the server says the object is
 /// gone, or it served something a key holder did not write.
-fn is_lost_or_damaged(error: &RestoreError<FetchError>) -> bool {
+pub(crate) fn is_lost_or_damaged(error: &RestoreError<FetchError>) -> bool {
     match error {
         RestoreError::Fetch { error, .. } => {
             error.is_refusal("OBJECT_LOST") || error.is_refusal("OBJECT_NOT_FOUND")

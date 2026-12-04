@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6 [--automated-only] [--keep-stack]" >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6|M7 [--automated-only] [--keep-stack]" >&2
     exit 2
 }
 
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3|M4|M5|M6) ;;
+    M0|M1|M2|M3|M4|M5|M6|M7) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -56,6 +56,7 @@ mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/$MILESTONE-$RUN_ID.log"
 LIVE_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-live-tests.txt"
 RUST_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-rust-tests.txt"
+BROWSER_RESULTS="$LOG_DIR/$MILESTONE-$RUN_ID-browser.txt"
 # The window's tests draw with the software renderer: the same pictures on
 # every machine, and no GPU needed where there is none.
 export ICED_TEST_BACKEND=tiny-skia
@@ -109,7 +110,7 @@ cleanup() {
 check_prerequisites() {
     local missing=0 tool
     for tool in docker cargo rustup node npm python3 curl jq composer google-chrome dbus-daemon busctl \
-        convert identify compare desktop-file-validate Xvfb xdotool; do
+        convert identify compare desktop-file-validate Xvfb xdotool unzip openssl; do
         if ! command -v "$tool" >/dev/null; then
             echo "missing prerequisite: $tool"
             missing=1
@@ -264,7 +265,7 @@ check_browser_loads_wasm() {
     local prefix page
     curl -sS -m 10 -D - -o /dev/null "$BASE/" | grep -i '^content-security-policy:' || return 1
     for prefix in "" "/apps/bakkit"; do
-        page="$(scripts/browser-probe --wait-for engine --timeout 60 --text engine-status "$BASE$prefix/")" \
+        page="$(scripts/browser-probe --wait-for engine --timeout 60 --text engine-status "$BASE$prefix/?lang=en")" \
             || { echo "$page"; echo "engine state not reported under '$prefix'"; return 1; }
         echo "$page"
         grep -q '"engine":"ready"' <<<"$page" || { echo "engine not ready under '$prefix'"; return 1; }
@@ -282,17 +283,20 @@ run_rust_tests() {
 # Every test docs/evidence/required-tests.toml lists for the given milestone
 # must have run and passed: a test that was renamed away or deleted fails the
 # run. Rust tests are looked up in the output of `cargo test` and of the
-# tests against the live server, PHP tests in PHPUnit's JUnit report.
+# tests against the live server, PHP tests in PHPUnit's JUnit report, browser
+# checks in the output of scripts/browser-flows.
 check_required_tests() {
     local milestone="$1"
     [[ -s "$RUST_RESULTS" ]] || { echo "the rust tests of this run left no output"; return 1; }
-    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$RUST_RESULTS" "$LIVE_RESULTS" <<'PY'
+    python3 - "$milestone" "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml" "$BROWSER_RESULTS" "$RUST_RESULTS" "$LIVE_RESULTS" <<'PY'
 import sys, tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-milestone, junit, *rust_outputs = sys.argv[1:]
-passed = {"rust": set(), "php": set()}
+milestone, junit, browser, *rust_outputs = sys.argv[1:]
+passed = {"rust": set(), "php": set(), "browser": set()}
+if Path(browser).exists():
+    passed["browser"] = {line[len("PASS "):] for line in Path(browser).read_text().splitlines() if line.startswith("PASS ")}
 for output in rust_outputs:
     if not Path(output).exists():
         continue
@@ -315,7 +319,8 @@ required = [
     test for test in tomllib.loads(Path("docs/evidence/required-tests.toml").read_text())["test"]
     if test["milestone"] == milestone
 ]
-missing = [test for test in required if test["name"] not in passed["php" if test["package"] == "server" else "rust"]]
+kinds = {"server": "php", "browser": "browser"}
+missing = [test for test in required if test["name"] not in passed[kinds.get(test["package"], "rust")]]
 for test in missing:
     print(f"required test did not pass: {test['acceptance']} {test['package']} {test['name']}")
 print(f"{len(required) - len(missing)} of {len(required)} required {milestone} tests passed")
@@ -457,7 +462,7 @@ check_storage_flows() {
         cargo test --locked -j 2 -p bakkit-agent --test storage_flows -- --ignored 2>&1)" \
         || { echo "$output"; return 1; }
     echo "$output" | tee -a "$LIVE_RESULTS"
-    grep -q 'test result: ok. 7 passed; 0 failed' <<<"$output"
+    grep -q 'test result: ok. 8 passed; 0 failed' <<<"$output"
 }
 
 # M5: the background agent with real folders, the kernel's change
@@ -957,6 +962,26 @@ check_cli_lifecycle() {
     [[ "$("${clean[@]}" "$bakkit" events --after "$(head -n1 <<<"$output" | cut -f1)" "${server[@]}" <"$work/words" | wc -l)" == 4 ]]
 }
 
+# M7: the recovery page in headless Chrome against the stack of this run
+# (W01, W04 to W12; scripts/browser-flows says what each check does). The
+# accounts are made with the command line client, the page is used with
+# clicks and typing, and what it saves is read back by unzip and Python.
+check_browser_flows() {
+    local output status
+    output="$(scripts/browser-flows --base "$BASE" --bakkit "${BAKKIT_FLOWS_CLI:-$ROOT/target/debug/bakkit}" \
+        --work "$STACK_DIR/browser" --project "$PROJECT" --shots "$LOG_DIR/$MILESTONE-$RUN_ID-browser" "$@" 2>&1)"
+    status=$?
+    echo "$output" | tee -a "$BROWSER_RESULTS"
+    return "$status"
+}
+
+# W03: 5 GiB through the page into one file. The optimized command line
+# client makes the account, so that the backup is not what the time goes to.
+check_browser_large_export() {
+    cargo build --locked -j 2 --release -p bakkit-cli || return 1
+    BAKKIT_FLOWS_CLI="$ROOT/target/release/bakkit" check_browser_flows large
+}
+
 # The server of this run has taken removal requests, a closure and its
 # cancellation from the live tests and from the command line, with cron
 # running every two seconds beside them. None of it may have removed
@@ -1080,6 +1105,22 @@ if [[ "$LEVEL" -ge 6 ]]; then
     step "M6 process: real window, keyboard, close keeps backing up, second start, quit" check_window_process
     step "M6 storage accounting still matches the files" check_storage_accounting
     step "M6 required acceptance tests ran and passed" check_required_tests M6
+fi
+
+if [[ "$LEVEL" -ge 7 ]]; then
+    step "M7 browser: unlock, tree, history, one file, several as a ZIP; with the keyboard alone" check_browser_flows browse
+    step "M7 browser: Lock and the timeout end the worker and leave nothing stored" check_browser_flows lock
+    step "M7 browser: the whole history, every version under a name of its own" check_browser_flows history
+    step "M7 browser: hostile names and files run nothing and send nothing" check_browser_flows injection
+    step "M7 browser: Cancel stops the requests and gives the lease back" check_browser_flows cancel
+    step "M7 browser: words alone recover everything, close the account and take the closure back" check_browser_flows exit
+    step "M7 browser: a whole account in bounded archives, in two sittings" check_browser_flows batches
+    step "M7 browser: an export written straight into a file" check_browser_flows stream
+    step "M7 browser: 5 GiB straight into a file, within the memory budget" check_browser_large_export
+    step "M7 storage accounting still matches the files" check_storage_accounting
+    # Last, because it deletes and damages stored objects behind the server's back.
+    step "M7 browser: a lost and a damaged object are named, and nothing is called complete" check_browser_flows broken
+    step "M7 required acceptance tests ran and passed" check_required_tests M7
 fi
 
 say

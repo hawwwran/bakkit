@@ -15,9 +15,14 @@ setting a device up, choosing folders, seeing what is and is not backed up,
 restoring, and reviewing or taking back removals, with a tray icon and
 notifications. Automatic thinning of old versions is implemented and
 switched off until its windows are confirmed
-([docs/gates.md](docs/gates.md), G1). There is no package, no browser
-recovery yet, and the window has not been checked in real desktop sessions
-or by its owner, so this is not ready to be the backup of a real machine.
+([docs/gates.md](docs/gates.md), G1). The server also serves a recovery
+page: with the server's address, the account name and the recovery words a
+browser shows the files and their history, downloads and exports them, and
+closes the account or takes a closure back, without a device or an
+installed program. There is no package, and neither the window nor the
+recovery page has been checked in real desktop sessions, in browsers other
+than Chrome or by its owner, so this is not ready to be the backup of a
+real machine.
 [PROGRESS.md](PROGRESS.md) says what exists, what was verified and what is
 next.
 
@@ -26,12 +31,12 @@ next.
 | Path | Content |
 |---|---|
 | `documents/bakkit-plan-v0.4-en/bakkit-plan/` | The specification this implementation follows |
-| `crates/` | Rust workspace: `core`, `protocol`, `agent`, `platform-linux`, `desktop`, `cli`, `wasm` |
+| `crates/` | Rust workspace: `core`, `protocol`, `client`, `agent`, `platform-linux`, `desktop`, `cli`, `wasm` |
 | `server/` | PHP server (API, migrations, cron, admin command line tools) |
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM, MariaDB, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
-| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `export-icons`, `x11-close-request` |
+| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `export-icons`, `x11-close-request` |
 | `assets/` | The approved icon, its PNG exports and the tray icons |
 | `docs/` | ADRs, gates, MUST checklist, traceability, API draft, evidence |
 | `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
@@ -40,7 +45,7 @@ next.
 ## Working on it
 
 Prerequisites: Docker with Compose, rustup, Node.js with npm, PHP with
-Composer, Python 3, curl, jq, `dbus-daemon`, `busctl`, ImageMagick, `desktop-file-validate`,
+Composer, Python 3, curl, jq, unzip, openssl, `dbus-daemon`, `busctl`, ImageMagick, `desktop-file-validate`,
 Xvfb, xdotool and Google Chrome. rustup installs the pinned
 toolchain from `rust-toolchain.toml` on first use.
 
@@ -49,7 +54,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M6 --automated-only   # every automated check up to M6
+scripts/verify --milestone M7 --automated-only   # every automated check up to M7; its 5 GiB export needs about 15 GiB of free disk
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```
@@ -102,6 +107,17 @@ packaging/linux/install-user             # launcher entry and icons below ~/.loc
 The window is usable from the keyboard alone. It is not usable with a
 screen reader: the toolkit has no support for one yet
 ([docs/gates.md](docs/gates.md), G9).
+
+The recovery page ([ADR 0013](docs/adr/0013-browser-recovery.md)) is what
+the server answers at its address: http://127.0.0.1:18480/ on the dev stack
+after `scripts/build-web`. It asks for the account name and the recovery
+words and keeps the keys in memory only, until Lock or 15 minutes without
+input. Files can be previewed, downloaded one by one, or exported as ZIP
+archives: straight into one file where the browser can write into a file
+(Chrome and Edge on a desktop), as independent archives of at most 256 MiB
+everywhere else. Recalling a version, keeping it, closing the account and
+cancelling a closure take the words again. `?lang=en` and `?lang=cs`
+choose the language.
 
 Its state is in `$XDG_STATE_HOME/bakkit`. A folder that is missing, empty
 or unreadable is reported and records no deletion until `bakkit agent

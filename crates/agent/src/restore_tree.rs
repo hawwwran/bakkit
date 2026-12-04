@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 
 use bakkit_core::{FileId, Repository, RootId};
 
-use crate::catalog::Catalog;
-use crate::connection::Connection;
-use crate::http::FetchError;
-use crate::read_lease::{Kept, ReadLease};
 use crate::restore_to_disk::{RestoreToDiskError, restore_to_directory};
+use bakkit_client::Catalog;
+use bakkit_client::Connection;
+use bakkit_client::FetchError;
+use bakkit_client::{Kept, ReadLease};
 
 #[derive(Debug, Default)]
 pub struct RestoreReport {
@@ -158,7 +158,7 @@ mod tests {
 
     use super::*;
     use crate::AccountClient;
-    use crate::test_server::{Answer, account_route, serve, sign_in};
+    use bakkit_client::test_server::{Answer, account_route, serve, sign_in};
 
     /// Restores an empty catalog from a server that answers a request for
     /// a lease with `lease`; returns the report and the lease requests.

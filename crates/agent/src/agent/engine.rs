@@ -22,10 +22,10 @@ use super::local_state::{
 use super::spool::{Spool, SpoolError};
 use crate::activity::Activity;
 use crate::commit_batch::CommitBatch;
-use crate::connection::Connection;
-use crate::http::FetchError;
 use crate::tree_listing::{Found, FoundKind, Listing, Looked, SkipReason, list, look};
-use crate::upload::{RepositoryIdentity, UploadError};
+use bakkit_client::Connection;
+use bakkit_client::FetchError;
+use bakkit_client::{RepositoryIdentity, UploadError};
 
 /// The agent's waiting times, in seconds. Tests shorten them.
 #[derive(Debug, Clone, PartialEq, Eq)]

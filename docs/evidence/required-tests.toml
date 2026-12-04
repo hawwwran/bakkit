@@ -2,8 +2,8 @@
 # scripts/verify fails when one of them is missing from the test output, so a
 # test cannot be dropped or renamed away without this file saying so.
 # `acceptance` is the ID in ACCEPTANCE_TESTS.md, or the M1 exit criterion the
-# test stands for. `package` is a Rust crate, or "server" for a PHPUnit test
-# named `Class::method`. The tests in crates/agent/tests/account_flows.rs,
+# test stands for. `package` is a Rust crate, "server" for a PHPUnit test
+# named `Class::method`, or "browser" for a check of scripts/browser-flows. The tests in crates/agent/tests/account_flows.rs,
 # storage_flows.rs and agent_flows.rs, and in crates/desktop/tests/window_flows.rs,
 # run against the live stack of the verification run.
 
@@ -466,7 +466,7 @@ name = "ManagementTest::testRevocationInvalidatesPendingChallenges"
 [[test]]
 acceptance = "A09"
 milestone = "M2"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "account_client::tests::no_token_and_no_signed_request_follows_a_redirect_to_another_origin"
 
 [[test]]
@@ -658,13 +658,13 @@ name = "UploadTest::testACommitRepeatedWithTheSameBytesReturnsTheFirstAnswer"
 [[test]]
 acceptance = "Q06"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::an_expired_session_is_opened_again_and_the_request_repeated"
 
 [[test]]
 acceptance = "Q06"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::a_session_that_stays_refused_is_renewed_once"
 
 [[test]]
@@ -772,13 +772,13 @@ name = "UploadTest::testDeletionsAloneAreCommittedWithoutAPlan"
 [[test]]
 acceptance = "M3 upload ID rotation"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "upload::tests::an_upload_that_outgrows_its_id_continues_under_another_and_keeps_the_first_open"
 
 [[test]]
 acceptance = "Q06"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::a_failing_server_is_asked_again_and_a_refusal_is_final"
 
 [[test]]
@@ -790,13 +790,13 @@ name = "ReconcilerTest::testAFileThatIsBackAfterAnOutageIsServedAtOnceAndItsRowP
 [[test]]
 acceptance = "M3 lost object"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "catalog::tests::a_lost_or_damaged_manifest_makes_its_version_unreadable_and_nothing_else"
 
 [[test]]
 acceptance = "M3 lost object"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "catalog::tests::a_server_that_cannot_be_asked_is_an_error_and_not_a_lost_manifest"
 
 [[test]]
@@ -820,13 +820,13 @@ name = "an_empty_root_is_not_taken_for_everything_deleted"
 [[test]]
 acceptance = "M3 lost object"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "catalog::tests::a_path_named_by_several_file_ids_is_the_file_committed_last"
 
 [[test]]
 acceptance = "Q06"
 milestone = "M3"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::an_answer_cut_off_in_the_middle_is_asked_for_again"
 
 [[test]]
@@ -1216,19 +1216,19 @@ name = "recovery_works_while_a_closure_is_pending_and_after_it_is_cancelled"
 [[test]]
 acceptance = "D14"
 milestone = "M4"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "read_lease::tests::a_lease_is_renewed_when_half_of_its_time_is_over_and_not_before"
 
 [[test]]
 acceptance = "D14"
 milestone = "M4"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "read_lease::tests::a_lease_the_server_no_longer_has_is_replaced_by_a_new_one"
 
 [[test]]
 acceptance = "D14"
 milestone = "M4"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "read_lease::tests::a_renewal_refused_for_another_reason_is_an_error"
 
 [[test]]
@@ -1246,13 +1246,13 @@ name = "restore_tree::tests::a_restore_without_a_lease_goes_on_and_says_so"
 [[test]]
 acceptance = "D18"
 milestone = "M4"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::events_are_read_page_after_page_from_the_last_one_seen"
 
 [[test]]
 acceptance = "D18"
 milestone = "M4"
-package = "bakkit-agent"
+package = "bakkit-client"
 name = "connection::tests::an_event_list_that_does_not_move_forward_is_an_error"
 
 [[test]]
@@ -1818,3 +1818,183 @@ acceptance = "M6 window rules"
 milestone = "M6"
 package = "bakkit-desktop"
 name = "update::tests::a_setup_on_its_way_is_not_started_over_from_the_tray"
+
+[[test]]
+acceptance = "W01"
+milestone = "M7"
+package = "browser"
+name = "browse"
+
+[[test]]
+acceptance = "W01"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::the_files_as_they_are_now_come_out_whole_and_other_tools_read_them"
+
+[[test]]
+acceptance = "W01"
+milestone = "M7"
+package = "bakkit-core"
+name = "zip::tests::the_checksum_is_the_one_every_zip_tool_computes"
+
+[[test]]
+acceptance = "W01"
+milestone = "M7"
+package = "bakkit-core"
+name = "zip::tests::dos_times_are_utc_and_stay_inside_the_format"
+
+[[test]]
+acceptance = "W01"
+milestone = "M7"
+package = "bakkit-core"
+name = "zip::tests::the_archive_ends_in_the_records_that_lead_to_its_directory"
+
+[[test]]
+acceptance = "W02"
+milestone = "M7"
+package = "server"
+name = "ManagementTest::testReadAndDeviceCredentialsCannotChangeAnything"
+
+[[test]]
+acceptance = "W02"
+milestone = "M7"
+package = "server"
+name = "ManagementTest::testNoRouteChangesPolicyQuotaOrRemovesData"
+
+[[test]]
+acceptance = "W02"
+milestone = "M7"
+package = "bakkit-agent"
+name = "the_read_key_changes_nothing_and_the_management_key_only_what_is_its_own"
+
+[[test]]
+acceptance = "W03"
+milestone = "M7"
+package = "browser"
+name = "large"
+
+[[test]]
+acceptance = "W03"
+milestone = "M7"
+package = "browser"
+name = "stream"
+
+[[test]]
+acceptance = "W04"
+milestone = "M7"
+package = "browser"
+name = "batches"
+
+[[test]]
+acceptance = "W04"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::a_plan_is_cut_into_archives_of_a_bounded_size_in_order"
+
+[[test]]
+acceptance = "W05"
+milestone = "M7"
+package = "browser"
+name = "injection"
+
+[[test]]
+acceptance = "W05"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::names_that_a_zip_tool_could_misread_are_made_plain"
+
+[[test]]
+acceptance = "W05"
+milestone = "M7"
+package = "bakkit-core"
+name = "zip::tests::names_that_a_tool_could_take_out_of_the_folder_are_refused"
+
+[[test]]
+acceptance = "W06"
+milestone = "M7"
+package = "browser"
+name = "cancel"
+
+[[test]]
+acceptance = "W06"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::an_export_stopped_by_hand_is_a_valid_archive_that_is_not_complete"
+
+[[test]]
+acceptance = "W07"
+milestone = "M7"
+package = "browser"
+name = "lock"
+
+[[test]]
+acceptance = "W08"
+milestone = "M7"
+package = "browser"
+name = "history"
+
+[[test]]
+acceptance = "W08"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::the_whole_history_has_every_version_under_a_name_of_its_own"
+
+[[test]]
+acceptance = "W08"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::chosen_versions_of_one_file_do_not_overwrite_each_other"
+
+[[test]]
+acceptance = "W08"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::names_that_would_be_one_file_once_unpacked_are_kept_apart"
+
+[[test]]
+acceptance = "W09"
+milestone = "M7"
+package = "browser"
+name = "exit"
+
+[[test]]
+acceptance = "W10"
+milestone = "M7"
+package = "browser"
+name = "exit"
+
+[[test]]
+acceptance = "W11"
+milestone = "M7"
+package = "browser"
+name = "exit"
+
+[[test]]
+acceptance = "W12"
+milestone = "M7"
+package = "browser"
+name = "broken"
+
+[[test]]
+acceptance = "W12"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::a_file_that_cannot_be_read_to_its_end_is_named_and_the_others_are_exported"
+
+[[test]]
+acceptance = "W12"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::a_server_that_stops_answering_ends_the_export_and_the_archive_says_so"
+
+[[test]]
+acceptance = "W12"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::an_export_without_a_lease_for_all_of_it_says_so"
+
+[[test]]
+acceptance = "W12"
+milestone = "M7"
+package = "bakkit-client"
+name = "export::tests::the_note_of_an_incomplete_file_does_not_take_another_files_name"

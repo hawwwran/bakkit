@@ -15,9 +15,9 @@ use zeroize::Zeroizing;
 
 use super::keys::{AccountRecord, KeyError, SecretSource, StateDir, restore_vault, store_keys};
 use super::local_state::{LocalState, StateError};
-use crate::account_client::AccountClient;
-use crate::account_setup::{PendingClaim, RecoverError, envelope_credentials, recover};
-use crate::http::FetchError;
+use bakkit_client::AccountClient;
+use bakkit_client::FetchError;
+use bakkit_client::{PendingClaim, RecoverError, envelope_credentials, recover};
 
 /// The server a device is set up for, as the user named it.
 #[derive(Clone, Copy)]

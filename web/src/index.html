@@ -11,11 +11,18 @@
     <script type="module" src="main.js"></script>
   </head>
   <body>
-    <main>
-      <img src="bakkit-icon.webp" alt="" width="96" height="96">
-      <h1>Bakkit</h1>
-      <p>Browser recovery is not available in this build yet.</p>
-      <p id="engine-status" role="status">Loading the recovery engine.</p>
-    </main>
+    <header>
+      <img src="bakkit-icon.webp" alt="" width="40" height="40">
+      <span class="product">Bakkit</span>
+      <span id="who"></span>
+      <nav id="nav" hidden></nav>
+    </header>
+    <main id="view" tabindex="-1"></main>
+    <footer>
+      <p id="engine-status" role="status"></p>
+      <p id="license"></p>
+    </footer>
+    <div id="live" class="unseen" role="status" aria-live="polite"></div>
+    <dialog id="dialog"></dialog>
   </body>
 </html>

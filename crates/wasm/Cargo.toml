@@ -11,8 +11,10 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bakkit-client.workspace = true
 bakkit-core.workspace = true
 bakkit-protocol.workspace = true
+serde_json.workspace = true
 wasm-bindgen.workspace = true
 
 # The parity tests exist only for the browser target.

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bakkit-client.workspace = true
 bakkit-core.workspace = true
 bakkit-protocol.workspace = true
 inotify.workspace = true
@@ -16,8 +17,11 @@ rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-ureq.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+bakkit-client = { workspace = true, features = ["test-server"] }
+ureq.workspace = true
 
 [lints]
 workspace = true

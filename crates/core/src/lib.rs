@@ -25,6 +25,7 @@ mod references;
 mod restore;
 mod secrets;
 mod vault;
+mod zip;
 
 pub use backup::{
     BackupError, FileEntry, MAX_REFERENCES_PER_OBJECT, ObjectSink, SealedObject, back_up_file,
@@ -47,7 +48,9 @@ pub use object::{MAX_CHUNK_LEN, OpenError, Repository, SealError};
 pub use phrase::{PhraseError, RECOVERY_WORD_COUNT, RecoverySecret};
 pub use random::{OsRandom, RandomSource};
 pub use references::{ContentReferences, REFERENCE_DIGEST_LEN, ReferenceDigest, reference_digest};
-pub use restore::{Inconsistency, ObjectSource, RestoreError, read_manifest, restore_content};
+pub use restore::{
+    ContentReader, Inconsistency, ObjectSource, RestoreError, read_manifest, restore_content,
+};
 pub use secrets::RepositorySecrets;
 pub use vault::{
     DeviceKeys, MIN_UNLOCK_SECRET_LEN, VAULT_LEN, VaultBinding, VaultError, open_vault, seal_vault,
@@ -56,3 +59,4 @@ pub use vault::{
 /// Version of the on-server repository format this build reads and writes.
 /// Versioned separately from the HTTP API (`bakkit_protocol::API_VERSION`).
 pub const REPOSITORY_FORMAT_VERSION: u32 = 1;
+pub use zip::{Crc32, ZipNameError, ZipWriter};

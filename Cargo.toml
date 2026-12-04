@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/core",
     "crates/protocol",
+    "crates/client",
     "crates/agent",
     "crates/platform-linux",
     "crates/desktop",
@@ -23,6 +24,7 @@ publish = false
 [workspace.dependencies]
 bakkit-core = { path = "crates/core" }
 bakkit-protocol = { path = "crates/protocol" }
+bakkit-client = { path = "crates/client" }
 bakkit-agent = { path = "crates/agent" }
 bakkit-platform-linux = { path = "crates/platform-linux" }
 
@@ -47,6 +49,13 @@ tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
 # version ksni brings in already.
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 wasm-bindgen = "=0.2.130"
+# The browser's HTTP for bakkit-client (docs/adr/0013-browser-recovery.md):
+# the versions wasm-bindgen brings in already.
+js-sys = "=0.3.107"
+web-sys = { version = "=0.3.107", features = ["XmlHttpRequest", "XmlHttpRequestResponseType"] }
+# The URL type ureq re-exports, named directly so that the server address
+# is parsed by the same code in the browser, where ureq is not.
+http = "=1.5.0"
 
 # Format v1 primitives (docs/adr/0007-format-v1-keys-nonces-objects.md).
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
