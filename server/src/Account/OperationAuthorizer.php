@@ -78,7 +78,9 @@ final class OperationAuthorizer
             $this->pdo->commit();
             return $outcome;
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
     }

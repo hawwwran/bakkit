@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # A stand-in for shared hosting (ADR 0014, section 8): Apache that reads
-# .htaccess, PHP-FPM behind FastCGI, MariaDB and a command the cron panel
+# .htaccess, PHP-FPM behind FastCGI and a command the cron panel
 # runs, none of them as root. nginx with the rules of docs/deploy.md serves
 # the same directory beside Apache. The hosting user's home directory is a
 # directory of the checks, mounted at /home/host in every container, and the
@@ -12,21 +12,6 @@
 name: bakkit-standin
 
 services:
-  db:
-    mem_limit: 768m
-    memswap_limit: 768m
-    image: mariadb:10.11.18@sha256:8020e05c4c498d06c87f0a1db010eb79bd6f8fb30e9b763d4690c34ce1e61008
-    environment:
-      MARIADB_DATABASE: host_bakkit
-      MARIADB_USER: host_bakkit
-      MARIADB_PASSWORD: standin-only
-      MARIADB_ROOT_PASSWORD: standin-root-only
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 3s
-      timeout: 5s
-      retries: 40
-
   php:
     mem_limit: 512m
     memswap_limit: 512m
@@ -36,9 +21,6 @@ services:
     user: "${STANDIN_UID}:${STANDIN_GID}"
     volumes:
       - ${STANDIN_HOME}:/home/host
-    depends_on:
-      db:
-        condition: service_healthy
 
   # The cron panel: one run of the command every interval, once there is one.
   cron:
@@ -54,9 +36,6 @@ services:
     volumes:
       - ${STANDIN_HOME}:/home/host
     command: ["sh", "-c", "while true; do [ -f /home/host/bakkit/cron.php ] && php /home/host/bakkit/cron.php; sleep \"$$STANDIN_CRON_INTERVAL\"; done"]
-    depends_on:
-      db:
-        condition: service_healthy
 
   web:
     mem_limit: 128m

@@ -64,7 +64,7 @@ final class Leases
     {
         return $this->locked($session, function (string $accountId, string $repositoryId, int $now) use ($leaseId): array {
             $select = $this->pdo->prepare(
-                'SELECT created_at, expires_at FROM read_leases WHERE lease_id = ? AND account_id = ? AND repository_id = ? FOR UPDATE'
+                'SELECT created_at, expires_at FROM read_leases WHERE lease_id = ? AND account_id = ? AND repository_id = ?'
             );
             $select->execute([$leaseId, $accountId, $repositoryId]);
             $lease = $select->fetch();
@@ -85,7 +85,7 @@ final class Leases
             ->execute([$leaseId, $session->account->accountId]);
     }
 
-    /** For a caller that holds the account's row lock, as every opening and renewal does. */
+    /** For a caller that holds the account's lock, as every opening and renewal does. */
     public function protects(string $repositoryId): bool
     {
         $select = $this->pdo->prepare('SELECT 1 FROM read_leases WHERE repository_id = ? AND expires_at > ? LIMIT 1');
@@ -95,7 +95,7 @@ final class Leases
 
     public function deleteExpired(): int
     {
-        $delete = $this->pdo->prepare('DELETE FROM read_leases WHERE expires_at <= ? LIMIT 1000');
+        $delete = $this->pdo->prepare('DELETE FROM read_leases WHERE rowid IN (SELECT rowid FROM read_leases WHERE expires_at <= ? LIMIT 1000)');
         $delete->execute([$this->clock->now()->getTimestamp()]);
         return $delete->rowCount();
     }
@@ -124,7 +124,9 @@ final class Leases
             $this->pdo->commit();
             return $result;
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
     }

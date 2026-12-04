@@ -50,7 +50,6 @@ final class AccountSync
     {
         $this->pdo->beginTransaction();
         try {
-            $this->pdo->query('SELECT account_id FROM accounts FOR UPDATE')->fetchAll();
             $missing = $this->unconfiguredHandles();
             if ($missing !== []) {
                 throw new \RuntimeException(
@@ -87,7 +86,9 @@ final class AccountSync
             }
             $this->pdo->commit();
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
         return [

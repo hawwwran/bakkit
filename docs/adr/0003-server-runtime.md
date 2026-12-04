@@ -1,6 +1,8 @@
 # ADR 0003: PHP server without runtime dependencies
 
-Status: accepted (2026-12-03).
+Status: accepted (2026-12-03). The database parts (MariaDB or MySQL, the
+named lock of the migrator, migrations safe to run again) are superseded by
+[ADR 0015](0015-sqlite.md).
 
 ## Context
 

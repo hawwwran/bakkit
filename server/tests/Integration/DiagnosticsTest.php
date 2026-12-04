@@ -171,13 +171,26 @@ final class DiagnosticsTest extends DatabaseTestCase
         self::assertSame(['.', '..'], scandir($this->storageDir));
     }
 
-    public function testUnreachableDatabaseFailsWithoutThrowing(): void
+    public function testAMissingDatabaseFailsWithoutThrowingAndIsNotCreated(): void
     {
-        $config = TestEnvironment::config($this->storageDir, ['database' => [
-            'dsn' => 'mysql:host=127.0.0.1;port=1;dbname=bakkit_test',
-            'user' => 'nobody',
-            'password' => 'wrong',
-        ]]);
+        $path = $this->storageDir . '/missing/bakkit.sqlite';
+        $config = TestEnvironment::config($this->storageDir, ['database' => ['path' => $path]]);
         self::assertFalse(self::outcomes($this->diagnostics($config)->serving())['database']);
+        mkdir(dirname($path));
+        self::assertFalse(self::outcomes($this->diagnostics($config)->serving())['database']);
+        self::assertFileDoesNotExist($path);
+    }
+
+    public function testADatabaseInsideThePublishedDirectoryFails(): void
+    {
+        $site = TestEnvironment::temporaryDirectory();
+        try {
+            $published = TestEnvironment::config($this->storageDir, ['published_dir' => dirname($this->config->databasePath)]);
+            self::assertFalse(self::outcomes($this->diagnostics($published)->serving())['database']);
+            $outside = TestEnvironment::config($this->storageDir, ['published_dir' => $site]);
+            self::assertTrue(self::outcomes($this->diagnostics($outside)->serving())['database']);
+        } finally {
+            TestEnvironment::removeDirectory($site);
+        }
     }
 }

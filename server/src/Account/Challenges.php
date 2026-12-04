@@ -121,7 +121,7 @@ final class Challenges
     /** Cron: rows nobody can use any more. */
     public function deleteExpired(): int
     {
-        $delete = $this->pdo->prepare('DELETE FROM challenges WHERE expires_at <= ? LIMIT 1000');
+        $delete = $this->pdo->prepare('DELETE FROM challenges WHERE rowid IN (SELECT rowid FROM challenges WHERE expires_at <= ? LIMIT 1000)');
         $delete->execute([$this->clock->now()->getTimestamp()]);
         return $delete->rowCount();
     }

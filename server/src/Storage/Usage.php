@@ -9,11 +9,10 @@ use PDO;
 /**
  * Stored and reserved bytes of each account and of the whole server
  * (ADR 0009, section 5). Every method belongs inside a transaction that
- * called `lock()` first: the account's row is locked before the server's,
- * always in that order.
+ * called `lock()` first.
  *
- * The columns are unsigned, so releasing more than was counted fails the
- * transaction instead of producing a negative or wrapped number.
+ * The columns cannot go below zero (a CHECK each), so releasing more than
+ * was counted fails the transaction instead of producing a negative number.
  */
 final class Usage
 {
@@ -34,17 +33,10 @@ final class Usage
     /** @return array{account: array{stored: int, reserved: int}, server: array{stored: int, reserved: int}} */
     public function lock(string $accountId): array
     {
-        // An account's first use creates its row. The check must not lock:
-        // a locking read of a row that is not there takes a gap lock, and
-        // two accounts doing that at once would deadlock on their inserts.
-        // The server's row comes with the migration.
-        $exists = $this->pdo->prepare('SELECT 1 FROM storage_usage WHERE subject = ?');
-        $exists->execute([$accountId]);
-        if ($exists->fetchColumn() === false) {
-            $this->pdo->prepare('INSERT IGNORE INTO storage_usage (subject, stored_bytes, reserved_bytes) VALUES (?, 0, 0)')
-                ->execute([$accountId]);
-        }
-        $select = $this->pdo->prepare('SELECT stored_bytes, reserved_bytes FROM storage_usage WHERE subject = ? FOR UPDATE');
+        // An account's first use creates its row. The server's row comes with the migration.
+        $this->pdo->prepare('INSERT OR IGNORE INTO storage_usage (subject, stored_bytes, reserved_bytes) VALUES (?, 0, 0)')
+            ->execute([$accountId]);
+        $select = $this->pdo->prepare('SELECT stored_bytes, reserved_bytes FROM storage_usage WHERE subject = ?');
         $read = static function (string $subject) use ($select): array {
             $select->execute([$subject]);
             $row = $select->fetch();

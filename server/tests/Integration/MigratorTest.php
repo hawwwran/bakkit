@@ -6,6 +6,7 @@ namespace Bakkit\Server\Tests\Integration;
 
 use Bakkit\Server\Database;
 use Bakkit\Server\Migrator;
+use Bakkit\Server\Tests\TestEnvironment;
 
 final class MigratorTest extends DatabaseTestCase
 {
@@ -29,121 +30,38 @@ final class MigratorTest extends DatabaseTestCase
         self::assertSame('2026-01-01 12:00:00.000000', $row['applied_at']);
     }
 
-    public function testTablesUseInnoDb(): void
+    public function testEveryTableIsStrict(): void
     {
         $this->migrator()->migrate();
-        $engines = $this->pdo->query(
-            'SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
-        )->fetchAll(\PDO::FETCH_KEY_PAIR);
-        self::assertNotEmpty($engines);
-        foreach ($engines as $table => $engine) {
-            self::assertSame('InnoDB', $engine, $table);
+        $tables = $this->pdo->query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'")
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertContains('objects', array_keys($tables));
+        foreach ($tables as $table => $strict) {
+            self::assertSame(1, $strict, $table);
         }
     }
 
-    /** A run that died after its DDL but before it was recorded is repaired by running again. */
-    public function testHalfAppliedMigrationIsCompletedByTheNextRun(): void
+    /** SQLite takes DDL into the transaction: a run that fails half-way leaves nothing behind. */
+    public function testAFailedMigrationLeavesTheSchemaAsItWas(): void
     {
-        $migration = require self::serverDir() . '/migrations/0001_server_state.php';
-        $this->pdo->exec($migration[0]);
-
-        self::assertSame(0, $this->migrator()->currentVersion());
-        self::assertContains(1, $this->migrator()->migrate());
-        self::assertSame($this->migrator()->latestVersion(), $this->migrator()->currentVersion());
-    }
-
-    /**
-     * A server that ran before the lifecycle existed: what its versions
-     * reach is marked as committed, what no version reaches is not, and a
-     * closure or a retired repository from that time gets the longest delay.
-     */
-    public function testUpgradeToTheLifecycleProtectsWhatWasCommittedBefore(): void
-    {
-        $before = $this->storageDir . '/migrations-before';
-        mkdir($before);
-        foreach (['0001', '0002', '0003'] as $prefix) {
-            $file = (glob(self::serverDir() . "/migrations/{$prefix}_*.php") ?: [])[0];
-            copy($file, $before . '/' . basename($file));
-        }
-        self::assertSame([1, 2, 3], $this->migrator($before)->migrate());
-
-        $repository = str_repeat("\x01", 16);
-        $retired = str_repeat("\x02", 16);
-        $account = str_repeat("\x0a", 16);
-        $time = '2025-12-01 00:00:00.000000';
-        $this->pdo->prepare(
-            "INSERT INTO accounts (account_id, handle, alias, state, epoch, generation, repository_id, closure_scheduled_at, created_at, updated_at)
-             VALUES (?, 'owner', '', 'closure_pending', 2, 5, ?, ?, ?, ?)"
-        )->execute([$account, $repository, $time, $time, $time]);
-        $addRepository = $this->pdo->prepare(
-            'INSERT INTO repositories (repository_id, account_id, epoch, envelope, state, created_at, retired_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        );
-        $addRepository->execute([$repository, $account, 2, 'envelope', 'active', $time, null]);
-        $addRepository->execute([$retired, $account, 1, 'envelope', 'retired', $time, $time]);
-
-        // type 1 chunk, 2 manifest, 3 chunk list
-        $objects = [
-            'manifest' => [2, str_repeat('M', 16)],
-            'list' => [3, str_repeat('L', 16)],
-            'chunk of the list' => [1, str_repeat('C', 32)],
-            'chunk of the manifest' => [1, str_repeat('D', 32)],
-            'chunk nothing refers to' => [1, str_repeat('O', 32)],
-            'manifest no version names' => [2, str_repeat('N', 16)],
-            'its chunk' => [1, str_repeat('P', 32)],
-        ];
-        $addObject = $this->pdo->prepare(
-            "INSERT INTO objects (repository_id, object_type, object_id, size, sha256, reference_digest, state, stored_at)
-             VALUES (?, ?, ?, 10, REPEAT('s', 32), REPEAT('d', 32), 'stored', ?)"
-        );
-        foreach ($objects as [$type, $id]) {
-            $addObject->execute([$repository, $type, $id, $time]);
-        }
-        $addEdge = $this->pdo->prepare(
-            'INSERT INTO object_references (repository_id, parent_type, parent_id, child_type, child_id) VALUES (?, ?, ?, ?, ?)'
-        );
-        foreach ([['manifest', 'list'], ['list', 'chunk of the list'], ['manifest', 'chunk of the manifest'], ['manifest no version names', 'its chunk']] as [$parent, $child]) {
-            $addEdge->execute([$repository, ...$objects[$parent], ...$objects[$child]]);
-        }
-        $this->pdo->prepare(
-            "INSERT INTO versions (repository_id, commit_seq, version_id, file_id, root_id, kind, manifest_id, reference_digest, upload_id, key_id, received_at)
-             VALUES (?, 1, ?, REPEAT('f', 16), REPEAT('r', 16), 1, ?, REPEAT('d', 32), REPEAT('u', 16), REPEAT('k', 16), ?)"
-        )->execute([$repository, $objects['manifest'][1], $objects['manifest'][1], $time]);
-
-        self::assertSame([4], $this->migrator()->migrate());
-        $read = function (): array {
-            $committed = [];
-            foreach ($this->pdo->query('SELECT object_id, committed, release_candidate FROM objects')->fetchAll() as $row) {
-                self::assertSame(0, (int) $row['release_candidate']);
-                $committed[$row['object_id'][0]] = (int) $row['committed'];
+        $dir = TestEnvironment::temporaryDirectory();
+        try {
+            file_put_contents("$dir/0001_first.php", "<?php return ['CREATE TABLE first (id INTEGER PRIMARY KEY) STRICT'];");
+            file_put_contents("$dir/0002_second.php", "<?php return ['CREATE TABLE second (id INTEGER PRIMARY KEY) STRICT', 'NOT SQL'];");
+            try {
+                $this->migrator($dir)->migrate();
+                self::fail('a migration with a broken statement was applied');
+            } catch (\PDOException) {
             }
-            ksort($committed);
-            return [
-                $committed,
-                $this->pdo->query('SELECT state, deletion_generation, eligible_at FROM versions')->fetchAll(\PDO::FETCH_NUM),
-                $this->pdo->query(
-                    "SELECT state, purge_delay_days, purge_eligible_at, last_commit_seq FROM repositories ORDER BY state"
-                )->fetchAll(\PDO::FETCH_NUM),
-                $this->pdo->query('SELECT state, closure_generation, closure_delay_days, closure_eligible_at FROM accounts')->fetchAll(\PDO::FETCH_NUM),
-            ];
-        };
-        [$committed, $versions, $repositories, $accounts] = $state = $read();
-        self::assertSame(['C' => 1, 'D' => 1, 'L' => 1, 'M' => 1, 'N' => 0, 'O' => 0, 'P' => 0], $committed);
-        self::assertSame([['retained', 0, null]], $versions);
-        // The database's own clock counts here: the migration runs before any PHP clock is asked.
-        $thirtyDays = (int) $this->pdo->query('SELECT UNIX_TIMESTAMP()')->fetchColumn() + 30 * 86400;
-        // The commit counter starts where the versions that exist end.
-        self::assertSame([['active', null, null, 1]], [$repositories[0]]);
-        self::assertSame(['retired', 30, 0], [$repositories[1][0], $repositories[1][1], $repositories[1][3]]);
-        self::assertEqualsWithDelta($thirtyDays, $repositories[1][2], 60);
-        self::assertSame(['closure_pending', 1, 30], array_slice($accounts[0], 0, 3));
-        self::assertEqualsWithDelta($thirtyDays, $accounts[0][3], 60);
+            self::assertSame(0, $this->migrator($dir)->currentVersion());
+            self::assertFalse($this->pdo->query("SELECT 1 FROM sqlite_schema WHERE name IN ('first', 'second')")->fetchColumn());
+            self::assertFalse($this->pdo->inTransaction());
 
-        // Run by hand a second time, as after a migration that was interrupted, nothing moves.
-        sleep(1);
-        foreach (require self::serverDir() . '/migrations/0004_lifecycle.php' as $statement) {
-            $this->pdo->exec($statement);
+            file_put_contents("$dir/0002_second.php", "<?php return ['CREATE TABLE second (id INTEGER PRIMARY KEY) STRICT'];");
+            self::assertSame([1, 2], $this->migrator($dir)->migrate());
+        } finally {
+            TestEnvironment::removeDirectory($dir);
         }
-        self::assertSame($state, $read());
     }
 
     public function testSchemaNewerThanTheCodeIsRefused(): void
@@ -158,45 +76,23 @@ final class MigratorTest extends DatabaseTestCase
         $migrator->migrate();
     }
 
-    /** The lock name the migrator must use: one per database, see Migrator::lockName(). */
-    private function lockName(): string
-    {
-        $database = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
-        self::assertNotSame('', $database);
-        return 'bakkit_migrate:' . substr(hash('sha256', $database), 0, 32);
-    }
-
-    public function testMigrationIsRefusedWhileAnotherOneHoldsTheLock(): void
+    /** A request or another migrator that is writing holds the write lock; the migration waits for it, and not for ever. */
+    public function testAMigrationWaitsForAnotherConnectionsWrite(): void
     {
         $other = Database::connect($this->config);
-        $holdLock = $other->prepare('SELECT GET_LOCK(?, 0)');
-        $holdLock->execute([$this->lockName()]);
-        self::assertSame(1, (int) $holdLock->fetchColumn());
-        $impatient = new Migrator($this->pdo, $this->clock, self::serverDir() . '/migrations', lockTimeoutSeconds: 1);
+        $other->beginTransaction();
+        $this->pdo->setAttribute(\PDO::ATTR_TIMEOUT, 1);
         $started = microtime(true);
         try {
-            $impatient->migrate();
-            self::fail('migrate() ran while another connection held the migration lock');
-        } catch (\RuntimeException $error) {
-            self::assertSame('another migration is running', $error->getMessage());
+            $this->migrator()->migrate();
+            self::fail('migrate() ran while another connection held the write lock');
+        } catch (\PDOException $error) {
+            self::assertStringContainsString('database is locked', $error->getMessage());
         } finally {
-            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$this->lockName()]);
+            $other->rollBack();
         }
-        self::assertSame(0, $this->migrator()->currentVersion());
         self::assertGreaterThanOrEqual(0.9, microtime(true) - $started, 'the migrator waited for the lock');
-    }
-
-    /** Named locks are global to the SQL server; a neighbour's must not block this database. */
-    public function testALockHeldForAnotherDatabaseDoesNotBlock(): void
-    {
-        $neighbour = Database::connect($this->config);
-        $otherDatabase = 'bakkit_migrate:' . substr(hash('sha256', 'some_other_database'), 0, 32);
-        foreach (['bakkit_migrate', $otherDatabase] as $name) {
-            $holdLock = $neighbour->prepare('SELECT GET_LOCK(?, 0)');
-            $holdLock->execute([$name]);
-            self::assertSame(1, (int) $holdLock->fetchColumn());
-        }
-        $impatient = new Migrator($this->pdo, $this->clock, self::serverDir() . '/migrations', lockTimeoutSeconds: 1);
-        self::assertNotSame([], $impatient->migrate());
+        self::assertSame(0, $this->migrator()->currentVersion());
+        self::assertNotSame([], $this->migrator()->migrate(), 'once the other write is over, the migration runs');
     }
 }

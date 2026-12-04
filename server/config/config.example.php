@@ -18,11 +18,10 @@ return [
     // storage_dir lie outside it; without it, the release's own public/.
     // 'published_dir' => '/home/example/public_html/bakkit',
 
-    'database' => [
-        'dsn' => 'mysql:host=localhost;dbname=bakkit;charset=utf8mb4',
-        'user' => 'bakkit',
-        'password' => '',
-    ],
+    // The SQLite database, a file outside the published directory. Its
+    // directory must be writable: SQLite keeps its write-ahead log and the
+    // lock of the log beside the file.
+    'database' => ['path' => '/home/example/private/bakkit-database/bakkit.sqlite'],
 
     // Days before any committed data may be physically removed: 14 to 30.
     'deletion_protection_days' => 30,
@@ -34,7 +33,7 @@ return [
     'retention' => ['enabled' => false],
 
     // How much all accounts together may store, and how much free space of
-    // the disk that holds storage_dir is left alone for SQL, logs and
+    // the disk that holds storage_dir is left alone for the database, logs and
     // recovery: below it the server takes no new uploads and still serves
     // everything else. Other applications on the same hosting can fill the
     // disk too; the reserve is what notices that.

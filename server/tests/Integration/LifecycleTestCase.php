@@ -220,7 +220,7 @@ abstract class LifecycleTestCase extends StorageTestCase
             self::assertIsResource($process);
             fwrite($pipes[0], json_encode($job + [
                 'storage_dir' => $this->storageDir,
-                'config' => $this->overrides + self::ROOMY_LIMITS,
+                'config' => $this->overrides + self::ROOMY_LIMITS + ['database' => ['path' => $this->config->databasePath]],
                 'now' => $this->clock->now()->format(\DATE_ATOM),
                 'account_id' => $this->accountId(),
                 'start_at' => $startAt,

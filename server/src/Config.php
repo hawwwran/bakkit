@@ -32,9 +32,7 @@ final class Config
     private function __construct(
         public readonly string $serverId,
         public readonly string $storageDir,
-        public readonly string $databaseDsn,
-        public readonly string $databaseUser,
-        #[\SensitiveParameter] public readonly string $databasePassword,
+        public readonly string $databasePath,
         public readonly int $deletionProtectionDays,
         public readonly array $accounts,
         public readonly int $requestsPerAddressPerMinute,
@@ -97,12 +95,12 @@ final class Config
         }
 
         $database = $values['database'] ?? null;
-        if (!is_array($database)) {
-            throw new ConfigError('database must be an array with dsn, user and password');
+        if (!is_array($database) || array_keys($database) !== ['path']) {
+            throw new ConfigError('database must be an array with path, the SQLite file');
         }
-        $dsn = self::string($database, 'dsn', 'database.');
-        if (!str_starts_with($dsn, 'mysql:')) {
-            throw new ConfigError('database.dsn must be a mysql: DSN (MySQL or MariaDB with InnoDB)');
+        $databasePath = self::string($database, 'path', 'database.');
+        if (!str_starts_with($databasePath, '/') || str_ends_with($databasePath, '/')) {
+            throw new ConfigError('database.path must be the absolute path of a file');
         }
 
         $days = $values['deletion_protection_days'] ?? null;
@@ -127,9 +125,7 @@ final class Config
         return new self(
             $serverId,
             rtrim($storageDir, '/'),
-            $dsn,
-            self::string($database, 'user', 'database.'),
-            self::string($database, 'password', 'database.', allowEmpty: true),
+            $databasePath,
             $days,
             self::accounts($values, $globalLimit),
             self::requestLimit($values, 'per_address_per_minute', self::DEFAULT_REQUESTS_PER_ADDRESS),

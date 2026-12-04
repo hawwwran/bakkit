@@ -19,10 +19,10 @@ use PDO;
  * object at a time across the filesystem boundary, a commit that is SQL
  * only, abort.
  *
- * Every transaction here, and every one of the reconciler, begins by locking
- * the account's row and then the usage rows. Plans, publications, commits
- * and purges therefore happen one after the other, on the whole server, and
- * their locks on the object tables cannot form a cycle.
+ * Every transaction here, and every one of the reconciler, begins by taking
+ * the account's lock and reading the usage rows. Plans, publications,
+ * commits and purges therefore happen one after the other, on the whole
+ * server.
  */
 final class Uploads
 {
@@ -144,7 +144,7 @@ final class Uploads
     public function store(Session $session, string $uploadId, ObjectRef $ref, ?int $contentLength, $body): string
     {
         $repositoryId = (string) $session->account->repositoryId;
-        if ($this->findUpload($session, $repositoryId, $uploadId, forUpdate: false)['state'] !== 'open') {
+        if ($this->findUpload($session, $repositoryId, $uploadId)['state'] !== 'open') {
             throw new ApiError(409, 'UPLOAD_CLOSED');
         }
         $planned = $this->plannedRows($uploadId, [$ref])[$ref->packed()] ?? null;
@@ -205,7 +205,7 @@ final class Uploads
             $request = hash('sha256', $message, true);
             // Deletions alone bring no object, so no plan has created their
             // upload. A commit that is refused below rolls this back.
-            $upload = $this->findUpload($session, $repositoryId, $uploadId, forUpdate: true, create: true);
+            $upload = $this->findUpload($session, $repositoryId, $uploadId, create: true);
             if ($upload['state'] === 'committed' && $upload['commit_request'] === $request) {
                 return ['first_commit_seq' => (int) $upload['first_commit_seq'], 'version_count' => (int) $upload['version_count']];
             }
@@ -254,7 +254,7 @@ final class Uploads
     {
         $this->transaction(function () use ($session, $uploadId): void {
             $repositoryId = $this->lockAccount($session);
-            $upload = $this->findUpload($session, $repositoryId, $uploadId, forUpdate: true);
+            $upload = $this->findUpload($session, $repositoryId, $uploadId);
             if ($upload['state'] === 'committed') {
                 throw new ApiError(409, 'UPLOAD_CLOSED');
             }
@@ -266,13 +266,13 @@ final class Uploads
 
     /**
      * Closes every open upload of the account, for a caller that holds the
-     * account's row lock: an account whose closure is scheduled takes no
+     * account's lock: an account whose closure is scheduled takes no
      * further data, and what was reserved for it is free at once.
      */
     public function abortAll(string $accountId): void
     {
         $this->usage->lock($accountId);
-        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE account_id = ? AND state = 'open' FOR UPDATE");
+        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE account_id = ? AND state = 'open'");
         $open->execute([$accountId]);
         foreach ($open->fetchAll() as $upload) {
             $this->close($accountId, $upload, 'aborted');
@@ -281,12 +281,12 @@ final class Uploads
 
     /**
      * Removes every trace of the uploads of a repository that is purged as
-     * a whole. For a caller that holds the account's row lock and the
+     * a whole. For a caller that holds the account's lock and the
      * usage locks.
      */
     public function forgetRepository(string $accountId, string $repositoryId): void
     {
-        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE repository_id = ? AND state = 'open' FOR UPDATE");
+        $open = $this->pdo->prepare("SELECT * FROM uploads WHERE repository_id = ? AND state = 'open'");
         $open->execute([$repositoryId]);
         foreach ($open->fetchAll() as $upload) {
             $this->close($accountId, $upload, 'aborted');
@@ -313,7 +313,7 @@ final class Uploads
                     return 0;
                 }
                 $this->usage->lock((string) $row['account_id']);
-                $select = $this->pdo->prepare('SELECT * FROM uploads WHERE upload_id = ? FOR UPDATE');
+                $select = $this->pdo->prepare('SELECT * FROM uploads WHERE upload_id = ?');
                 $select->execute([$row['upload_id']]);
                 $upload = $select->fetch();
                 if ($upload === false || $upload['state'] !== 'open' || (int) $upload['expires_at'] > $this->clock->now()->getTimestamp()) {
@@ -393,7 +393,7 @@ final class Uploads
                 $this->clock->now()->format(Database::TIME_FORMAT),
             ]);
             $edge = $this->pdo->prepare(
-                'INSERT IGNORE INTO object_references (repository_id, parent_type, parent_id, child_type, child_id)
+                'INSERT OR IGNORE INTO object_references (repository_id, parent_type, parent_id, child_type, child_id)
                  VALUES (?, ?, ?, ?, ?)'
             );
             foreach ($children as $child) {
@@ -476,19 +476,18 @@ final class Uploads
             'UPDATE objects SET committed = 1 WHERE repository_id = ? AND object_type = ? AND object_id = ? AND committed = 0'
         );
         $children = $this->pdo->prepare(
-            'UPDATE objects c JOIN object_references e
-                 ON e.repository_id = c.repository_id AND e.child_type = c.object_type AND e.child_id = c.object_id
-                SET c.committed = 1
-              WHERE e.repository_id = ? AND e.parent_type = ? AND e.parent_id = ? AND c.committed = 0'
+            'UPDATE objects AS c SET committed = 1
+               FROM object_references AS e
+              WHERE e.repository_id = c.repository_id AND e.child_type = c.object_type AND e.child_id = c.object_id
+                AND e.repository_id = ? AND e.parent_type = ? AND e.parent_id = ? AND c.committed = 0'
         );
         $grandchildren = $this->pdo->prepare(
-            'UPDATE objects c
-               JOIN object_references lower
-                 ON lower.repository_id = c.repository_id AND lower.child_type = c.object_type AND lower.child_id = c.object_id
-               JOIN object_references upper
+            'UPDATE objects AS c SET committed = 1
+               FROM object_references AS lower
+               JOIN object_references AS upper
                  ON upper.repository_id = lower.repository_id AND upper.child_type = lower.parent_type AND upper.child_id = lower.parent_id
-                SET c.committed = 1
-              WHERE upper.repository_id = ? AND upper.parent_type = ? AND upper.parent_id = ? AND c.committed = 0'
+              WHERE lower.repository_id = c.repository_id AND lower.child_type = c.object_type AND lower.child_id = c.object_id
+                AND upper.repository_id = ? AND upper.parent_type = ? AND upper.parent_id = ? AND c.committed = 0'
         );
         foreach ($manifestIds as $manifestId) {
             $manifest->execute([$repositoryId, ObjectRef::MANIFEST, $manifestId]);
@@ -512,7 +511,7 @@ final class Uploads
         }
         $taken = $this->pdo->prepare('SELECT 1 FROM versions WHERE repository_id = ? AND version_id = ?');
         $manifest = $this->pdo->prepare(
-            'SELECT state, reference_digest FROM objects WHERE repository_id = ? AND object_type = ? AND object_id = ? FOR UPDATE'
+            'SELECT state, reference_digest FROM objects WHERE repository_id = ? AND object_type = ? AND object_id = ?'
         );
         foreach ($versions as $version) {
             $taken->execute([$repositoryId, $version->versionId]);
@@ -603,7 +602,7 @@ final class Uploads
         foreach ($this->batches($refs) as [$tuples, $values]) {
             $select = $this->pdo->prepare(
                 "SELECT object_type, object_id, state, reference_digest FROM objects
-                  WHERE repository_id = ? AND (object_type, object_id) IN ($tuples) FOR UPDATE"
+                  WHERE repository_id = ? AND (object_type, object_id) IN ($tuples)"
             );
             $select->execute([$repositoryId, ...$values]);
             foreach ($select->fetchAll() as $row) {
@@ -667,7 +666,7 @@ final class Uploads
     }
 
     /**
-     * Locks the account and the usage rows and returns the account's
+     * Takes the account's lock, reads the usage rows and returns the account's
      * repository. A session that was valid a moment ago may have lost its
      * repository or its right to back up to a concurrent closure or reset.
      *
@@ -697,7 +696,7 @@ final class Uploads
      */
     private function openUpload(Session $session, string $repositoryId, string $uploadId, bool $create): array
     {
-        $upload = $this->findUpload($session, $repositoryId, $uploadId, forUpdate: true, create: $create);
+        $upload = $this->findUpload($session, $repositoryId, $uploadId, create: $create);
         if ($upload['state'] !== 'open') {
             throw new ApiError(409, 'UPLOAD_CLOSED');
         }
@@ -715,10 +714,9 @@ final class Uploads
         Session $session,
         string $repositoryId,
         string $uploadId,
-        bool $forUpdate,
         bool $create = false,
     ): array {
-        $select = $this->pdo->prepare('SELECT * FROM uploads WHERE upload_id = ?' . ($forUpdate ? ' FOR UPDATE' : ''));
+        $select = $this->pdo->prepare('SELECT * FROM uploads WHERE upload_id = ?');
         $select->execute([$uploadId]);
         $upload = $select->fetch();
         if ($upload === false && $create) {

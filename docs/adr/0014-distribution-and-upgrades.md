@@ -56,6 +56,7 @@ the examples) and the published directory of the page:
 ~/bakkit/                       private: never under the web server's root
     config.php                  written once at installation, kept across upgrades
     storage/                    the objects, mode 0700
+    database/                   the SQLite database (ADR 0015), mode 0700
     releases/<name>/            each release as it was unpacked
     current                     the directory of the release that runs
     cron.php, doctor.php,       stubs: the release's tool of that name
@@ -76,9 +77,10 @@ so a request sees the old release or the new one, never a mixture.
 --web-dir ~/public_html/bakkit` installs, run once from a shell or from the
 cron panel:
 
-- without `config.php`: takes the database's DSN, user and password (from
-  a file or the environment) as options, writes `config.php` with a new `server_id` and
-  `storage_dir` under the base, mode 0600; makes `storage/` with 0700;
+- without `config.php`: writes `config.php` with a new `server_id`,
+  `storage_dir` and the database's path under the base, mode 0600; makes
+  `storage/` and `database/` with 0700 and creates the SQLite database
+  (ADR 0015);
 - copies the page into the published directory;
 - runs the migrations, then writes `current` and the stubs;
 - runs `doctor` and prints the cron line (`php ~/bakkit/cron.php`) and
@@ -86,11 +88,13 @@ cron panel:
 
 It never overwrites an existing `config.php` or a file of the site that
 Bakkit did not put there, never changes a `server_id`, and refuses a base,
-a release or a `storage_dir` inside the published directory.
+a release, a `storage_dir` or a database inside the published directory.
 `doctor` checks the same, and two things more: Sodium by verifying a real
 signature (ADR 0003), and, with `--url`, the server as the browser sees it:
 health, the security headers of the page, `application/wasm`, and that
 `config.php`, the storage and the release's source cannot be fetched.
+It also checks the database: SQLite 3.37 or newer, the write-ahead log,
+outside the published directory.
 
 `.htaccess` is for Apache and the servers that read it (LiteSpeed): it
 routes `api/` to `index.php`, sets the page's Content-Security-Policy and
@@ -117,7 +121,7 @@ the new schema, and a client does what it does with any 503: asks again,
 then tries again in its next round (ADR 0011). An upload cut off in the
 middle is finished or started again by the client: objects are content
 addressed and idempotent, and a commit is one transaction (ADR 0009).
-Migrations already run again safely (ADR 0003); an interrupted upgrade is
+Migrations run in one transaction (ADR 0015); an interrupted upgrade is
 finished by running `install.php` again.
 
 Migrations never touch a deadline: `eligible_at`, a closure's
@@ -210,14 +214,15 @@ itself. A refusal changes nothing else: the program runs while it is open.
 - The ZIP built twice is the same bytes, and holds what section 2 lists
   and nothing else.
 - A stand-in for shared hosting (`dev/standin`): Apache 2.4 reading
-  `.htaccess`, PHP-FPM behind FastCGI as the observed host runs it, MariaDB
-  and a cron command, every one of them as the unprivileged user that owns
+  `.htaccess`, PHP-FPM behind FastCGI as the observed host runs it, and a
+  cron command, every one of them as the unprivileged user that owns
   the home directory, in pinned images. The ZIP is unpacked into the home
   directory and installed by its `install.php` into a subdirectory of
   `public_html`. Against it the command line claims, backs up, restores,
   removes, recalls, closes and cancels, and `doctor --url` passes; no
-  address reaches a stored object, `config.php` or a dot file. This is the
-  local half of P06; the real host is the owner's (gates G2, G10).
+  address reaches a stored object, the database, `config.php` or a dot
+  file. This is the local half of P06; the real host is the owner's (gates
+  G2, G10).
 - The upgrade: the stand-in runs one release; a second, the same code with
   one more migration, is put beside it. While a backup is uploading, the
   second release's migration runs by itself, as an upgrade that stopped

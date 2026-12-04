@@ -193,7 +193,7 @@ final class Reconciler
             $this->accounts->lock((string) $accountId);
             $this->usage->lock((string) $accountId);
             $known = $this->pdo->prepare(
-                'SELECT 1 FROM objects WHERE repository_id = ? AND object_type = ? AND object_id = ? FOR UPDATE'
+                'SELECT 1 FROM objects WHERE repository_id = ? AND object_type = ? AND object_id = ?'
             );
             $known->execute([$repositoryId, $ref->type, $ref->id]);
             return $known->fetchColumn() === false && $this->store->delete($repositoryId, $ref) ? 1 : 0;

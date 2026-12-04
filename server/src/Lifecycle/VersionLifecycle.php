@@ -11,7 +11,7 @@ use PDO;
 /**
  * The states of a version and the changes between them (ADR 0010,
  * section 3): retained, pending, held, purging. Every method belongs inside
- * a transaction that holds the account's row lock; the collector takes the
+ * a transaction that holds the account's lock; the collector takes the
  * same lock before it makes a version unrecoverable, so a recall and a
  * collection of one version happen one after the other.
  *
@@ -34,7 +34,7 @@ final class VersionLifecycle
     /** @return ?array<string, mixed> the row, locked */
     public function find(string $repositoryId, string $versionId): ?array
     {
-        $select = $this->pdo->prepare('SELECT * FROM versions WHERE repository_id = ? AND version_id = ? FOR UPDATE');
+        $select = $this->pdo->prepare('SELECT * FROM versions WHERE repository_id = ? AND version_id = ?');
         $select->execute([$repositoryId, $versionId]);
         $row = $select->fetch();
         return $row === false ? null : $row;
@@ -158,7 +158,7 @@ final class VersionLifecycle
         $select = $this->pdo->prepare(sprintf(
             "SELECT commit_seq, manifest_id FROM versions
               WHERE repository_id = ? AND state = 'pending' AND eligible_at <= ? AND requested_at + ? <= ?
-              ORDER BY commit_seq LIMIT %d FOR UPDATE",
+              ORDER BY commit_seq LIMIT %d",
             $limit,
         ));
         $select->execute([$repositoryId, $now, $this->protectionDays * 86400, $now]);
@@ -204,19 +204,18 @@ final class VersionLifecycle
     /**
      * Drops the rows of versions whose purge has begun and whose manifest
      * is gone, or that never had one. For a caller that holds the
-     * account's row lock: the statement locks version rows and reads
-     * object rows, the other way round from a purge that is deciding
-     * about an object.
+     * account's lock.
      */
     public function forgetPurged(string $repositoryId, int $limit): int
     {
         $delete = $this->pdo->prepare(sprintf(
-            "DELETE FROM versions
-              WHERE repository_id = ? AND state = 'purging'
-                AND (manifest_id IS NULL OR NOT EXISTS (
-                        SELECT 1 FROM objects o
-                         WHERE o.repository_id = versions.repository_id AND o.object_type = 2 AND o.object_id = versions.manifest_id))
-              LIMIT %d",
+            "DELETE FROM versions WHERE rowid IN (
+                SELECT rowid FROM versions
+                 WHERE repository_id = ? AND state = 'purging'
+                   AND (manifest_id IS NULL OR NOT EXISTS (
+                           SELECT 1 FROM objects o
+                            WHERE o.repository_id = versions.repository_id AND o.object_type = 2 AND o.object_id = versions.manifest_id))
+                 LIMIT %d)",
             $limit,
         ));
         $delete->execute([$repositoryId]);
@@ -300,7 +299,7 @@ final class VersionLifecycle
     {
         $select = $this->pdo->prepare(
             "SELECT commit_seq, received_at, kind, state, reason FROM versions
-              WHERE repository_id = ? AND file_id = ? AND state <> 'purging' ORDER BY commit_seq FOR UPDATE"
+              WHERE repository_id = ? AND file_id = ? AND state <> 'purging' ORDER BY commit_seq"
         );
         $select->execute([$repositoryId, $fileId]);
         return array_map(static fn (array $row): array => [

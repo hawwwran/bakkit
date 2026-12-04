@@ -28,7 +28,7 @@ final class ServerState
     {
         $this->pdo->prepare(
             'INSERT INTO server_state (name, value, updated_at) VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = VALUES(updated_at)'
+             ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
         )->execute([$name, $value, $this->clock->now()->format(Database::TIME_FORMAT)]);
     }
 
@@ -38,7 +38,7 @@ final class ServerState
      */
     public function setOnce(string $name, string $value): string
     {
-        $this->pdo->prepare('INSERT IGNORE INTO server_state (name, value, updated_at) VALUES (?, ?, ?)')
+        $this->pdo->prepare('INSERT OR IGNORE INTO server_state (name, value, updated_at) VALUES (?, ?, ?)')
             ->execute([$name, $value, $this->clock->now()->format(Database::TIME_FORMAT)]);
         return (string) $this->get($name);
     }

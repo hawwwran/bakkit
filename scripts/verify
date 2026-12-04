@@ -114,8 +114,9 @@ php_exec() {
     compose exec -T -w /srv/bakkit/server "$@"
 }
 
+# Tab-separated rows of a query on the stack's database.
 sql() {
-    compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$1"
+    compose exec -T php php -- query "$1" <"$ROOT/scripts/lib/dev-database.php"
 }
 
 cleanup() {
@@ -221,8 +222,6 @@ migrate_and_diagnose() {
 
 run_phpunit() {
     php_exec \
-        -e BAKKIT_TEST_DSN='mysql:host=db;dbname=bakkit_test;charset=utf8mb4' \
-        -e BAKKIT_TEST_DB_USER=bakkit -e BAKKIT_TEST_DB_PASSWORD=bakkit-dev-only \
         php php vendor/bin/phpunit --log-junit /tmp/phpunit-junit.xml || return 1
     compose cp php:/tmp/phpunit-junit.xml "$LOG_DIR/$MILESTONE-$RUN_ID-phpunit.xml"
 }
@@ -268,9 +267,9 @@ check_private_paths() {
 # The cron runner, not this script, must be what moves the heartbeat.
 check_cron_runner() {
     local query="SELECT value, updated_at FROM server_state WHERE name = 'cron_heartbeat'" first second
-    first="$(compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$query")" || return 1
+    first="$(sql "$query")" || return 1
     sleep 5
-    second="$(compose exec -T db mariadb -N -ubakkit -pbakkit-dev-only bakkit -e "$query")" || return 1
+    second="$(sql "$query")" || return 1
     echo "heartbeat: $first -> $second"
     [[ -n "$first" && "$first" != "$second" ]]
 }
@@ -582,8 +581,9 @@ check_agent_process() {
 }
 
 # C07 and C12, the server's half: what somebody who copied the whole server
-# would hold. The database twice, as a dump and as the files MariaDB keeps
-# (logs and freed pages included), the storage directory and every log.
+# would hold. The database twice, as a dump and as the files SQLite keeps
+# (its write-ahead log and freed pages included), the storage directory and
+# every log.
 # M6: the window's session and backend, the code the program runs, against
 # the stack of this run: set up, back up, restore, remove and recall a
 # version, close the account and cancel that, lose access and connect
@@ -763,11 +763,10 @@ check_window_process() {
 check_server_dump() {
     local dump="$STACK_DIR/dump" status=0
     mkdir -p "$dump"
-    compose exec -T db mariadb-dump -ubakkit -pbakkit-dev-only --hex-blob --single-transaction \
-        --no-tablespaces bakkit >"$dump/database.sql" || return 1
+    compose exec -T php php -- dump <"$ROOT/scripts/lib/dev-database.php" >"$dump/database.sql" || return 1
     # tar reports files that change while it reads them with status 1; the
     # copy is searched, not restored.
-    compose exec -T db tar -C /var/lib -cf - mysql >"$dump/database-files.tar" 2>/dev/null || [[ $? == 1 ]] || return 1
+    compose exec -T php tar -C /var/lib/bakkit -cf - database >"$dump/database-files.tar" 2>/dev/null || [[ $? == 1 ]] || return 1
     compose exec -T php tar -C /var/lib/bakkit -cf - storage >"$dump/storage.tar" || return 1
     compose logs --no-color >"$dump/logs.txt" 2>&1 || return 1
     scripts/check-server-dump "$STACK_DIR/needles.tsv" "$dump/database.sql" "$dump/database-files.tar" \
@@ -1001,9 +1000,9 @@ check_nothing_left_early() {
 check_storage_accounting() {
     sleep 3
     local objects server accounts files staged
-    objects="$(sql "SELECT CONCAT(COUNT(*), ' ', COALESCE(SUM(size + 256), 0)) FROM objects WHERE state = 'stored'")" || return 1
-    server="$(sql "SELECT CONCAT(stored_bytes, ' ', reserved_bytes) FROM storage_usage WHERE subject = REPEAT(CHAR(0), 16)")" || return 1
-    accounts="$(sql "SELECT CONCAT(COALESCE(SUM(stored_bytes), 0), ' ', COALESCE(SUM(reserved_bytes), 0)) FROM storage_usage WHERE subject <> REPEAT(CHAR(0), 16)")" || return 1
+    objects="$(sql "SELECT COUNT(*) || ' ' || COALESCE(SUM(size + 256), 0) FROM objects WHERE state = 'stored'")" || return 1
+    server="$(sql "SELECT stored_bytes || ' ' || reserved_bytes FROM storage_usage WHERE subject = CAST(zeroblob(16) AS TEXT)")" || return 1
+    accounts="$(sql "SELECT COALESCE(SUM(stored_bytes), 0) || ' ' || COALESCE(SUM(reserved_bytes), 0) FROM storage_usage WHERE subject <> CAST(zeroblob(16) AS TEXT)")" || return 1
     files="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/objects -type f | wc -l')" || return 1
     staged="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/staging -type f 2>/dev/null | wc -l')" || return 1
     echo "objects (count, charge): $objects; server (stored, reserved): $server; accounts: $accounts; files: $files; staged: $staged"
@@ -1250,7 +1249,7 @@ step "web build (wasm + typescript)" scripts/build-web
 step "php dependencies" install_php_dependencies
 step "isolated php/sql stack starts" start_stack
 step "migration and hosting diagnostics" migrate_and_diagnose
-step "phpunit on real php and mariadb" run_phpunit
+step "phpunit on real php and sqlite" run_phpunit
 step "api over http, root and subdirectory" check_api_over_http
 step "private paths are not reachable" check_private_paths
 step "cron runner advances the heartbeat" check_cron_runner

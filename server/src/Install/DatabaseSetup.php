@@ -10,25 +10,40 @@ use Bakkit\Server\Config;
 use Bakkit\Server\Database;
 use Bakkit\Server\Migrator;
 use Bakkit\Server\ServerState;
+use Bakkit\Server\Storage\ObjectStore;
 use PDO;
 
 /**
- * What bin/migrate.php and bin/install.php both do to the database: apply
- * the migrations, bind the database to the configured server_id, and bring
- * the accounts in line with the configuration. Safe to run again at any
- * time; it never removes an account.
+ * What bin/migrate.php and bin/install.php both do to the database: create
+ * it when it is missing beside empty storage, apply the migrations, bind it
+ * to the configured server_id, and bring the accounts in line with the
+ * configuration. Safe to run again at any time; it never removes an account.
  */
 final class DatabaseSetup
 {
     private readonly PDO $pdo;
 
-    /** @throws \PDOException */
+    /**
+     * @throws \PDOException
+     * @throws \RuntimeException when the database is missing and storage holds objects
+     */
     public function __construct(
         private readonly Config $config,
         private readonly Clock $clock,
         private readonly string $serverDir,
     ) {
-        $this->pdo = Database::connect($config);
+        $missing = !is_file($config->databasePath);
+        if ($missing && (new ObjectStore($config->storageDir))->holdsObjects()) {
+            throw new \RuntimeException($config->databasePath . ' does not exist, and storage_dir holds objects'
+                . ' that a new database would not know: restore the database or correct database.path');
+        }
+        $this->pdo = Database::connect($config, create: true);
+        // SQLite gives the write-ahead log and its index the mode of the database
+        // file. Every run sees to it: one that stopped after creating the file did not.
+        clearstatcache(true, $config->databasePath);
+        if ((fileperms($config->databasePath) & 0777) !== 0600 && !@chmod($config->databasePath, 0600)) {
+            throw new \RuntimeException('cannot make ' . $config->databasePath . ' readable by its owner only');
+        }
     }
 
     /**

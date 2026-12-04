@@ -43,7 +43,7 @@ final class RateLimiter
     /** Cron: windows that are over. */
     public function deleteOld(): int
     {
-        $delete = $this->pdo->prepare('DELETE FROM rate_limits WHERE minute < ? LIMIT 5000');
+        $delete = $this->pdo->prepare('DELETE FROM rate_limits WHERE rowid IN (SELECT rowid FROM rate_limits WHERE minute < ? LIMIT 5000)');
         $delete->execute([intdiv($this->clock->now()->getTimestamp(), 60) - 1]);
         return $delete->rowCount();
     }
@@ -56,7 +56,7 @@ final class RateLimiter
         $bucket = substr(hash('sha256', $subject, true), 0, 16);
         $this->pdo->prepare(
             'INSERT INTO rate_limits (bucket, minute, requests) VALUES (?, ?, 1)
-             ON DUPLICATE KEY UPDATE requests = requests + 1'
+             ON CONFLICT (bucket, minute) DO UPDATE SET requests = requests + 1'
         )->execute([$bucket, $minute]);
         $select = $this->pdo->prepare('SELECT requests FROM rate_limits WHERE bucket = ? AND minute = ?');
         $select->execute([$bucket, $minute]);

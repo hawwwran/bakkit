@@ -119,7 +119,7 @@ Paths are built only from IDs that were parsed as hex of the right length.
 Publishing one object:
 
 1. the staging file is complete, verified and flushed to disk (`fsync`);
-2. inside the transaction of step 3, which holds the account's row lock:
+2. inside the transaction of step 3, which holds the account's lock:
    when the final name does not exist, `rename(staging, final)`. Every
    writer of a repository's final names holds that lock, so nothing
    creates the name between the look and the rename, and an existing
@@ -180,13 +180,12 @@ checks. A full quota refuses new reservations and nothing else.
 The sums are rows of the table `storage_usage`: one per account and one for
 the server, which the migration creates. Every transaction that changes
 storage (plan, publication, commit, abort, expiry, purge, removal of an
-unknown file) takes its locks in one order: the account's row, the account's
-usage row, the server's usage row. Nothing else is locked before them. The
-server's row makes these transactions wait for each other across accounts,
+unknown file) holds the database's one write lock from its first statement
+(ADR 0015), so these transactions wait for each other across accounts,
 which is what keeps the global limit exact; they are short and touch no
-file content. An account's usage row is created with `INSERT IGNORE` before
-it is locked, because a locking read of a row that does not exist takes a
-gap lock that two transactions can hold together and then deadlock on.
+file content. "The account's lock" in this ADR and in ADR 0010 means such
+a transaction. Until ADR 0015 these were row locks taken in one order: the
+account's row, the account's usage row, the server's usage row.
 
 ## 6. The signed commit
 

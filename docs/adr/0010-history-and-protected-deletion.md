@@ -85,7 +85,7 @@ asks for the removal of the version that had taken its place, and the
 request makes it retained in its own transaction, so that it does not
 depend on a retention run arriving before its deadline. Each file is decided from its rows and
 the clock alone, inside one transaction per repository under the account's
-row lock, so a run that stops anywhere is continued by the next one and a
+lock, so a run that stops anywhere is continued by the next one and a
 deadline that was written is never written again.
 
 Nothing in this section removes anything. Leaving the normal history is the
@@ -141,7 +141,7 @@ in `retained`.
 data unrecoverable. It works in three steps, each bounded per run.
 
 1. **Decide.** For an active account that has pending versions past their
-   deadline, in one transaction under the account's row lock: stop if the
+   deadline, in one transaction under the account's lock: stop if the
    clock guard has stopped removal (section 9) or the repository has an open
    lease (section 5); read the due versions again; set each to `purging`;
    mark their manifests as release candidates; record one event. This
@@ -158,7 +158,7 @@ data unrecoverable. It works in three steps, each bounded per run.
    looked at again later. Three passes per run take a manifest, its chunk
    lists and their chunks.
 3. **Forget.** The row of a purging version is deleted once its manifest is
-   gone, under the account's row lock. Its `commit_seq` is not given again:
+   gone, under the account's lock. Its `commit_seq` is not given again:
    the repository counts its commits apart from the rows that exist, so
    `after=` and `--as-of` keep their meaning.
 
@@ -197,7 +197,7 @@ Removal that has already begun is not stopped by a lease.
 A lease that ran out cannot be renewed (`LEASE_NOT_FOUND`): removal may have
 begun in the gap, and the client opens a new one and finds out from the
 version list what is still there. Opening and renewing take the account's
-row lock, so a lease is either there before the collector looks or opened
+lock, so a lease is either there before the collector looks or opened
 after it has decided. The answer carries `lifetime_seconds` beside
 `expires_at`, for a client whose clock is not the server's.
 
@@ -216,7 +216,7 @@ active --schedule--> closure_pending --delay over, decided by the collector--> p
 ```
 
 **Scheduling** (operation 3 of ADR 0008) in one transaction under the
-account's row lock: every device key is revoked and every device session
+account's lock: every device key is revoked and every device session
 deleted, every open upload is closed and its reservations released, and the
 account gets a closure generation and `eligible_at = now + delay`. A commit
 takes the same lock, so it is either complete before the closure and
@@ -236,7 +236,7 @@ version whose own deadline passed while the closure was pending gets a full
 new delay from the moment of the cancellation, so nothing is removed the
 moment the account is active again. Device keys stay revoked.
 
-**The purge begins** when all of these hold, checked under the account's row
+**The purge begins** when all of these hold, checked under the account's
 lock: the closure's deadline has passed, under the delay as configured now
 if that is longer; no pending version has a later deadline of its own; the
 repository has no open lease; the clock guard has not stopped removal. Then
@@ -443,8 +443,9 @@ clock: they had no deadline, and the migration must not make anything due.
 - A committed object that lost every reference through damage is kept
   (section 4) and is not reported anywhere yet. The scrub of plan section 13
   is the place for it.
-- An API request that meets a database deadlock answers 500 and is not
-  retried by the server. Cron's next run continues where a run stopped.
+- An API request that waits more than 30 seconds for the database's write
+  lock (ADR 0015) answers 500 and is not retried by the server. Cron's
+  next run continues where a run stopped.
 - The due lists of closures and quarantines are read again in full inside
   the lock for the second look. That is fine for the handful of accounts a
   shared host carries and would have to become a single-row check beyond.

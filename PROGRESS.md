@@ -477,6 +477,28 @@ Open for the owner (none of it blocks M9):
   build to replace.
 - The checks of M0 and M5 to M7, gates G1, G7, G9 and G11, as before.
 
+## After M8: the first real host
+
+The owner's host (FreeBSD, PHP-FPM 8.5.13, FTP and a cron panel that
+calls a URL) changed two things that M8 had assumed:
+
+- `link()` and `symlink()` are disabled there. Objects and `config.php`
+  are now renamed into place under a lock instead (ADR 0009, section 4).
+- The owner asked for a server that needs no database from the hosting.
+  The database is now one SQLite file in the base: IMMEDIATE transactions
+  in place of row locks, STRICT tables, migrations in one transaction
+  ([ADR 0015](docs/adr/0015-sqlite.md)). A probe on the host showed WAL,
+  `flock()` and 11 600 concurrent transactions without a lost update.
+  The development stack lost its MariaDB container.
+
+Verified with `scripts/verify --milestone M8 --automated-only` on the
+SQLite port: every check passed except one run of the Rust agent test
+`a_second_start_shows_the_first_and_quit_ends_it_cleanly`, a race between
+the agent's reply and its show callback, which passed 104 runs before and
+5 runs after; the M1 to M7 lists of required tests failed with it,
+because cargo stopped at that test binary. `cargo test --workspace` then
+passed in full.
+
 ## Next step
 
 M9, release candidate: the requirement and test matrix, SBOM and notices,

@@ -40,7 +40,6 @@ const COMPOSE = join(ROOT, "dev/standin/compose.yaml");
 const HOME = "/home/host";
 const BASE = `${HOME}/bakkit`;
 const WEB = `${HOME}/public_html/bakkit`;
-const DATABASE = ["--database-dsn", "mysql:host=db;dbname=host_bakkit;charset=utf8mb4", "--database-user", "host_bakkit", "--database-password-file", `${HOME}/bakkit-db-password`];
 
 const options = { zip: null, bakkit: null, work: null, port: "18492", "nginx-port": "18493", project: "bakkit-standin" };
 const checks = [];
@@ -107,7 +106,6 @@ class Host {
     await this.down();
     await mkdir(join(this.home, "public_html"), { recursive: true });
     await mkdir(join(this.home, "bakkit/releases"), { recursive: true });
-    await writeFile(join(this.home, "bakkit-db-password"), "standin-only\n", { mode: 0o600 });
     await this.compose(["up", "-d", "--build", "--wait", "--wait-timeout", "180"]);
     for (const service of ["web", "web-nginx", "php", "cron"]) {
       const { out } = await this.compose(["exec", "-T", service, "id", "-u"]);
@@ -199,11 +197,12 @@ async function restoredEqual(account, what, base = url) {
 // P06, the local half.
 async function install(host) {
   const release = await host.upload("bakkit-server-1");
-  const output = await host.install(release, DATABASE);
+  const output = await host.install(release);
   ensure(/^install: a new installation$/m.test(output) && /^WAIT cron:/m.test(output), `install.php:\n${output}`);
   log(`installed by bin/install.php as uid ${process.getuid()}: ${output.match(/^PASS /gm).length} checks passed, cron waiting for its first run`);
   same(((await stat(join(host.home, "bakkit/config.php"))).mode & 0o777).toString(8), "600", "mode of config.php");
   same(((await stat(join(host.home, "bakkit/storage"))).mode & 0o777).toString(8), "700", "mode of the storage");
+  same(((await stat(join(host.home, "bakkit/database"))).mode & 0o777).toString(8), "700", "mode of the database's directory");
   log("doctor --url: " + (await host.doctor()).match(/^PASS /gm).length + " checks passed after the first cron run");
   await host.nameTheAccount("me");
 
@@ -248,7 +247,7 @@ async function install(host) {
     const below = object.split("/").filter(Boolean);
     for (let at = 0; at < below.length; at++) probes.push("/" + below.slice(at).join("/"), "/bakkit/" + below.slice(at).join("/"));
   }
-  probes.push("/bakkit/../bakkit/config.php", "/bakkit-db-password", "/bakkit/config.php", "/bakkit/.htaccess", "/bakkit/.bakkit-files", "/bakkit/index.php");
+  probes.push("/bakkit/../bakkit/config.php", "/bakkit/config.php", "/bakkit/database/bakkit.sqlite", "/database/bakkit.sqlite", "/database/bakkit.sqlite-wal", "/database/bakkit.sqlite-shm", "/bakkit/.htaccess", "/bakkit/.bakkit-files", "/bakkit/index.php");
   for (const [server, port] of [["Apache", options.port], ["nginx", options["nginx-port"]]]) {
     for (const path of probes) {
       const { status: code } = await get(path, port);
@@ -256,13 +255,13 @@ async function install(host) {
       ensure(code === 403 || code === 404 || code === 400, `${server}: ${path} answered ${code}`);
     }
   }
-  log(`${probes.length} addresses of stored objects, config.php, the stub and dot files tried on Apache and on nginx: none is served`);
+  log(`${probes.length} addresses of stored objects, config.php, the database, the stub and dot files tried on Apache and on nginx: none is served`);
 }
 
 // P05, the server's half.
 async function upgrade(host) {
   const first = await host.upload("bakkit-server-1");
-  await host.install(first, DATABASE);
+  await host.install(first);
   await host.doctor();
   await host.nameTheAccount("me");
   const account = await host.account("me");
@@ -282,7 +281,7 @@ async function upgrade(host) {
   const second = await host.upload("bakkit-server-2");
   await writeFile(
     join(host.home, "bakkit/releases/bakkit-server-2/migrations/0099_upgrade_check.php"),
-    "<?php\n// Added by scripts/hosting-checks: a schema change for the upgrade check.\nreturn ['CREATE TABLE IF NOT EXISTS upgrade_check (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB'];\n",
+    "<?php\n// Added by scripts/hosting-checks: a schema change for the upgrade check.\nreturn ['CREATE TABLE IF NOT EXISTS upgrade_check (id INTEGER NOT NULL PRIMARY KEY) STRICT'];\n",
   );
 
   for (let n = 0; n < 4; n++) await writeLarge(account, `large/part-${n}.bin`, 150 * MIB, `upgrade-${n}`);

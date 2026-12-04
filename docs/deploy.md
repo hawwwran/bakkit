@@ -9,14 +9,17 @@ the hosting's cron panel is `INSTALL.txt` in the server ZIP.
 
 ### What the host needs
 
-- PHP 8.5 with the Sodium and PDO MySQL extensions, from the command line
-  and behind the web server;
-- MySQL or MariaDB with InnoDB, one database and one user for Bakkit;
+- PHP 8.5 with the Sodium and PDO SQLite extensions (both come with PHP),
+  from the command line and behind the web server, running as the user
+  that owns the files;
 - a web server that reads `.htaccess` with `mod_rewrite` and `mod_headers`
   (Apache, LiteSpeed), or nginx configured as below;
 - a cron job every five minutes;
-- a directory the web server does not publish, for the code, the
-  configuration and the stored objects.
+- a directory the web server does not publish, on a local filesystem (not
+  NFS), for the code, the configuration, the database and the stored
+  objects.
+
+No database server: the database is one SQLite file (ADR 0015).
 
 No root, no Composer, no Node and no shell of its own: the installer can
 run once as a cron command.
@@ -37,29 +40,29 @@ panel:
 
 ```bash
 php ~/bakkit/releases/bakkit-server-1.0.0/bin/install.php \
-    --base ~/bakkit --web-dir ~/public_html/bakkit --url https://example.org/bakkit/ \
-    --database-dsn 'mysql:host=localhost;dbname=me_bakkit;charset=utf8mb4' \
-    --database-user me_bakkit --database-password-file ~/bakkit-db-password
+    --base ~/bakkit --web-dir ~/public_html/bakkit --url https://example.org/bakkit/
 ```
 
 Paths must be absolute (a shell expands `~`; a cron panel may not). The
-password may come from `BAKKIT_DATABASE_PASSWORD` instead of a file. The
 installer:
 
 - writes `~/bakkit/config.php`, mode 0600, with a new `server_id`, once:
   it never replaces an existing one;
-- makes `~/bakkit/storage`, mode 0700;
+- makes `~/bakkit/storage` and `~/bakkit/database`, mode 0700;
 - copies the page and its `.htaccess` into the published directory, and
   refuses to overwrite a file there that it did not put there;
-- prepares the database;
+- creates the database `~/bakkit/database/bakkit.sqlite` and prepares it.
+  It creates the file only while the storage holds no object: a database
+  missing beside stored objects is a lost one, which it reports and does
+  not replace;
 - writes the file `~/bakkit/current`, which names the release that runs,
   and the stubs `~/public_html/bakkit/index.php` and
   `~/bakkit/{cron,doctor,admin,migrate}.php`;
 - runs the checks of `doctor`, through the web server too with `--url`,
   and prints the cron line.
 
-It refuses a base, a release or a storage directory inside the published
-directory. Run again, it finishes what an interrupted run left undone. A
+It refuses a base, a release, a storage directory or a database inside the
+published directory. Run again, it finishes what an interrupted run left undone. A
 `WAIT cron` line on a new installation is expected until the cron job has
 run once.
 
@@ -145,11 +148,10 @@ Every line must say `PASS`. What a `FAIL` means:
 
 ### Upgrading
 
-1. Back the database up (the hosting's panel or `mysqldump`). Going back to
-   an older release after its migrations is not offered.
+1. Back up the database (see "Backing the server up" below). Going back
+   to an older release after its migrations is not offered.
 2. Put the new release into `releases/` beside the old one.
-3. Run its installer with the same `--base`, `--web-dir` and `--url`; the
-   database options are not needed again.
+3. Run its installer with the same `--base`, `--web-dir` and `--url`.
 
 The installer copies the new page, migrates the database, points
 `current` at the new release and runs the checks. Between the migration
@@ -177,7 +179,16 @@ removed once the new one passes `doctor`.
 - **Backing the server up.** The database, `config.php` and `storage/`
   together, from the same moment; one without the others cannot be
   restored. The stored objects are encrypted: a copy of them reveals
-  nothing without the recovery words.
+  nothing without the recovery words. Copy the database the way SQLite
+  makes a consistent copy while devices go on writing:
+
+  ```bash
+  php -r '(new PDO("sqlite:/home/me/bakkit/database/bakkit.sqlite", null, null, [Pdo\Sqlite::ATTR_OPEN_FLAGS => Pdo\Sqlite::OPEN_READWRITE]))->prepare("VACUUM INTO ?")->execute(["/home/me/bakkit-database.sqlite"]);'
+  ```
+
+  (or `sqlite3 bakkit.sqlite ".backup copy.sqlite"` where `sqlite3`
+  exists). A plain copy of `database/` is torn unless nothing writes,
+  and the API writes at any time, not only during cron.
 
 ## The desktop program
 

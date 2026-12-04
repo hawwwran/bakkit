@@ -87,6 +87,10 @@ $report = [
     'sodium_library_version' => defined('SODIUM_LIBRARY_VERSION') ? SODIUM_LIBRARY_VERSION : null,
     'ed25519' => null,
     'pdo_drivers' => class_exists('PDO') ? PDO::getAvailableDrivers() : [],
+    // In memory: the probe writes no files.
+    'sqlite_version' => class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true)
+        ? (string) (new PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn()
+        : null,
     'sha256_available' => in_array('sha256', hash_algos(), true),
     'fsync_available' => function_exists('fsync'),
     'limits' => [
@@ -117,15 +121,17 @@ if ($report['ed25519'] === null) {
 } elseif (!$report['ed25519']['passed']) {
     $problems[] = 'Ed25519 verification gave a wrong answer; see ed25519.cases';
 }
-if (!in_array('mysql', $report['pdo_drivers'], true)) {
-    $problems[] = 'the pdo_mysql driver is missing';
+if ($report['sqlite_version'] === null) {
+    $problems[] = 'the pdo_sqlite driver is missing';
+} elseif (version_compare($report['sqlite_version'], '3.37.0', '<')) {
+    $problems[] = 'SQLite 3.37 or newer is required (STRICT tables)';
 }
 if (!$report['sha256_available'] || !$report['fsync_available']) {
     $problems[] = 'sha256 or fsync() is missing';
 }
 $report['problems'] = $problems;
 $report['verdict'] = $problems === [] ? 'PASS' : 'FAIL';
-$report['scope'] = 'Capability check only: not an audit, and not a test of SQL, storage permissions or cron. '
+$report['scope'] = 'Capability check only: not an audit, and not a test of the database file, storage permissions or cron. '
     . 'Those are checked by bin/doctor.php once the server is installed.';
 
 echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), "\n";

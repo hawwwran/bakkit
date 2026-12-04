@@ -47,14 +47,16 @@ final class InstallerTest extends TestCase
         self::assertNull($installer->currentRelease());
 
         $installer->lock();
-        $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'secret');
+        $installer->writeConfig();
         self::assertSame(0600, fileperms($installer->configPath()) & 0777);
         $config = Config::fromFile($installer->configPath());
         self::assertMatchesRegularExpression('/\Asrv_[0-9a-f]{32}\z/', $config->serverId);
         self::assertSame("$this->home/bakkit/storage", $config->storageDir);
         self::assertSame("$this->home/public_html/bakkit", $config->publishedDir);
+        self::assertSame("$this->home/bakkit/database/bakkit.sqlite", $config->databasePath);
         $installer->ensureStorage($config);
         self::assertSame(0700, fileperms($config->storageDir) & 0777);
+        self::assertSame(0700, fileperms(dirname($config->databasePath)) & 0777);
 
         self::assertSame(3, $installer->copyPage());
         $web = "$this->home/public_html/bakkit";
@@ -80,15 +82,15 @@ final class InstallerTest extends TestCase
     {
         $installer = $this->install($this->release('one', ['web/index.html' => 'page']));
         try {
-            $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'unlocked');
+            $installer->writeConfig();
             self::fail('a configuration was written without the lock');
         } catch (\LogicException) {
         }
         $installer->lock();
-        $installer->writeConfig('mysql:host=localhost;dbname=bakkit', 'bakkit', 'first');
+        $installer->writeConfig();
         $written = file_get_contents($installer->configPath());
         try {
-            $installer->writeConfig('mysql:host=localhost;dbname=other', 'other', 'second');
+            $installer->writeConfig();
             self::fail('a second configuration was written');
         } catch (InstallError) {
         }
@@ -170,6 +172,17 @@ final class InstallerTest extends TestCase
         $installer = $this->install($this->release('one', ['web/index.html' => 'page']));
         $config = TestEnvironment::config("$this->home/public_html/bakkit/storage");
         $this->expectException(InstallError::class);
+        $installer->ensureStorage($config);
+    }
+
+    public function testADatabaseInsideThePublishedDirectoryIsRefused(): void
+    {
+        $installer = $this->install($this->release('one', ['web/index.html' => 'page']));
+        $config = TestEnvironment::config("$this->home/bakkit/storage", [
+            'database' => ['path' => "$this->home/public_html/bakkit/database/bakkit.sqlite"],
+        ]);
+        $this->expectException(InstallError::class);
+        $this->expectExceptionMessage('the database');
         $installer->ensureStorage($config);
     }
 

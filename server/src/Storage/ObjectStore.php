@@ -132,6 +132,15 @@ final class ObjectStore
         return $size === false || $sha256 === false ? null : ['size' => $size, 'sha256' => $sha256];
     }
 
+    /** Whether any object directory is there: a new database beside them would not know them. */
+    public function holdsObjects(): bool
+    {
+        $objects = $this->storageDir . '/objects';
+        $entries = @scandir($objects);
+        // A directory that cannot be read may hold objects as well.
+        return $entries === false ? file_exists($objects) : array_diff($entries, ['.', '..']) !== [];
+    }
+
     public function exists(string $repositoryId, ObjectRef $ref): bool
     {
         return is_file($this->objectPath($repositoryId, $ref));

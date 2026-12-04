@@ -9,14 +9,14 @@ use Bakkit\Server\Database;
 use PDO;
 
 /**
- * The real MariaDB test database and a throwaway storage directory.
- *
- * Integration tests run against `bakkit_test`, never the development
- * database; the name is checked before anything is dropped.
+ * A throwaway SQLite database and storage directory for each test.
  */
 final class TestEnvironment
 {
     public const SERVER_ID = 'srv_7e570000000000000000000000007e57';
+
+    /** The database of the running test, from freshDatabase(). */
+    private static ?string $databasePath = null;
 
     /** @param array<string, mixed> $overrides */
     public static function config(string $storageDir, array $overrides = []): Config
@@ -24,28 +24,29 @@ final class TestEnvironment
         return Config::fromArray($overrides + [
             'server_id' => self::SERVER_ID,
             'storage_dir' => $storageDir,
-            'database' => [
-                'dsn' => self::env('BAKKIT_TEST_DSN'),
-                'user' => self::env('BAKKIT_TEST_DB_USER'),
-                'password' => self::env('BAKKIT_TEST_DB_PASSWORD'),
-            ],
+            // A test that opens no database needs no real path.
+            'database' => ['path' => self::$databasePath ?? '/nonexistent/bakkit-test.sqlite'],
             'deletion_protection_days' => 30,
             'storage' => ['global_limit_bytes' => 1 << 30, 'operational_reserve_bytes' => 0],
         ]);
     }
 
-    /** A connection to an emptied test database. */
-    public static function emptyDatabase(Config $config): PDO
+    /**
+     * Creates an empty database in `$dir`, a directory of temporaryDirectory(),
+     * which config() uses from now on, and connects to it.
+     */
+    public static function freshDatabase(string $dir): PDO
     {
-        $pdo = Database::connect($config);
-        $name = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-        if (!str_ends_with($name, '_test')) {
-            throw new \LogicException("refusing to empty database \"$name\": not a test database");
+        if (!str_starts_with($dir, sys_get_temp_dir() . '/bakkit-test-')) {
+            throw new \LogicException("refusing a database in \"$dir\": not a test directory");
         }
-        foreach ($pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $table) {
-            $pdo->exec('DROP TABLE `' . str_replace('`', '``', (string) $table) . '`');
-        }
-        return $pdo;
+        self::$databasePath = $dir . '/bakkit.sqlite';
+        return Database::connect(self::config($dir), create: true);
+    }
+
+    public static function forgetDatabase(): void
+    {
+        self::$databasePath = null;
     }
 
     public static function temporaryDirectory(): string
@@ -67,15 +68,5 @@ final class TestEnvironment
             }
         }
         rmdir($dir);
-    }
-
-    private static function env(string $name): string
-    {
-        $value = getenv($name);
-        if ($value === false) {
-            // A missing database is a broken test environment, not a reason to skip.
-            throw new \RuntimeException("environment variable $name is not set");
-        }
-        return $value;
     }
 }

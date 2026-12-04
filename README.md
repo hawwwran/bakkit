@@ -34,7 +34,7 @@ next.
 | `crates/` | Rust workspace: `core`, `protocol`, `client`, `agent`, `platform-linux`, `desktop`, `cli`, `wasm` |
 | `server/` | PHP server (API, migrations, cron, admin command line tools) |
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
-| `dev/` | Local Docker stack: nginx, PHP-FPM, MariaDB, cron runner |
+| `dev/` | Local Docker stack: nginx, PHP-FPM with the SQLite database on a volume, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
 | `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `export-icons`, `x11-close-request` |
 | `assets/` | The approved icon, its PNG exports and the tray icons |

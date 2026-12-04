@@ -11,25 +11,29 @@ use Bakkit\Server\Tests\TestEnvironment;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
-/** Base for tests on the real MariaDB test database, emptied before each test. */
+/** Base for tests on a real SQLite database of their own. */
 abstract class DatabaseTestCase extends TestCase
 {
     protected Config $config;
     protected PDO $pdo;
     protected FixedClock $clock;
     protected string $storageDir;
+    private string $databaseDir;
 
     protected function setUp(): void
     {
         $this->storageDir = TestEnvironment::temporaryDirectory();
+        $this->databaseDir = TestEnvironment::temporaryDirectory();
+        $this->pdo = TestEnvironment::freshDatabase($this->databaseDir);
         $this->config = TestEnvironment::config($this->storageDir);
-        $this->pdo = TestEnvironment::emptyDatabase($this->config);
         $this->clock = new FixedClock('2026-01-01T12:00:00Z');
     }
 
     protected function tearDown(): void
     {
+        TestEnvironment::forgetDatabase();
         TestEnvironment::removeDirectory($this->storageDir);
+        TestEnvironment::removeDirectory($this->databaseDir);
     }
 
     protected static function serverDir(): string

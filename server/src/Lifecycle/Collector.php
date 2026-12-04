@@ -21,8 +21,8 @@ use PDO;
  * The only code that makes committed data unrecoverable (ADR 0010,
  * sections 4, 6 and 7). Cron runs it in bounded batches.
  *
- * Every step that cannot be undone is decided under the account's row
- * lock, where the deadline, the state, the generation and the leases are
+ * Every step that cannot be undone is decided under the account's lock,
+ * where the deadline, the state, the generation and the leases are
  * looked at once more: a recall, a cancelled closure or a lease that came
  * first wins, and after the step none of them can. What a run leaves
  * unfinished is in a state that says so (`purging`), and the next run or a

@@ -78,14 +78,18 @@ final class Claims
             }
             $this->pdo->commit();
         } catch (\PDOException $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             if (self::isDuplicateKey($error)) {
                 // The repository ID exists already; the claim of the account is rolled back with it.
                 throw new ApiError(409, 'REPOSITORY_ID_USED');
             }
             throw $error;
         } catch (\Throwable $error) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $error;
         }
 
@@ -132,6 +136,8 @@ final class Claims
 
     private static function isDuplicateKey(\PDOException $error): bool
     {
-        return ($error->errorInfo[1] ?? null) === 1062;
+        // SQLITE_CONSTRAINT is also a failed CHECK; only the message tells them apart.
+        return ($error->errorInfo[1] ?? null) === 19
+            && str_starts_with((string) ($error->errorInfo[2] ?? ''), 'UNIQUE constraint failed');
     }
 }
