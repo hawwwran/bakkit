@@ -34,11 +34,13 @@ pub enum StateError {
 }
 
 impl StateDirectory {
-    pub fn new(path: &str) -> Self {
-        Self(PathBuf::from(path))
+    /// The directory a command was given with `--state`.
+    pub fn given(path: Option<&str>) -> Result<Self, &'static str> {
+        path.map(|path| Self(PathBuf::from(path)))
+            .ok_or("this command needs --state <directory>")
     }
 
-    /// Writes the device key of a new claim. Never replaces a key: the one
+    /// Writes the device key of a new claim or enrollment. Never replaces a key: the one
     /// in the file may be the only copy of an enrolled device's.
     pub fn store_device_seed(&self, seed: &[u8; 32]) -> Result<(), StateError> {
         fs::DirBuilder::new()
@@ -60,7 +62,16 @@ impl StateDirectory {
             .map_err(|error| match error.kind() {
                 io::ErrorKind::AlreadyExists => StateError::KeyExists(path.clone()),
                 _ => io_error(&path, error),
-            })
+            })?;
+        self.sync()
+    }
+
+    /// Makes the names in the directory durable, so that a key the server
+    /// takes after this is still found under its name after a power loss.
+    fn sync(&self) -> Result<(), StateError> {
+        fs::File::open(&self.0)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| io_error(&self.0, error))
     }
 
     /// Removes the key of a claim the server refused. Only for a key that
@@ -68,6 +79,28 @@ impl StateDirectory {
     pub fn discard_device_seed(&self) -> Result<(), StateError> {
         let path = self.0.join(DEVICE_KEY_FILE);
         fs::remove_file(&path).map_err(|error| io_error(&path, error))
+    }
+
+    /// The device key, or `None` in a directory that holds none yet.
+    pub fn stored_device_seed(&self) -> Result<Option<Zeroizing<[u8; 32]>>, StateError> {
+        match self.device_seed() {
+            Err(StateError::Io { error, .. }) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(None)
+            }
+            other => other.map(Some),
+        }
+    }
+
+    /// Moves a key the server revoked aside, named by its key ID, and frees
+    /// the place for a new one. The server never takes a revoked key back;
+    /// the file is kept rather than deleted because that verdict is the
+    /// server's word.
+    pub fn retire_device_seed(&self, key_id: &str) -> Result<PathBuf, StateError> {
+        let path = self.0.join(DEVICE_KEY_FILE);
+        let retired = self.0.join(format!("{DEVICE_KEY_FILE}.{key_id}.revoked"));
+        fs::rename(&path, &retired).map_err(|error| io_error(&path, error))?;
+        self.sync()?;
+        Ok(retired)
     }
 
     pub fn device_seed(&self) -> Result<Zeroizing<[u8; 32]>, StateError> {
@@ -229,6 +262,25 @@ mod tests {
         state.discard_device_seed().unwrap();
         state.store_device_seed(&[0xb8; 32]).unwrap();
         assert_eq!(*state.device_seed().unwrap(), [0xb8; 32]);
+    }
+
+    #[test]
+    fn a_revoked_key_is_kept_aside_and_its_place_taken_by_a_new_one() {
+        let scratch = Scratch::new();
+        let state = StateDirectory(scratch.0.join("state"));
+        assert!(state.stored_device_seed().unwrap().is_none());
+        state.store_device_seed(&[0xa7; 32]).unwrap();
+        assert_eq!(*state.stored_device_seed().unwrap().unwrap(), [0xa7; 32]);
+
+        let retired = state.retire_device_seed("00ff").unwrap();
+        assert_eq!(retired, scratch.0.join("state/device-key.00ff.revoked"));
+        assert!(state.stored_device_seed().unwrap().is_none());
+        state.store_device_seed(&[0xb8; 32]).unwrap();
+        assert_eq!(*state.device_seed().unwrap(), [0xb8; 32]);
+        assert_eq!(
+            fs::read_to_string(retired).unwrap(),
+            hex(&[0xa7; 32]) + "\n"
+        );
     }
 
     #[test]

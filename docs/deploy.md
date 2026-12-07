@@ -249,6 +249,48 @@ removed once the new one passes `doctor`.
   exists). A plain copy of `database/` is torn unless nothing writes,
   and the API writes at any time, not only during cron.
 
+### When an account is at risk
+
+What the owner and the administrator can do when a key gets into the
+wrong hands. Every step relies on the server doing what it is told; see the
+last point for when the server itself is the problem. The commands read
+the recovery words from standard input and run on any computer.
+
+- **A device was stolen, or its keys copied.** `bakkit devices` lists the
+  account's device keys with when each was enrolled and its versions in
+  the history, which tells the stolen one from those at hand. Versions the
+  server removed are not counted, so a device that backed up long ago may
+  show none. `bakkit revoke-device URL KEY-ID` shuts the stolen one out at
+  once, and the other devices back up on. What the device backed up
+  stays, and so does what it can decrypt: everything backed up before and
+  after is under the same key
+  ([threat model](threat-model.md), section 3.5). With retention on, look
+  at `bakkit events` for versions that left the history and `recall`
+  them. The desktop window does not offer revocation yet.
+- **It is not known which device.** `bakkit close-account` followed by
+  `bakkit cancel-closure` revokes every device key and removes nothing.
+  Each device that is kept is enrolled again with the words: in the window
+  with "Recover access", on the command line with `bakkit enroll`.
+- **The recovery words were stolen.** Whoever has them can do what the
+  owner can, and the two can undo each other's steps; there is no lock
+  that keeps the owner in and the thief out. Watch the events, and recall
+  and cancel within the delay. The way out is to export everything (the
+  recovery page or `bakkit restore`), have the administrator run
+  `reset-claim` and claim the account again with new words. The old
+  repository is removed after the delay and cannot be brought back.
+- **The administrator's part.** `reset-claim` is the only administrative
+  step on an account: it ends every key and session and retires the
+  repository. There is no administrative lock that keeps an account
+  readable and frozen; the owner's closure comes closest. On a host
+  without a shell `admin.php` cannot run at all
+  ([threat model](threat-model.md), open question 6).
+- **The server itself is compromised.** Someone who controls the host's
+  files, database or PHP can skip the delays, remove data or serve an
+  older state, and none of the steps above holds against them. Content
+  and names stay encrypted. What helps is an export or a copy of the
+  files kept elsewhere, and recovering with the desktop program rather
+  than the page ([threat model](threat-model.md), sections 3.3 and 3.4).
+
 ## The desktop program
 
 Bakkit for the desktop is a Flatpak, `com.hawwwran.bakkit`, from a signed

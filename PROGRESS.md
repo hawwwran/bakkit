@@ -552,6 +552,12 @@ every run; the day-long run started on 2026-12-07.
 
 Run `20261207T102002Z`, every commit after `/code-review medium`.
 
+After the run: the threat model's advice to revoke a lost device with the
+words had no front end. The command line now has `bakkit devices`,
+`revoke-device` and `enroll`, the drills use them, and `docs/deploy.md`
+has a runbook for an account at risk (plan §8). The window does not revoke
+yet.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not

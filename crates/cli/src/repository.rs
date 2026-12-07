@@ -19,20 +19,12 @@ use crate::arguments::Arguments;
 use crate::state::StateDirectory;
 use crate::utc::utc_or_dash;
 
-fn state(arguments: &Arguments) -> Result<StateDirectory, Box<dyn Error>> {
-    let path = arguments
-        .state
-        .as_deref()
-        .ok_or("this command needs --state <directory>")?;
-    Ok(StateDirectory::new(path))
-}
-
 /// Claims the account for a new repository. The recovery words are the only
 /// thing on standard output, so a script can keep them without parsing.
 /// They are written before the claim is sent: from the moment the server
 /// may have made the claim, they must not exist in this process alone.
 pub fn claim(arguments: &Arguments, server_url: &str) -> Outcome {
-    let state = state(arguments)?;
+    let state = StateDirectory::given(arguments.state.as_deref())?;
     let client = connect(arguments, server_url)?;
     let account = client.lookup(&arguments.alias)?;
     let recovery = RecoverySecret::generate(&mut OsRandom);
@@ -99,7 +91,7 @@ fn submit(client: &AccountClient, pending: &PendingClaim) -> Result<(), Unclaime
 }
 
 pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outcome {
-    let state = state(arguments)?;
+    let state = StateDirectory::given(arguments.state.as_deref())?;
     let device = Credential::from_seed(Role::Device, &*state.device_seed()?);
     let root_id = state.root_for(Path::new(directory))?;
     let client = connect(arguments, server_url)?;
@@ -120,7 +112,8 @@ pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outco
         .map_err(|error| -> Box<dyn Error> {
             if error.is_refusal("KEY_NOT_AUTHORIZED") {
                 "the server does not accept this device's key: it was revoked, by the owner \
-                 or by a closure of the account"
+                 or by a closure of the account, or never enrolled; `bakkit enroll` with the \
+                 words gives this device a key the server takes"
                     .into()
             } else {
                 error.into()

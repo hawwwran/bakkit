@@ -103,6 +103,25 @@ function withoutRoot(entries) {
   return files;
 }
 
+/** The device key a command printed, as `device_key: ...`. */
+function keyOf(done) {
+  const key = /^device_key: ([0-9a-f]{32})$/m.exec(done.out)?.[1];
+  ensure(key, `no device key in: ${done.out}${done.err}`);
+  return key;
+}
+
+/** The account's device keys as `bakkit devices` lists them. */
+async function devices(account) {
+  const { out } = await bakkit(account, "devices", [options.base]);
+  return out
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [key, state, enrolled, versions, lastCommit, lastAt] = line.split("\t");
+      return { key, state, enrolled, versions: Number(versions), lastCommit, lastAt };
+    });
+}
+
 // The page
 
 const downloads = join(options.work, "downloads");
@@ -938,7 +957,7 @@ async function drills() {
   const atFirst = await hashesBelow(account.source);
   await write(account, "letters/two.txt", "two, second\n");
   await backUp(account);
-  const backedUp = await hashesBelow(account.source);
+  let backedUp = await hashesBelow(account.source);
 
   // A removal asked for by mistake, taken back before its deadline.
   const older = (await history(account)).find((version) => version.path === "letters/two.txt");
@@ -955,13 +974,36 @@ async function drills() {
   same((await history(account)).find((version) => version.version === older.version).state, "retained", "the version after its release");
   log("recall: a removal asked for is due in 30 days; recalled it is held, restores as it was, and released it is history again");
 
-  // A stolen computer: closing the account and taking the closure back ends every device's key.
+  // A stolen laptop: the owner tells its key from their own by the backups and revokes it alone.
+  const laptop = { ...account, state: join(account.directory, "laptop-state"), home: join(account.directory, "laptop-home") };
+  await mkdir(laptop.home, { recursive: true });
+  const laptopKey = keyOf(await bakkit(laptop, "enroll", [options.base], { withState: true }));
+  const ownKey = keyOf(await bakkit(account, "enroll", [options.base], { withState: true }));
+  const thief = { ...laptop, state: join(account.directory, "thief-state") };
+  await cp(laptop.state, thief.state, { recursive: true });
+  let listed = await devices(account);
+  same(listed.length, 2, "devices after the laptop was enrolled");
+  ensure(listed.every((device) => device.state === "active"), "both devices active");
+  ensure(listed.find((device) => device.key === ownKey).versions > 0 && listed.find((device) => device.key === laptopKey).versions === 0, "the devices tell apart by their backups");
+  await bakkit(account, "revoke-device", [options.base, laptopKey]);
+  listed = await devices(account);
+  same(listed.find((device) => device.key === laptopKey).state, "revoked", "the laptop's key after its revocation");
+  same(listed.find((device) => device.key === ownKey).state, "active", "the owner's key after the laptop's revocation");
+  const shutOut = await bakkit(thief, "backup", [options.base, account.source], { withState: true, mayFail: true });
+  ensure(shutOut.code !== 0 && shutOut.err.includes("does not accept this device's key"), `the stolen laptop after its revocation: ${shutOut.err}`);
+  await write(account, "letters/three.txt", "written after the laptop was stolen\n");
+  await backUp(account);
+  backedUp = await hashesBelow(account.source);
+  log("one device: the owner told the laptop's key from their own by its backups and revoked it; the stolen laptop is refused, the owner's device backs up on");
+
+  // A stolen computer when it is not known which: closing the account and taking the closure back
+  // ends every device's key, and each device kept is enrolled again with the words.
   const stolen = { ...account, state: join(account.directory, "stolen-state"), home: join(account.directory, "stolen-home") };
   await cp(account.state, stolen.state, { recursive: true });
   await mkdir(stolen.home, { recursive: true });
   await bakkit(account, "close-account", ["--delay-days", "30", options.base]);
   same((await status(account)).account_state, "closure_pending", "the account after the closure");
-  await write(account, "letters/three.txt", "written after the theft\n");
+  await write(account, "letters/four.txt", "written after the theft\n");
   const closing = await bakkit(stolen, "backup", [options.base, account.source], { withState: true, mayFail: true });
   ensure(closing.code !== 0 && closing.err.includes("closure is pending"), `the stolen copy while the closure is pending: ${closing.err}`);
   await bakkit(account, "cancel-closure", [options.base]);
@@ -971,7 +1013,13 @@ async function drills() {
     ensure(refused.code !== 0 && refused.err.includes("does not accept this device's key"), `${what} after the closure was cancelled: ${refused.err}`);
   }
   await restoredEqual(account, "after the revocation", backedUp);
-  log("revocation: while the closure is pending nothing is backed up; once it is taken back the server refuses the key of the stolen copy and of the owner's device alike; the words still restore everything");
+  const again = await bakkit(account, "enroll", [options.base], { withState: true });
+  ensure(again.err.includes("was revoked") && keyOf(again) !== ownKey, `the owner's device enrolled again: ${again.err}`);
+  await backUp(account);
+  backedUp = await hashesBelow(account.source);
+  const still = await bakkit(stolen, "backup", [options.base, account.source], { withState: true, mayFail: true });
+  ensure(still.code !== 0 && still.err.includes("does not accept this device's key"), `the stolen copy after the owner enrolled again: ${still.err}`);
+  log("revocation: while the closure is pending nothing is backed up; once it is taken back the server refuses the key of the stolen copy and of the owner's device alike; the words still restore everything, and the owner's device, enrolled again with them, backs up while the stolen copy stays shut out");
 
   // A lost computer: nothing of it is left. The words alone, on an empty one, with the command line and with the page.
   await rm(account.state, { recursive: true });

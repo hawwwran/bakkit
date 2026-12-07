@@ -690,9 +690,12 @@ that the list is the whole history.
 - After a clock jump stops removal, check the host's date before running
   `accept-clock` (ADR 0010 §9).
 - After a device is lost or compromised, revoke it with the words (ADR 0008
-  §6). Assume that whoever has it can read everything backed up before and
-  after. If that matters, export, have the administrator reset the claim and
-  start over with new words (section 3.5).
+  §6): `bakkit devices` tells its key by its enrollment and its versions
+  and `bakkit revoke-device` revokes it; the window does not offer this yet.
+  When it is not known which device it was, a closure taken back revokes
+  them all (`docs/deploy.md`). Assume that whoever has it can read
+  everything backed up before and after. If that matters, export, have the
+  administrator reset the claim and start over with new words (section 3.5).
 - Where the deletion delay helps: a stolen device or session, a client's
   mistake, and an unwanted removal or closure ordered with the words,
   provided someone recalls or cancels it within the delay (ADR 0010 §1).

@@ -5,6 +5,7 @@
 mod access;
 mod agent;
 mod arguments;
+mod devices;
 mod lifecycle;
 mod repository;
 mod state;
@@ -29,6 +30,10 @@ Usage:
       Claim the account for a new repository. Writes the device key into the
       state directory and prints the 24 recovery words, once, before it
       sends the claim; the exit status says whether the claim was made.
+  bakkit enroll --state <directory> <server-url>
+      Let this machine back up into an account it did not claim, or again
+      after its key was revoked. A revoked key in the state directory is
+      kept beside the new one as device-key.<key-id>.revoked.
   bakkit backup --state <directory> [--empty-is-deleted] <server-url> <directory>
       Back up a directory: new and changed files, and deletions. A directory
       that is empty while its last backup had files is taken for a drive
@@ -62,6 +67,14 @@ Usage:
       shows it: the request states that you know it.
   bakkit cancel-closure <server-url>
       Take a pending closure back. Revoked device keys stay revoked.
+  bakkit devices <server-url>
+      List the account's device keys: key ID, state (active or revoked),
+      when it was enrolled, how many of its versions are in the history,
+      and the commit number and time of the last of them. Versions the
+      server removed are not counted.
+  bakkit revoke-device <server-url> <key-id>
+      Revoke one device key at once: the server takes no backup and no read
+      from it any more. What it backed up stays.
   bakkit measure-kdf
       Time the recovery key derivation on this machine.
   bakkit agent status
@@ -82,8 +95,8 @@ Usage:
 The agent itself is `bakkit-desktop --background`, set up with
 `bakkit-desktop --setup`; the agent commands read no recovery words.
 Every other command but capabilities, claim and measure-kdf reads the recovery
-words from standard input. Only claim and backup need a state directory and
-a device key; the others work on a machine that has nothing but the words.
+words from standard input. Only claim, enroll and backup need a state
+directory; the others work on a machine that has nothing but the words.
 No command removes data at once: the server's delay is the least there is.
 Times are the server's clock, in UTC.
 
@@ -114,6 +127,9 @@ fn main() -> ExitCode {
             },
         ),
         ("claim", [url]) => repository::claim(&arguments, url),
+        ("enroll", [url]) => devices::enroll(&arguments, url),
+        ("devices", [url]) => devices::devices(&arguments, url),
+        ("revoke-device", [url, key]) => devices::revoke_device(&arguments, url, key),
         ("backup", [url, directory]) => repository::backup(&arguments, url, directory),
         ("history", [url]) => repository::history(&arguments, url),
         ("restore", [url, directory]) => repository::restore(&arguments, url, directory),

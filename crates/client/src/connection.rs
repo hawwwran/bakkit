@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bakkit_core::{AccountId, ObjectId, SealedObject};
 use bakkit_protocol::{
-    CommitRequest, CommitResponse, Credential, EventsPage, Hex, Lease, LifecycleEvent,
+    CommitRequest, CommitResponse, Credential, DeviceList, EventsPage, Hex, Lease, LifecycleEvent,
     LifecycleStatus, MAX_OBJECT_BYTES, PlanRequest, PlanResponse, Scope, StoredObjectResponse,
     Usage, VersionRecord, VersionsPage,
 };
@@ -132,6 +132,11 @@ impl<'a> Connection<'a> {
 
     pub fn usage(&mut self) -> Result<Usage, FetchError> {
         self.get("usage")
+    }
+
+    /// The account's device keys, the revoked ones among them.
+    pub fn devices(&mut self) -> Result<DeviceList, FetchError> {
+        self.get("devices")
     }
 
     /// What is retained, pending and held, the deadlines and the policy.

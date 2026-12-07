@@ -83,6 +83,11 @@ that) unless it is run with `--empty-is-deleted`. `remove-version` and
 `close-account` remove nothing: they start the server's delay, `history` and
 `status` show when it ends, and `recall` and `cancel-closure` take them back
 until then ([ADR 0010](docs/adr/0010-history-and-protected-deletion.md)).
+`devices` lists the account's device keys with their versions in the
+history, `revoke-device` shuts one out, and `enroll` lets a machine back up
+into an account it did not claim, or again after its key was revoked. What
+to do when a device or the words are stolen is in
+[docs/deploy.md](docs/deploy.md).
 
 The background agent ([ADR 0011](docs/adr/0011-background-agent.md)) backs
 selected folders up as they change. It keeps the device's keys in a vault

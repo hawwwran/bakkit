@@ -179,6 +179,10 @@ the recovery words enrolls itself this way, without any old device.
 Revoking a device deletes its session tokens and open challenges in the same
 transaction. Other devices are not affected.
 
+The command line offers the list of device keys, enrollment and revocation
+(`bakkit devices`, `enroll`, `revoke-device`, M9). The desktop window
+enrolls, at setup and with "Recover access", and does not revoke yet.
+
 ## 7. Routes
 
 | Route | Authentication |
