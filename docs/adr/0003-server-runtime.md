@@ -36,8 +36,10 @@ Sodium and OpenSSL 1.1.1w.
   compatible" profile of plan section 12: no dependence on OpenSSL at all.
 - Server time comes from a `Clock` interface, so lifecycle tests can inject
   time. Client-supplied times never become server time.
-- Supported and tested: PHP 8.5, MariaDB 10.11 with InnoDB. Other versions are
-  not claimed until tested (gate G2).
+- Supported and tested: PHP 8.5 with SQLite 3.46.1 (the development image) and
+  3.53.1 (the owner's host), ADR 0015; MariaDB 10.11 with InnoDB until then.
+  Doctor accepts SQLite from 3.37 on. Other versions are not claimed until
+  tested (gate G2).
 
 ## Public surface so far
 

@@ -190,7 +190,7 @@ Every line must say `PASS`. What a `FAIL` means:
 | `php-version`, `ed25519-verification` | the host's PHP is too old, or its Sodium does not verify signatures | Bakkit cannot run on it; ask the host or move |
 | `request-body` | `post_max_size` is below one object | raise it in the hosting's PHP settings |
 | `private-code`, `private-storage` | the release or the storage lies inside the published directory, or the storage cannot be written | move them below the base and run `install.php` again |
-| `database`, `schema` | no connection, no InnoDB, or a schema of another release | see the database settings; for the schema, see "Upgrading" |
+| `database`, `schema` | the database or its directory cannot be opened (or PHP lacks PDO SQLite), SQLite is older than 3.37, it keeps no write-ahead log, the file lies in the published directory, or the schema is of another release | the permissions of `database/`; an older SQLite: ask the host or move; no write-ahead log: put the base on a local disk, not NFS; published: move it below the base and run `install.php` again; for the schema, see "Upgrading" |
 | `server-identity`, `accounts` | `config.php` and the database do not belong together, or an account is missing from `accounts` | put the right `config.php` back, or the account's entry |
 | `cron` | cron has not run for an hour | see that the cron job exists and run `cron.php` by hand, or call the cron address, to see its error |
 | `web-cron` | the cron address is not run by PHP, or its run failed | the nginx rules under "The web server", or the PHP log |
