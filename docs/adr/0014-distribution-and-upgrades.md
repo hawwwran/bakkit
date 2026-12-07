@@ -312,7 +312,9 @@ itself. A refusal changes nothing else: the program runs while it is open.
   written into `config.php` is applied by asking for the running release
   again; a release with a file that differs from its `SHA256SUMS` is not
   installed; an upgrade to a release with one more migration keeps every
-  version and restores equal.
+  version and restores equal. A claim reset and the list of accounts,
+  each asked for by uploading `admin-request`, are carried out once, and
+  the owner the reset shut out can no longer back up.
 - The Flatpak is built without network into a repository signed with a
   throwaway key, on both branches. The verifier installs both branches from
   that repository into its own installation, compares the permissions with
@@ -325,7 +327,8 @@ itself. A refusal changes nothing else: the program runs while it is open.
 
 ## Consequences
 
-- Shared hosting without a shell can install from the cron panel; a host
+- Shared hosting without a shell can install from the cron panel and
+  carry out the administrator's commands there; a host
   without `mod_rewrite` or `mod_headers` cannot serve Bakkit and is told
   so.
 - Two releases side by side need twice the space of the code, which is
