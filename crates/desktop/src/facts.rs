@@ -61,7 +61,10 @@ pub fn protected(status: &Status) -> bool {
 pub fn is_problem(issue: &Issue) -> bool {
     !matches!(
         issue.kind.as_str(),
-        issue::MISSED_VERSIONS | issue::VERSIONS_LEAVING | issue::WATCH_LIMIT
+        issue::MISSED_VERSIONS
+            | issue::VERSIONS_LEAVING
+            | issue::WATCH_LIMIT
+            | issue::SERVER_WENT_BACK
     )
 }
 
@@ -425,7 +428,9 @@ pub struct IssueLine {
 pub fn issue_line(lang: Lang, issue: &Issue) -> IssueLine {
     let problem = is_problem(issue);
     let (tone, icon) = match issue.kind.as_str() {
-        issue::QUOTA | issue::ERROR | issue::SPOOL_DAMAGED => (Tone::Bad, Icon::Problem),
+        issue::QUOTA | issue::ERROR | issue::SPOOL_DAMAGED | issue::SERVER_WENT_BACK => {
+            (Tone::Bad, Icon::Problem)
+        }
         _ if problem => (Tone::Attention, Icon::Warning),
         _ => (Tone::Neutral, Icon::Info),
     };

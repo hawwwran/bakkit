@@ -348,6 +348,11 @@ repository, at most 200 per page. When a repository has been purged its
 events are deleted, except the line that says so. An event points at a change; what counts
 is the state of the versions and of the account.
 
+`GET .../lifecycle` says how far the record goes: `last_commit_seq`, the
+last commit number the repository gave out, collected or not, and
+`last_event_id`, the newest event the list serves. A device that committed
+or read further knows the server went back (ADR 0011, section 10).
+
 ## 11. What the bytes are kept for
 
 `GET .../lifecycle` splits the account's `stored_bytes` four ways. Versions

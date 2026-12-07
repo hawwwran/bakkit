@@ -110,6 +110,7 @@ enum Subject {
     Error,
     NotEverything,
     MissedVersions,
+    ServerWentBack,
     PendingRemoval,
 }
 
@@ -124,6 +125,7 @@ impl Subject {
             Self::Error => "error",
             Self::NotEverything => "not-everything",
             Self::MissedVersions => "missed-versions",
+            Self::ServerWentBack => "server-went-back",
             Self::PendingRemoval => "pending-removal",
         }
     }
@@ -137,6 +139,7 @@ impl Subject {
             | Self::Closure
             | Self::Corruption
             | Self::MissedVersions
+            | Self::ServerWentBack
             | Self::PendingRemoval => 0,
             Self::Locked | Self::Quota | Self::Error => 30,
             Self::NotEverything => 600,
@@ -147,8 +150,22 @@ impl Subject {
     const fn important(self) -> bool {
         matches!(
             self,
-            Self::AccessRevoked | Self::Closure | Self::Corruption | Self::Quota | Self::Error
+            Self::AccessRevoked
+                | Self::Closure
+                | Self::Corruption
+                | Self::Quota
+                | Self::Error
+                | Self::ServerWentBack
         )
+    }
+
+    /// The issue a notice about one tells of.
+    const fn issue(self) -> Option<&'static str> {
+        match self {
+            Self::MissedVersions => Some(issue::MISSED_VERSIONS),
+            Self::ServerWentBack => Some(issue::SERVER_WENT_BACK),
+            _ => None,
+        }
     }
 }
 
@@ -190,12 +207,14 @@ fn subjects(status: &Status) -> Vec<Subject> {
     if incomplete && of_state.is_none() && status.state != AgentState::InitialSetup {
         subjects.push(Subject::NotEverything);
     }
-    if status
-        .issues
-        .iter()
-        .any(|issue| issue.kind == issue::MISSED_VERSIONS)
-    {
-        subjects.push(Subject::MissedVersions);
+    for told in [Subject::MissedVersions, Subject::ServerWentBack] {
+        if status
+            .issues
+            .iter()
+            .any(|issue| Some(issue.kind.as_str()) == told.issue())
+        {
+            subjects.push(told);
+        }
     }
     // The versions go with the account: the closure's notice says it.
     if status.pending_versions > 0 && status.state != AgentState::ClosurePending {
@@ -208,14 +227,17 @@ fn notice(lang: Lang, clock: &Clock, status: &Status, subject: Subject) -> Notic
     let headline = facts::headline(lang, clock, status);
     let first_line = |headline: &facts::Headline| headline.lines.first().cloned();
     let (title, body) = match subject {
-        Subject::MissedVersions => (
-            text::issue_title(lang, issue::MISSED_VERSIONS).to_owned(),
-            status
-                .issues
-                .iter()
-                .find(|issue| issue.kind == issue::MISSED_VERSIONS)
-                .map(|issue| issue.detail.clone()),
-        ),
+        Subject::MissedVersions | Subject::ServerWentBack => {
+            let kind = subject.issue().expect("a subject that tells of an issue");
+            (
+                text::issue_title(lang, kind).to_owned(),
+                status
+                    .issues
+                    .iter()
+                    .find(|issue| issue.kind == kind)
+                    .map(|issue| issue.detail.clone()),
+            )
+        }
         // Routine retention and a removal somebody asked for look the
         // same from here: one notice for all of them, with the time.
         Subject::PendingRemoval => (
@@ -744,6 +766,29 @@ mod tests {
         assert_eq!(
             watch.observe(Lang::Cs, &at(4001), &idle()),
             [Word::Withdraw("missed-versions".to_owned())]
+        );
+    }
+
+    /// Threat model, section 5: a server that went back is told at once,
+    /// as something that took backups away.
+    #[test]
+    fn a_server_that_went_back_is_told_at_once() {
+        let mut watch = Watch::default();
+        let went_back = with_issue(issue::SERVER_WENT_BACK);
+        let words = watch.observe(Lang::En, &at(0), &went_back);
+        let [Word::Show(notice)] = words.as_slice() else {
+            panic!("{words:?}");
+        };
+        assert_eq!(notice.id, "server-went-back");
+        assert_eq!(
+            notice.title,
+            text::issue_title(Lang::En, issue::SERVER_WENT_BACK)
+        );
+        assert_eq!(notice.body, "what the agent said");
+        assert!(notice.important);
+        assert_eq!(
+            watch.observe(Lang::En, &at(1), &idle()),
+            [Word::Withdraw("server-went-back".to_owned())]
         );
     }
 

@@ -115,6 +115,8 @@ fn lifecycle() -> LifecycleStatus {
             quota_bytes: 100_000_000_000,
         },
         removal_suspended: false,
+        last_commit_seq: Some(9_310),
+        last_event_id: Some(40),
     }
 }
 

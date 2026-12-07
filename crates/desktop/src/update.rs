@@ -1047,6 +1047,8 @@ mod tests {
                 quota_bytes: 100_000,
             },
             removal_suspended: false,
+            last_commit_seq: Some(3),
+            last_event_id: Some(0),
         }
     }
 

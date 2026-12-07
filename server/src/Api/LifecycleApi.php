@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Bakkit\Server\Api;
 
 use Bakkit\Server\Account\AccountState;
+use Bakkit\Server\Account\Repositories;
 use Bakkit\Server\Account\Session;
 use Bakkit\Server\ApiError;
 use Bakkit\Server\Clock;
@@ -44,6 +45,7 @@ final class LifecycleApi
         private readonly Footprint $footprint,
         private readonly Usage $usage,
         private readonly ClockGuard $clockGuard,
+        private readonly Repositories $repositories,
     ) {
     }
 
@@ -78,6 +80,9 @@ final class LifecycleApi
                 'quota_bytes' => $this->quotaBytes[$account->handle] ?? 0,
             ],
             'removal_suspended' => $this->clockGuard->suspended() !== null,
+            // How far the record goes: a device that has seen further knows the server went back.
+            'last_commit_seq' => $this->repositories->lastCommitNumber($repositoryId),
+            'last_event_id' => $this->events->lastId($account->accountId, $account->repositoryId),
         ]);
     }
 

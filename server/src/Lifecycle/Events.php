@@ -60,6 +60,17 @@ final class Events
         return $select->fetchAll();
     }
 
+    /** The newest event `page` serves, or 0 when there is none. */
+    public function lastId(string $accountId, ?string $repositoryId): int
+    {
+        $select = $this->pdo->prepare(
+            'SELECT MAX(event_id) FROM lifecycle_events
+              WHERE account_id = ? AND (repository_id IS NULL OR repository_id IS ?)'
+        );
+        $select->execute([$accountId, $repositoryId]);
+        return (int) $select->fetchColumn();
+    }
+
     /** Events that belong to no repository and would be served to whoever owns the account next. */
     public function deleteForAccountAlone(string $accountId): void
     {

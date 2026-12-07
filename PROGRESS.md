@@ -580,6 +580,13 @@ The command-line check of M3 claims another alias with a directory in use
 and has a directory from before the rule tied by its next backup that the
 server takes.
 
+Also after that run, at the owner's word (threat model, open question 1):
+the lifecycle status says how far the server's record goes, and the agent
+reports a server that went back (`server-went-back`, a notification too)
+and backs up again what it lost. It compares on every lifecycle check and
+on every commit, whose numbers a server that went back gives out again.
+Two unit tests and a live one (`agent_flows`, now 13) cover it.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not
@@ -593,9 +600,9 @@ Open for the owner:
 
 - M9-SOAK: judge `agent.csv` and `server.csv` in `target/soak/2026-12-07`
   once the run ends on 2026-12-08.
-- The threat model's eight open questions, two of them with a proposal
-  (a rollback check on connecting; admin requests through the cron address
-  on a host without a shell).
+- The threat model's open questions; the first is decided and done, and
+  the sixth has a proposal (admin requests through the cron address on a
+  host without a shell).
 - `pin-project-lite` 0.2.17 is held by an exception until 2026-12-16; from
   then the dependency check fails until 0.2.19 replaces it.
 - The manual checks of M0 and M5 to M8, as before.

@@ -84,6 +84,7 @@ pub mod issue {
     pub const MISSED_VERSIONS: &str = "missed-versions";
     pub const SPOOL_DAMAGED: &str = "spool-damaged";
     pub const VERSIONS_LEAVING: &str = "versions-leaving";
+    pub const SERVER_WENT_BACK: &str = "server-went-back";
     pub const QUOTA: &str = "quota";
     pub const WATCH_LIMIT: &str = "watch-limit";
     pub const ERROR: &str = "error";
@@ -585,6 +586,9 @@ impl Engine {
             return Ok(());
         }
         let (committed, _) = batch.commit(connection).map_err(trouble_of)?;
+        if let Some(first) = committed.first() {
+            self.check_commit_numbers(first.commit_seq, now)?;
+        }
         let pending = std::mem::take(pending);
         debug_assert_eq!(pending.len(), committed.len());
         let orphans = self.record_commit(&pending, &committed, now)?;
@@ -908,6 +912,9 @@ impl Engine {
             Ok(status) => status,
             Err(error) => return Ok(Some(Trouble::of(error))),
         };
+        if let (Some(commit), Some(event)) = (status.last_commit_seq, status.last_event_id) {
+            self.check_server_record(commit, event, now)?;
+        }
         let last_seen = self.state.integer("last_event_id")?.unwrap_or(0) as u64;
         let events = match connection.events_after(last_seen) {
             Ok(events) => events,
@@ -947,6 +954,62 @@ impl Engine {
                 .state_issue(issue::VERSIONS_LEAVING, "", &detail, now)?;
         }
         Ok(None)
+    }
+
+    /// Compares how far the server's record goes with what this device
+    /// committed and read (threat model, section 5).
+    fn check_server_record(&mut self, commit: u64, event: u64, now: i64) -> Result<(), StateError> {
+        let own_commit = self.state.integer("last_commit_seq")?.unwrap_or(0) as u64;
+        let own_event = self.state.integer("last_event_id")?.unwrap_or(0) as u64;
+        if commit >= own_commit && event >= own_event {
+            return Ok(());
+        }
+        // Later events are read from where the server is now, and none
+        // that this device has not read yet is passed over.
+        self.state
+            .set_integer("last_event_id", event.min(own_event) as i64)?;
+        let what = format!(
+            "the server's record ends at commit {commit} and event {event}; this device had \
+             seen commit {own_commit} and event {own_event}"
+        );
+        self.server_went_back(commit.min(own_commit), &what, now)
+    }
+
+    /// A commit number this device had before comes again only from a
+    /// server that went back. Checked before the new versions are recorded,
+    /// which would otherwise share their numbers with records of versions
+    /// the server lost.
+    fn check_commit_numbers(&mut self, first: u64, now: i64) -> Result<(), StateError> {
+        let own = self.state.integer("last_commit_seq")?.unwrap_or(0) as u64;
+        if first > own {
+            return Ok(());
+        }
+        let what = format!("the server gave out commit {first} again; this device had made {own}");
+        // How far the server's events go is not known here: they are read
+        // again from the first, which also keeps the next lifecycle check
+        // from taking the same rollback for another one.
+        self.state.set_integer("last_event_id", 0)?;
+        self.server_went_back(first.saturating_sub(1), &what, now)
+    }
+
+    /// The server went back, to a copy of itself or by losing its latest
+    /// writes, and gives the numbers after `kept` out again. No current
+    /// record may keep one of them: the files they were for are backed up
+    /// anew, as those of stale records are already.
+    fn server_went_back(&mut self, kept: u64, what: &str, now: i64) -> Result<(), StateError> {
+        let lost = self
+            .state
+            .mark_stale_unless(&|commit_seq| commit_seq <= kept)?;
+        for (root_id, path) in &lost {
+            self.state.mark_dirty(*root_id, path, now, 0, 0)?;
+        }
+        self.state.set_integer("last_commit_seq", kept as i64)?;
+        let detail = match lost.len() {
+            0 => what.to_owned(),
+            1 => format!("{what}; 1 file is backed up again"),
+            files => format!("{what}; {files} files are backed up again"),
+        };
+        self.state.raise(issue::SERVER_WENT_BACK, "", &detail, now)
     }
 
     /// Marks the records whose version is leaving the server and queues
@@ -1216,6 +1279,125 @@ mod tests {
                 .map(|(path, record)| (path, record.content))
                 .collect()
         }
+    }
+
+    /// Records of `kept.txt` at commit 3 and `lost.txt` at commit 5, the
+    /// last this device made.
+    fn two_commits(offline: &mut Offline) -> RootRecord {
+        let root = offline.root("selected");
+        for (path, commit_seq) in [("kept.txt", 3), ("lost.txt", 5)] {
+            let record = FileRecord {
+                file_id: FileId::from_bytes([commit_seq as u8; 16]),
+                content: RecordedContent::File {
+                    size: 1,
+                    sha256: [0; 32],
+                },
+                mode: 0o644,
+                mtime_ns: 1,
+                commit_seq,
+                stale: false,
+            };
+            offline
+                .engine
+                .state
+                .put_file(root.root_id, path, &record)
+                .unwrap();
+        }
+        offline
+            .engine
+            .state
+            .set_integer("last_commit_seq", 5)
+            .unwrap();
+        root
+    }
+
+    fn stale(offline: &Offline, root: &RootRecord, path: &str) -> bool {
+        let record = offline.engine.state.file(root.root_id, path).unwrap();
+        record.unwrap().stale
+    }
+
+    /// Threat model, section 5: a commit number this device had before
+    /// comes again only from a server that went back.
+    #[test]
+    fn a_commit_number_given_again_queues_what_the_server_lost() {
+        let mut offline = Offline::new("given-again");
+        let root = two_commits(&mut offline);
+        let queued = offline.engine.state.count_dirty().unwrap();
+
+        offline.engine.check_commit_numbers(6, 100).unwrap();
+        assert!(offline.engine.state.issues().unwrap().is_empty());
+
+        offline.engine.check_commit_numbers(4, 100).unwrap();
+        assert!(!stale(&offline, &root, "kept.txt"));
+        assert!(stale(&offline, &root, "lost.txt"));
+        assert_eq!(offline.engine.state.count_dirty().unwrap(), queued + 1);
+        assert_eq!(
+            offline.engine.state.integer("last_commit_seq").unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            offline.engine.state.integer("last_event_id").unwrap(),
+            Some(0)
+        );
+        let issues = offline.engine.state.issues().unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].kind, issue::SERVER_WENT_BACK);
+        assert_eq!(
+            issues[0].detail,
+            "the server gave out commit 4 again; this device had made 5; 1 file is backed up again"
+        );
+    }
+
+    /// Threat model, section 5: a server whose record ends before what this
+    /// device committed or read went back.
+    #[test]
+    fn a_server_record_behind_this_device_queues_what_the_server_lost() {
+        let mut offline = Offline::new("behind");
+        let root = two_commits(&mut offline);
+        offline
+            .engine
+            .state
+            .set_integer("last_event_id", 9)
+            .unwrap();
+
+        offline.engine.check_server_record(5, 9, 100).unwrap();
+        offline.engine.check_server_record(8, 12, 100).unwrap();
+        assert!(offline.engine.state.issues().unwrap().is_empty());
+
+        // Only the events went back: nothing is lost that this device made.
+        offline.engine.check_server_record(5, 7, 100).unwrap();
+        assert!(!stale(&offline, &root, "lost.txt"));
+        assert_eq!(
+            offline.engine.state.integer("last_event_id").unwrap(),
+            Some(7)
+        );
+        assert_eq!(
+            offline.engine.state.issues().unwrap()[0].detail,
+            "the server's record ends at commit 5 and event 7; this device had seen commit 5 \
+             and event 9"
+        );
+
+        // Events this device has not read yet are read, however far the
+        // server's go.
+        offline.engine.check_server_record(4, 20, 200).unwrap();
+        assert_eq!(
+            offline.engine.state.integer("last_event_id").unwrap(),
+            Some(7)
+        );
+        assert!(!stale(&offline, &root, "kept.txt"));
+        assert!(stale(&offline, &root, "lost.txt"));
+        assert_eq!(
+            offline.engine.state.integer("last_commit_seq").unwrap(),
+            Some(4)
+        );
+        let issues = offline.engine.state.issues().unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].count, 2);
+        assert_eq!(
+            issues[0].detail,
+            "the server's record ends at commit 4 and event 20; this device had seen commit 5 \
+             and event 7; 1 file is backed up again"
+        );
     }
 
     #[test]

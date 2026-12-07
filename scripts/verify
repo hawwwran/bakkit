@@ -498,15 +498,15 @@ check_storage_flows() {
 
 # M5: the background agent with real folders, the kernel's change
 # notifications and the live server (F01 to F04, F06, C10, closure, a
-# removed version, quota, a damaged spool). The count is checked like the
-# one above.
+# removed version, quota, a damaged spool, a server that went back). The
+# count is checked like the one above.
 check_agent_flows() {
     local output
     output="$(BAKKIT_TEST_SERVER="$BASE" \
         cargo test --locked -j 2 -p bakkit-agent --test agent_flows -- --ignored 2>&1)" \
         || { echo "$output"; return 1; }
     echo "$output" | tee -a "$LIVE_RESULTS"
-    grep -q 'test result: ok. 12 passed; 0 failed' <<<"$output"
+    grep -q 'test result: ok. 13 passed; 0 failed' <<<"$output"
 }
 
 # A session bus with nothing on it but the check: no service directory, so

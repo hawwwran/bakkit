@@ -84,6 +84,13 @@ pub struct LifecycleStatus {
     /// The server's clock jumped and its administrator has not confirmed
     /// it yet: nothing is removed, and deadlines pass without effect.
     pub removal_suspended: bool,
+    /// How far the server's record goes: the last commit number it gave
+    /// out and the newest event it serves. `None` from a server older than
+    /// the fields.
+    #[serde(default)]
+    pub last_commit_seq: Option<u64>,
+    #[serde(default)]
+    pub last_event_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -195,6 +202,29 @@ mod tests {
         assert_eq!(status.closure.unwrap().eligible_at, 1_769_817_600);
         assert_eq!(status.versions.next_eligible_at, Some(1_769_000_000));
         assert_eq!(status.bytes.other_bytes, 40);
+        assert_eq!((status.last_commit_seq, status.last_event_id), (None, None));
+    }
+
+    #[test]
+    fn a_status_says_how_far_the_record_goes() {
+        let status: LifecycleStatus = serde_json::from_value(json!({
+            "account_state": "active", "generation": 0, "server_time": 1_767_225_600,
+            "policy": {"deletion_protection_days": 30, "retention": {
+                "enabled": true, "versions_per_window": 10, "window_seconds": 86400, "horizon_days": 30,
+            }},
+            "closure": null,
+            "versions": {"retained": 3, "pending": 0, "held": 0, "purging": 0, "next_eligible_at": null},
+            "bytes": {
+                "retained_bytes": 10, "held_bytes": 0, "pending_bytes": 0, "other_bytes": 0,
+                "stored_bytes": 10, "reserved_bytes": 0, "quota_bytes": 0,
+            },
+            "removal_suspended": false, "last_commit_seq": 7, "last_event_id": 12,
+        }))
+        .unwrap();
+        assert_eq!(
+            (status.last_commit_seq, status.last_event_id),
+            (Some(7), Some(12))
+        );
     }
 
     /// What a client prints is the word the server sent.

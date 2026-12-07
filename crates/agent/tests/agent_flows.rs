@@ -1082,6 +1082,73 @@ fn a_captured_version_that_was_damaged_on_the_device_is_not_sent() {
     assert_eq!(station.status().state, AgentState::IdleProtected);
 }
 
+/// Threat model, section 5: a server put back from a copy of itself is
+/// told, and what it lost is backed up again.
+#[test]
+#[ignore = "needs the development stack"]
+fn a_server_that_went_back_is_told_and_what_it_lost_is_backed_up_again() {
+    let mut station = Station::claim("agent-rollback");
+    let root = station.root("notes");
+    write(&root.join("kept.txt"), b"kept", 30);
+    write(&root.join("lost.txt"), b"lost", 30);
+    station.settle();
+    let commits_of = |station: &Station, path: &str| -> Vec<u64> {
+        station
+            .catalog()
+            .versions()
+            .iter()
+            .filter(|version| {
+                matches!(&version.change, Change::Content { manifest, .. }
+                    if manifest.relative_path == path)
+            })
+            .map(|version| version.commit_seq)
+            .collect()
+    };
+    let kept = commits_of(&station, "kept.txt");
+    let lost = commits_of(&station, "lost.txt");
+    assert_eq!((kept.len(), lost.len()), (1, 1));
+
+    // What the device sees of a server put back from a copy: it made a
+    // version of lost.txt and read events the server does not have.
+    station.shut_down();
+    let ahead = (kept[0].max(lost[0]) + 5) as i64;
+    let database = rusqlite::Connection::open(station.directory.path().join("agent.db")).unwrap();
+    database
+        .execute(
+            "UPDATE files SET commit_seq = ?1 WHERE relative_path = 'lost.txt'",
+            [ahead],
+        )
+        .unwrap();
+    for (key, value) in [("last_commit_seq", ahead), ("last_event_id", 1_000_000)] {
+        database
+            .execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                (key, value.to_string()),
+            )
+            .unwrap();
+    }
+    drop(database);
+    station.restart(unlocked());
+    station.settle();
+
+    let told = station.issue("server-went-back").unwrap();
+    assert!(
+        told.starts_with("the server's record ends at commit ")
+            && told.ends_with("; 1 file is backed up again"),
+        "{told}"
+    );
+    assert_eq!(commits_of(&station, "kept.txt"), kept);
+    let again = commits_of(&station, "lost.txt");
+    assert_eq!(again.len(), 2, "lost.txt is backed up again");
+    assert_eq!(station.status().last_commit_seq, again.last().copied());
+    assert_eq!(station.status().state, AgentState::IdleProtected);
+
+    // Told once: the next look at the server finds it level with the device.
+    station.agent.dismiss("server-went-back").unwrap();
+    station.pass(timing().lifecycle_every + 1);
+    assert_eq!(station.issue("server-went-back"), None);
+}
+
 /// The agent as the window has it: on a thread of its own, in real time.
 #[test]
 #[ignore = "needs the development stack"]

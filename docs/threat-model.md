@@ -654,9 +654,16 @@ version it last committed, and the ID of the last event it read (ADR 0011
 events, the agent reads the version list and backs up again every file whose
 recorded version is no longer retained or held (ADR 0011 §10,
 `versions_changed`). That repairs a lost or rolled-back version of a file
-the device still has. The agent does not report a rollback as such, and it
-looks only after the server reports events newer than the last one it saw
-(open question 1).
+the device still has. The lifecycle status also says how far the server's
+record goes; when it ends before the commit or the event this device last
+made or read, or a commit is given a number the device had before, the
+agent reports that the server went back (`server-went-back`) and backs up
+again every file whose recorded version has a number after the server's
+last (ADR 0011 §10). A deletion the server lost is not sent again, so a
+restore brings that file back. The device cannot see a rollback to a point
+after its own last commit and event, one that another device's commits
+carried past them before it looked, history of other devices it never
+read, or a server that states a record it does not have.
 
 A fresh recovery client, in a browser or on a new device, has no external
 checkpoint. It cannot prove that the server's list is complete or current
@@ -722,12 +729,11 @@ that the list is the whole history.
 
 ## Open questions
 
-1. **Rollback detection.** Plan §2.2 says local last-seen checkpoints detect
-   some rollback. The agent repairs files whose version left the server's
-   list, but only after newer events, and reports no rollback
-   (`crates/agent/src/agent/engine.rs`). Should a device compare the
-   server's highest commit number or event ID with its own record and report
-   a server that went back?
+1. **Rollback detection.** Decided by the owner on 2026-12-07: a device
+   compares the server's last commit number and newest event with its own
+   record and reports a server that went back (section 5). What remains
+   open is what plan §2.2 already says: a fresh client has no checkpoint,
+   and a server that lies about how far its record goes is not caught.
 2. **Commit signatures.** The server keeps each commit's signature and
    does not serve it (`crates/protocol/src/storage.rs`). The content and the
    reference digest do not need it (section 5), but without it a reader

@@ -538,6 +538,10 @@ pub fn issue_title(lang: Lang, kind: &str) -> &'static str {
             "Versions are waiting to be removed",
             "Verze čekají na odstranění",
         ),
+        issue::SERVER_WENT_BACK => lang.pick(
+            "The server went back to an earlier state",
+            "Server se vrátil do dřívějšího stavu",
+        ),
         issue::QUOTA => quota_blocked(lang),
         issue::WATCH_LIMIT => lang.pick(
             "Not every folder can be watched",

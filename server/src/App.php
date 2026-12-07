@@ -192,6 +192,7 @@ final class App
             $storage->footprint,
             $storage->usage,
             $storage->clockGuard,
+            $this->services()->repositories,
         );
     }
 

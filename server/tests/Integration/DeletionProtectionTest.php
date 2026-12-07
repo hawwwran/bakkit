@@ -73,9 +73,16 @@ final class DeletionProtectionTest extends LifecycleTestCase
         $this->cron();
         self::assertSame([1], array_column($this->listed(), 'commit_seq'));
 
+        // The status still names it: a device that made it does not take
+        // the server for one that went back.
+        $status = $this->lifecycle();
+        self::assertSame(2, $status['last_commit_seq']);
+        self::assertSame(max(array_column($this->events(), 'event_id')), $status['last_event_id']);
+
         // A client that has read up to 2 asks for what comes after 2.
         $this->change(random_bytes(16));
         self::assertSame([1, 3], array_column($this->listed(), 'commit_seq'));
+        self::assertSame(3, $this->lifecycle()['last_commit_seq']);
     }
 
     public function testD02VersionsRetentionPrunesStayRecoverableForTheDelay(): void

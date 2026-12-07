@@ -327,6 +327,18 @@ account's lifecycle status and the events after the last one it has seen
 record whose version is no longer retained or held is marked stale, so the
 file is backed up again while it exists (ADR 0010, section 13).
 
+The status also says how far the server's record goes (ADR 0010, section
+10). When its last commit number or its newest event is below the last this
+device committed or read, or a commit is given a number this device had
+before, the server went back: to a copy of itself, or by losing its latest
+writes. The agent says so (`server-went-back`, until it is dismissed),
+backs up again every file whose recorded version has a number after the
+server's last, since the server gives those numbers out again, and reads
+later events from where the server's record or its own ends, whichever is
+earlier; after a commit, from the first. A deletion the server lost is not
+sent again: the agent keeps no record of a file it deleted. A server older
+than the fields is not checked.
+
 When the account's closure is pending the agent stops writing: the server
 would refuse, and the device's key is revoked (ADR 0010, section 6). It
 keeps asking, without a device session, what state the account is in.

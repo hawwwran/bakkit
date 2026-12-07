@@ -32,6 +32,7 @@ return [
         ['handle' => 'agent_overflow', 'alias' => 'agent-overflow'],
         ['handle' => 'agent_mount', 'alias' => 'agent-mount'],
         ['handle' => 'agent_offline', 'alias' => 'agent-offline'],
+        ['handle' => 'agent_rollback', 'alias' => 'agent-rollback'],
         ['handle' => 'agent_closure', 'alias' => 'agent-closure'],
         ['handle' => 'agent_keyring', 'alias' => 'agent-keyring'],
         ['handle' => 'agent_removal', 'alias' => 'agent-removal'],

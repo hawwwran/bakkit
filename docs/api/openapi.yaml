@@ -1131,7 +1131,7 @@ components:
           description: Counts every schedule, recall and release of the version.
     LifecycleStatus:
       type: object
-      required: [account_state, generation, server_time, policy, closure, versions, bytes, removal_suspended]
+      required: [account_state, generation, server_time, policy, closure, versions, bytes, removal_suspended, last_commit_seq, last_event_id]
       properties:
         account_state: { $ref: "#/components/schemas/AccountState" }
         generation: { type: integer, minimum: 0 }
@@ -1196,6 +1196,19 @@ components:
           description: >
             The server's clock jumped and its administrator has not confirmed
             it: nothing is removed, and deadlines pass without effect.
+        last_commit_seq:
+          type: integer
+          minimum: 0
+          description: >
+            The last commit number the repository gave out, whether its
+            version still exists or not. Lower than one a device committed,
+            the server went back.
+        last_event_id:
+          type: integer
+          minimum: 0
+          description: >
+            The newest event the event list serves, 0 when there is none.
+            Lower than one a device read, the server went back.
     LifecycleEvent:
       type: object
       required: [event_id, kind, reason, version_id, version_count, eligible_at, created_at]

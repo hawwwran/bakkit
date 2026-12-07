@@ -55,6 +55,14 @@ final class Repositories
         )->execute([$this->now(), $delayDays, $eligibleAt, $repositoryId]);
     }
 
+    /** The last commit number given out, collected or not. */
+    public function lastCommitNumber(string $repositoryId): int
+    {
+        $select = $this->pdo->prepare('SELECT last_commit_seq FROM repositories WHERE repository_id = ?');
+        $select->execute([$repositoryId]);
+        return (int) $select->fetchColumn();
+    }
+
     /**
      * The next `$count` commit numbers of the repository, for a caller that
      * holds the account's lock. They are counted here and not read off
@@ -65,9 +73,7 @@ final class Repositories
      */
     public function takeCommitNumbers(string $repositoryId, int $count): int
     {
-        $select = $this->pdo->prepare('SELECT last_commit_seq FROM repositories WHERE repository_id = ?');
-        $select->execute([$repositoryId]);
-        $last = (int) $select->fetchColumn();
+        $last = $this->lastCommitNumber($repositoryId);
         $this->pdo->prepare('UPDATE repositories SET last_commit_seq = ? WHERE repository_id = ?')
             ->execute([$last + $count, $repositoryId]);
         return $last + 1;
