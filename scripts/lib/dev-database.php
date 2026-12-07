@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 /*
- * The development stack's database for scripts/verify and
- * scripts/browser-flows, read through the PHP container on standard input:
+ * The development stack's database for scripts/verify and the checks that
+ * use scripts/lib/dev-stack.mjs, read through the PHP container on
+ * standard input:
  *
  *   php -- query 'SELECT ...'   tab-separated rows, no header
  *   php -- dump                 every row of every table, every value as hex

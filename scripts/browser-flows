@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 
 import { Browser } from "./lib/chrome.mjs";
 import { MIB, client, ensure, hashesBelow, log, run, same, sha256, sha256Of, write, writeLarge } from "./lib/checks.mjs";
+import { devStack } from "./lib/dev-stack.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -50,23 +51,7 @@ function usage() {
 
 // The server, from outside the browser
 
-async function compose(...args) {
-  const { stdout } = await run("docker", ["compose", "-p", options.project, "-f", join(ROOT, "dev/compose.yaml"), ...args], {
-    maxBuffer: 64 * MIB,
-  });
-  return stdout;
-}
-
-async function sql(query) {
-  const script = await readFile(join(ROOT, "scripts/lib/dev-database.php"));
-  const running = run("docker", ["compose", "-p", options.project, "-f", join(ROOT, "dev/compose.yaml"), "exec", "-T", "php", "php", "--", "query", query]);
-  running.child.stdin.end(script);
-  return (await running).stdout.trim();
-}
-
-async function inStorage(script) {
-  return (await compose("exec", "-T", "php", "sh", "-c", script)).trim();
-}
+const { sql, inStorage, resetClaim } = devStack(options.project);
 
 async function claim(alias) {
   const directory = join(options.work, alias);
@@ -76,9 +61,7 @@ async function claim(alias) {
   await mkdir(account.source, { recursive: true });
   // A check that is run again on the same stack starts from an unclaimed account.
   const { state } = await (await fetch(`${options.base}/api/v1/accounts?alias=${alias}`)).json();
-  if (state !== "unclaimed") {
-    await compose("exec", "-T", "-w", "/srv/bakkit/server", "php", "php", "bin/admin.php", "reset-claim", alias.replaceAll("-", "_"), "--yes");
-  }
+  if (state !== "unclaimed") await resetClaim(alias);
   const claimed = await bakkit(account, "claim", [options.base], { withState: true });
   account.words = claimed.out.trim();
   same(account.words.split(/\s+/).length, 24, "recovery words of the claim");

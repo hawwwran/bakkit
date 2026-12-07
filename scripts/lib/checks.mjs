@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * What the checks of scripts/browser-flows and scripts/hosting-checks share:
+ * What the checks of scripts/browser-flows, scripts/hosting-checks and scripts/stress share:
  * assertions, synthetic files and their hashes, and the command line client
  * as a user runs it, with the recovery words on its input and nothing of the
  * user's in its environment.

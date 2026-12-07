@@ -998,17 +998,21 @@ check_nothing_left_early() {
 
 # After all the live traffic, with the reconciler running every two seconds
 # beside it: one file per stored object, the totals equal to the sum of the
-# charges, nothing reserved and nothing left in staging.
+# charges, nothing reserved and nothing left in staging. An object the
+# reconciler found missing has no file and keeps its charge on record; only
+# the account whose objects the M7 check deletes on purpose may have one.
 check_storage_accounting() {
     sleep 3
-    local objects server accounts files staged
-    objects="$(sql "SELECT COUNT(*) || ' ' || COALESCE(SUM(size + 256), 0) FROM objects WHERE state = 'stored'")" || return 1
+    local objects server accounts files staged lost
+    objects="$(sql "SELECT COUNT(*) FILTER (WHERE state = 'stored') || ' ' || COALESCE(SUM(size + 256), 0) FROM objects WHERE state IN ('stored', 'missing')")" || return 1
     server="$(sql "SELECT stored_bytes || ' ' || reserved_bytes FROM storage_usage WHERE subject = CAST(zeroblob(16) AS TEXT)")" || return 1
     accounts="$(sql "SELECT COALESCE(SUM(stored_bytes), 0) || ' ' || COALESCE(SUM(reserved_bytes), 0) FROM storage_usage WHERE subject <> CAST(zeroblob(16) AS TEXT)")" || return 1
     files="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/objects -type f | wc -l')" || return 1
     staged="$(compose exec -T php sh -c 'find /var/lib/bakkit/storage/staging -type f 2>/dev/null | wc -l')" || return 1
-    echo "objects (count, charge): $objects; server (stored, reserved): $server; accounts: $accounts; files: $files; staged: $staged"
-    [[ "${objects%% *}" -gt 0 && "${objects%% *}" == "$files" && "$staged" == 0 \
+    lost="$(sql "SELECT COUNT(*) FROM objects WHERE state = 'missing' AND repository_id NOT IN
+        (SELECT repository_id FROM accounts WHERE alias = 'web-broken' AND repository_id IS NOT NULL)")" || return 1
+    echo "objects (count, charge): $objects; server (stored, reserved): $server; accounts: $accounts; files: $files; staged: $staged; missing unexpectedly: $lost"
+    [[ "${objects%% *}" -gt 0 && "${objects%% *}" == "$files" && "$staged" == 0 && "$lost" == 0 \
         && "$server" == "${objects##* } 0" && "$accounts" == "$server" ]]
 }
 
@@ -1054,6 +1058,12 @@ for problem in problems:
     print(f"not as ADR 0014 says: {problem}")
 sys.exit(1 if problems else 0)
 PY
+}
+
+# M9: several accounts at once, each from two folders side by side, while
+# they are read, restored and changed; cron runs every two seconds beside.
+check_stress() {
+    scripts/stress --base "$BASE" --bakkit "$ROOT/target/debug/bakkit" --work "$STACK_DIR/stress" --project "$PROJECT"
 }
 
 # The SBOM of each artifact is valid CycloneDX as far as Bakkit uses it,
@@ -1391,6 +1401,9 @@ fi
 if [[ "$LEVEL" -ge 9 ]]; then
     step "M9 licenses: every crate shipped is allowed with the AGPL; THIRD_PARTY_NOTICES is current" python3 -I scripts/sbom check
     step "M9 SBOMs of the Flatpak and the server ZIP: every crate with its license and hash, as the notices list them" check_sboms
+    step "M9 concurrency stress: accounts backed up from two folders at once while read, restored and changed; each restores whole" check_stress
+    step "M9 storage accounting matches the files after the stress" check_storage_accounting
+    step "M9 nothing left the server before its deadline" check_nothing_left_early
     step "M9 drills: a removal recalled, a stolen device shut out, a lost computer replaced by the words, damage on the server found" check_browser_flows drills
     step "M9 required acceptance tests ran and passed" check_required_tests M9
 fi

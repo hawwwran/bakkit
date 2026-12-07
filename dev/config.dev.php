@@ -55,6 +55,10 @@ return [
         ['handle' => 'web_stream', 'alias' => 'web-stream'],
         ['handle' => 'web_large', 'alias' => 'web-large', 'quota_bytes' => 6 << 30],
         ['handle' => 'drill', 'alias' => 'drill'],
+        // scripts/stress, its default of three accounts.
+        ['handle' => 'stress_1', 'alias' => 'stress-1'],
+        ['handle' => 'stress_2', 'alias' => 'stress-2'],
+        ['handle' => 'stress_3', 'alias' => 'stress-3'],
         ['handle' => 'desk', 'alias' => 'desk'],
     ],
     // The verifier and the client tests send bursts from one address.
