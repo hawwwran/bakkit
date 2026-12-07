@@ -183,6 +183,15 @@ The command line offers the list of device keys, enrollment and revocation
 (`bakkit devices`, `enroll`, `revoke-device`, M9). The desktop window
 enrolls, at setup and with "Recover access", and does not revoke yet.
 
+A device key serves one account. The state directory of the command line,
+like the agent's (ADR 0011), names the server and the account it belongs
+to, and a claim, an enrollment or a backup of another account with it is
+refused: a key enrolled in two accounts would outlive its revocation in
+either. A directory from before this rule takes the account that next
+takes its key. `enroll` in such a directory goes ahead only when its key is
+active in the account: one revoked there may still be another account's,
+so a new device key needs another state directory.
+
 ## 7. Routes
 
 | Route | Authentication |

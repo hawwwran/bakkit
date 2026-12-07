@@ -85,7 +85,10 @@ that) unless it is run with `--empty-is-deleted`. `remove-version` and
 until then ([ADR 0010](docs/adr/0010-history-and-protected-deletion.md)).
 `devices` lists the account's device keys with their versions in the
 history, `revoke-device` shuts one out, and `enroll` lets a machine back up
-into an account it did not claim, or again after its key was revoked. What
+into an account it did not claim, or again after its key was revoked. A
+state directory belongs to the one account it was first used for; one
+from before this rule, to the account that next takes its key, and a key
+revoked in it is replaced in a new state directory. What
 to do when a device or the words are stolen is in
 [docs/deploy.md](docs/deploy.md).
 

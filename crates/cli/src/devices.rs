@@ -14,7 +14,9 @@ use bakkit_core::{OsRandom, RandomSource};
 use bakkit_protocol::{AccountState, Credential, DeviceState, Hex, KeyId, Role, Scope};
 use zeroize::Zeroizing;
 
-use crate::access::{Outcome, as_owner, connect, open_for_reading, recover_with_words};
+use crate::access::{
+    Outcome, account_binding, as_owner, connect, open_for_reading, recover_with_words,
+};
 use crate::arguments::Arguments;
 use crate::state::StateDirectory;
 
@@ -89,6 +91,8 @@ pub fn enroll(arguments: &Arguments, server_url: &str) -> Outcome {
             );
         }
     }
+    let binding = account_binding(&client, recovered.account_id.as_bytes());
+    let tied = state.ensure_account(&binding)?;
     let (management, read) = envelope_credentials(&recovered.secrets);
     let listed = Connection::open(&client, recovered.account_id, &read, Scope::Read)?.devices()?;
     let seed = match state.stored_device_seed()? {
@@ -100,9 +104,21 @@ pub fn enroll(arguments: &Arguments, server_url: &str) -> Outcome {
                 .find(|device| device.key_id.0 == *key_id.as_bytes());
             match known.map(|device| device.state) {
                 Some(DeviceState::Active) => {
+                    state.bind_account(&binding)?;
                     println!("device_key: {key_id}");
                     eprintln!("This device's key is enrolled already; it can back up.");
                     return Ok(());
+                }
+                // A directory from before the tie may hold another
+                // account's key, which this one must neither take nor put
+                // aside.
+                _ if !tied => {
+                    return Err(format!(
+                        "this state directory's key {key_id} is not active in this account, and \
+                         the directory, from before state directories named their account, does \
+                         not say whose it is; enroll with another state directory"
+                    )
+                    .into());
                 }
                 Some(DeviceState::Revoked) => {
                     let retired = state.retire_device_seed(&key_id.to_string())?;
@@ -112,13 +128,14 @@ pub fn enroll(arguments: &Arguments, server_url: &str) -> Outcome {
                     );
                     new_seed(&state)?
                 }
-                // Stored by an enrollment whose answer never came, or by a
-                // claim or enrollment for another account, which this one
-                // then shares: a revocation in one leaves it in the other.
+                // Stored by an enrollment whose answer never came.
                 None => seed,
             }
         }
-        None => new_seed(&state)?,
+        None => {
+            state.bind_account(&binding)?;
+            new_seed(&state)?
+        }
     };
     let device = Credential::from_seed(Role::Device, &seed);
     client

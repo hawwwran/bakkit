@@ -13,7 +13,7 @@ use bakkit_agent::{
     fetch_capabilities, recover,
 };
 use bakkit_core::{AccountId, REPOSITORY_FORMAT_VERSION, RecoverySecret, Repository};
-use bakkit_protocol::{Credential, Scope};
+use bakkit_protocol::{Credential, Hex, Scope};
 use zeroize::Zeroizing;
 
 use crate::arguments::Arguments;
@@ -32,6 +32,12 @@ pub fn connect(arguments: &Arguments, server_url: &str) -> Result<AccountClient,
     // The audience of every signature this run makes.
     let server_id = capabilities.server_id.parse()?;
     Ok(AccountClient::new(server, server_id))
+}
+
+/// What ties a state directory to one account: the server's and the
+/// account's IDs.
+pub fn account_binding(client: &AccountClient, account_id: &[u8; 16]) -> String {
+    format!("{} {}", client.server_id(), Hex(*account_id))
 }
 
 /// The repository behind the alias, opened with the words on standard input.

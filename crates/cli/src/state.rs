@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! What a backing-up command line keeps between runs: the device key and
-//! which directory is which root.
+//! What a backing-up command line keeps between runs: the device key,
+//! which directory is which root, and the one account they are for.
 //!
 //! The desktop application keeps the device key in the system keyring and
 //! its roots in its database. This directory is the command line's stand-in
@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 const DEVICE_KEY_FILE: &str = "device-key";
 const ROOTS_FILE: &str = "roots";
+const ACCOUNT_FILE: &str = "account";
 
 pub struct StateDirectory(PathBuf);
 
@@ -30,6 +31,8 @@ pub enum StateError {
     KeyFileNotPrivate(PathBuf),
     /// The directory holds a device key already, perhaps the only copy.
     KeyExists(PathBuf),
+    /// The directory belongs to another account.
+    OtherAccount(PathBuf),
     Malformed(PathBuf),
 }
 
@@ -79,6 +82,60 @@ impl StateDirectory {
     pub fn discard_device_seed(&self) -> Result<(), StateError> {
         let path = self.0.join(DEVICE_KEY_FILE);
         fs::remove_file(&path).map_err(|error| io_error(&path, error))
+    }
+
+    /// Refuses a directory that belongs to another account; true when it
+    /// is tied to this one, false when it is tied to none yet. `binding`
+    /// names the server and the account. One device key in two accounts
+    /// would outlive a revocation in either, and the two would share roots.
+    pub fn ensure_account(&self, binding: &str) -> Result<bool, StateError> {
+        let path = self.0.join(ACCOUNT_FILE);
+        match fs::read_to_string(&path) {
+            Ok(text) if text.trim_end() == binding => Ok(true),
+            // Made, and the writing of the tie cut short.
+            Ok(text) if text.trim().is_empty() => Err(StateError::Malformed(path)),
+            Ok(_) => Err(StateError::OtherAccount(self.0.clone())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(io_error(&path, error)),
+        }
+    }
+
+    /// Ties the directory to the account, if nothing tied it yet; a
+    /// directory from before the tie is tied by its next use. True when
+    /// this call made the tie.
+    pub fn bind_account(&self, binding: &str) -> Result<bool, StateError> {
+        if self.ensure_account(binding)? {
+            return Ok(false);
+        }
+        let path = self.0.join(ACCOUNT_FILE);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.0)
+            .map_err(|error| io_error(&self.0, error))?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|error| io_error(&path, error))?;
+        if let Err(error) = file
+            .write_all(format!("{binding}\n").as_bytes())
+            .and_then(|()| file.sync_all())
+        {
+            // A tie cut short would name no account and refuse every one.
+            let _ = fs::remove_file(&path);
+            return Err(io_error(&path, error));
+        }
+        self.sync()?;
+        Ok(true)
+    }
+
+    /// Takes back a tie whose account never took this directory's key.
+    pub fn unbind_account(&self) -> Result<(), StateError> {
+        let path = self.0.join(ACCOUNT_FILE);
+        fs::remove_file(&path).map_err(|error| io_error(&path, error))?;
+        self.sync()
     }
 
     /// The device key, or `None` in a directory that holds none yet.
@@ -205,6 +262,11 @@ impl fmt::Display for StateError {
                 "{} already holds a device key; use another state directory for a new claim",
                 path.display()
             ),
+            Self::OtherAccount(path) => write!(
+                f,
+                "{} belongs to another account; use another state directory for this one",
+                path.display()
+            ),
             Self::Malformed(path) => write!(f, "{} is not what this tool wrote", path.display()),
         }
     }
@@ -262,6 +324,30 @@ mod tests {
         state.discard_device_seed().unwrap();
         state.store_device_seed(&[0xb8; 32]).unwrap();
         assert_eq!(*state.device_seed().unwrap(), [0xb8; 32]);
+    }
+
+    #[test]
+    fn a_directory_belongs_to_one_account() {
+        let scratch = Scratch::new();
+        let state = StateDirectory(scratch.0.join("state"));
+        assert!(!state.ensure_account("server account-a").unwrap());
+        assert!(state.bind_account("server account-a").unwrap());
+        assert!(state.ensure_account("server account-a").unwrap());
+        assert!(!state.bind_account("server account-a").unwrap());
+        assert!(matches!(
+            state.ensure_account("server account-b"),
+            Err(StateError::OtherAccount(_))
+        ));
+        assert!(matches!(
+            state.bind_account("server account-b"),
+            Err(StateError::OtherAccount(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(scratch.0.join("state/account")).unwrap(),
+            "server account-a\n"
+        );
+        state.unbind_account().unwrap();
+        assert!(state.bind_account("server account-b").unwrap());
     }
 
     #[test]

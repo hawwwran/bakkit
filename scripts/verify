@@ -842,11 +842,22 @@ check_cli_backup_and_restore() {
         echo "a claimed account was claimed again"
         return 1
     fi
+    # The directory is this account's: a claim of another one is refused
+    # for that, before it is sent.
+    if output="$("$bakkit" claim --state "$work/state" --allow-loopback-http --alias empty "$BASE" 2>&1)"; then
+        echo "another account was claimed with this account's state directory"
+        return 1
+    fi
+    grep -q 'belongs to another account' <<<"$output" || { echo "$output"; return 1; }
+    [[ "$(stat -c %a "$work/state/account")" == 600 ]] || return 1
+    # A directory from before the tie is tied by its next use.
+    rm "$work/state/account"
 
     output="$("$bakkit" backup --state "$work/state" "${server[@]}" "$work/source" <"$work/words")" \
         || { echo "$output"; return 1; }
     echo "$output"
     grep -qx 'files_backed_up: 4' <<<"$output" || return 1
+    [[ -f "$work/state/account" ]] || { echo "the backup did not tie the directory to its account"; return 1; }
     first_commit="$(sed -n 's/^last_commit_seq: //p' <<<"$output")"
     echo "$first_commit" >"$work/first-commit"
     cp -a "$work/source" "$work/before"

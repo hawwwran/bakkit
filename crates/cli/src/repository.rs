@@ -14,7 +14,7 @@ use bakkit_agent::{
 use bakkit_core::{OsRandom, RecoverySecret, Repository};
 use bakkit_protocol::{AccountState, Credential, Role, Scope};
 
-use crate::access::{Outcome, connect, open_for_reading, recover_with_words};
+use crate::access::{Outcome, account_binding, connect, open_for_reading, recover_with_words};
 use crate::arguments::Arguments;
 use crate::state::StateDirectory;
 use crate::utc::utc_or_dash;
@@ -30,8 +30,18 @@ pub fn claim(arguments: &Arguments, server_url: &str) -> Outcome {
     let recovery = RecoverySecret::generate(&mut OsRandom);
     let pending = PendingClaim::prepare(&account, &recovery, &mut OsRandom)?;
     // Before the claim is sent: an answer that gets lost must not leave a
-    // claimed account whose device key exists nowhere.
+    // claimed account whose device key exists nowhere, or one in a
+    // directory that does not say which account the key is for. The tie
+    // comes after the key: a directory whose key is refused here, perhaps
+    // another account's from before the tie, is not tied to this one.
+    let binding = account_binding(&client, &account.account_id.0);
+    state.ensure_account(&binding)?;
     state.store_device_seed(&pending.device_seed)?;
+    let tied_now = state.bind_account(&binding).inspect_err(|_| {
+        // Nothing was sent: the key is no one's and leaves room for the
+        // next attempt.
+        let _ = state.discard_device_seed();
+    })?;
     println!("{}", recovery.words().join(" "));
     io::stdout().flush()?;
     match submit(&client, &pending) {
@@ -44,8 +54,17 @@ pub fn claim(arguments: &Arguments, server_url: &str) -> Outcome {
         // nothing is claimed with this key and the next attempt needs the
         // place for its own.
         Err(Unclaimed::Refused(error)) => {
-            state.discard_device_seed()?;
             eprintln!("The claim was refused. The words above open nothing.");
+            let unbound = if tied_now {
+                state.unbind_account()
+            } else {
+                Ok(())
+            };
+            for cleanup in [state.discard_device_seed(), unbound] {
+                if let Err(problem) = cleanup {
+                    eprintln!("{problem}");
+                }
+            }
             Err(error.into())
         }
         Err(Unclaimed::Unknown(error)) => {
@@ -93,9 +112,13 @@ fn submit(client: &AccountClient, pending: &PendingClaim) -> Result<(), Unclaime
 pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outcome {
     let state = StateDirectory::given(arguments.state.as_deref())?;
     let device = Credential::from_seed(Role::Device, &*state.device_seed()?);
-    let root_id = state.root_for(Path::new(directory))?;
+    if !Path::new(directory).is_dir() {
+        return Err(format!("{directory} is not a directory").into());
+    }
     let client = connect(arguments, server_url)?;
     let recovered = recover_with_words(arguments, &client)?;
+    let binding = account_binding(&client, recovered.account_id.as_bytes());
+    state.ensure_account(&binding)?;
     let repository = Repository::new(
         recovered.account_id,
         recovered.repository_id,
@@ -119,6 +142,10 @@ pub fn backup(arguments: &Arguments, server_url: &str, directory: &str) -> Outco
                 error.into()
             }
         })?;
+    // Only now that the server took the key: a directory from before the
+    // tie is not given to an account its key is not in.
+    state.bind_account(&binding)?;
+    let root_id = state.root_for(Path::new(directory))?;
     let report = back_up_directory(
         &mut connection,
         &repository,

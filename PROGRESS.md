@@ -573,6 +573,13 @@ when a file git tracks or would add, a commit or a tag names this
 computer's host name, login or home directory. The next full run has 84
 checks.
 
+Also after that run: a state directory of the command line belongs to one
+account, so one device key no longer serves two accounts and `enroll` no
+longer puts aside a key another account still uses (ADR 0008, section 6).
+The command-line check of M3 claims another alias with a directory in use
+and has a directory from before the rule tied by its next backup that the
+server takes.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not
