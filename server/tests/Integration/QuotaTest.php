@@ -208,6 +208,35 @@ final class QuotaTest extends StorageTestCase
         $this->assertConsistent(settled: true);
     }
 
+    public function testAnObjectThatCannotBePublishedLeavesNoStagingFile(): void
+    {
+        $client = $this->claimed();
+        $token = $this->backupToken($client);
+        $this->backUp($client, $token);
+        $uploadId = random_bytes(16);
+        $objects = self::fileObjects(1);
+        $this->plan($token, $uploadId, $objects);
+
+        // Staged and verified, then the object directory cannot be made.
+        $objectsDir = $this->storageDir . '/objects';
+        rename($objectsDir, $objectsDir . '.away');
+        touch($objectsDir);
+        try {
+            $this->put($token, $uploadId, $objects[0]);
+            self::fail('an object was published without its directory');
+        } catch (\RuntimeException $failure) {
+            self::assertSame('cannot create the object directory', $failure->getMessage());
+        } finally {
+            unlink($objectsDir);
+            rename($objectsDir . '.away', $objectsDir);
+        }
+        self::assertSame([], $this->files('staging'));
+
+        $this->upload($token, $uploadId, $objects);
+        self::assertSame(200, $this->commit($client, $token, $uploadId, [self::contentVersion($objects[1])])->status);
+        $this->assertConsistent(settled: true);
+    }
+
     /**
      * Runs one plan per job in separate processes that all start at the
      * same moment.

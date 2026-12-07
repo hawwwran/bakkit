@@ -30,7 +30,13 @@ final class CrashRecoveryTest extends StorageTestCase
         $this->acknowledged = $this->backUp($this->client, $this->token);
     }
 
-    /** @return iterable<string, array{string, bool}> */
+    /**
+     * A crash simulated inside the transaction is a throw, and `store()`
+     * discards the staged file on any throw. A staging file left for the
+     * reconciler is the `staged` step's, which it removes like any other.
+     *
+     * @return iterable<string, array{string, bool}>
+     */
     public static function publicationSteps(): iterable
     {
         $steps = [

@@ -175,7 +175,9 @@ final class Uploads
 
         try {
             $this->transaction(fn () => $this->publish($session, $uploadId, $ref, $written['path']));
-        } catch (ApiError | \PDOException $failure) {
+        } catch (\Throwable $failure) {
+            // A retry stages a file of its own, so this one would only wait
+            // for the reconciler.
             $this->store->discardStaged($written['path']);
             throw $failure;
         }
