@@ -100,7 +100,7 @@ $report = [
         'post_max_size' => ini_get('post_max_size'),
         'upload_max_filesize' => ini_get('upload_max_filesize'),
         'open_basedir_set' => ini_get('open_basedir') !== '' && ini_get('open_basedir') !== false,
-        'disabled_functions' => array_values(array_filter(explode(',', (string) ini_get('disable_functions')))),
+        'disabled_functions' => array_values(array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions'))))),
     ],
     'verdict' => 'FAIL',
 ];
