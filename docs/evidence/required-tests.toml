@@ -2223,3 +2223,10 @@ acceptance = "P05"
 milestone = "M8"
 package = "bakkit-agent"
 name = "agent::local_state::tests::a_database_of_a_later_version_is_refused_and_left_as_it_is"
+
+# M9: the drills of the release candidate, on the stack of the run.
+[[test]]
+acceptance = "M9 drills: recall, revocation, empty-device and browser-only recovery, damage"
+milestone = "M9"
+package = "browser"
+name = "drills"

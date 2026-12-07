@@ -16,7 +16,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
 | M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
-| M9 | In progress: source links, notices, license review and SBOMs |
+| M9 | In progress: source links, notices, license review, SBOMs and drills done |
 
 ## Plan and where it stands
 
@@ -102,7 +102,7 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
 - [ ] **M9 Release candidate**
   - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 settled on 2026-12-07)
-  - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
+  - [x] drills: empty-device and browser-only recovery, corruption, recall, a closure scheduled and taken back, revocation (`scripts/browser-flows drills`); a closure carried through to the purge is M4's, on the server's clock
   - [ ] concurrency stress; the 24-hour soak is started for the owner to judge
 
 ## M0

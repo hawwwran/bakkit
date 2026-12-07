@@ -9,7 +9,9 @@
  *
  * Checks: browse (W01), stream and large (W03), batches (W04), injection (W05),
  * cancel (W06), lock (W07), history (W08), exit (W09, W10, W11),
- * broken (W12). Each claims the account of its name on the server
+ * broken (W12), and drills, the release candidate's drills (M9): a removal
+ * recalled, a stolen device shut out, a lost computer replaced by the words
+ * alone, and damage on the server found. Each claims the account of its name on the server
  * (dev/config.dev.php) with the command line client, backs synthetic files
  * up into it and then does in the browser what a person would: clicks and
  * typing only.
@@ -19,7 +21,7 @@
  * each file in it is compared with the file that was backed up.
  */
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -696,11 +698,7 @@ async function broken() {
   await backUp(account);
   const source = await hashesBelow(account.source);
   const eventsBefore = await sql("SELECT COUNT(*) FROM lifecycle_events");
-  const { repository_id: repository } = await (await fetch(`${options.base}/api/v1/accounts?alias=${account.alias}`)).json();
-  // The two largest chunks of this repository: one is deleted, one gets other bytes in its middle.
-  const chunks = (await inStorage(`find /var/lib/bakkit/storage/objects/${repository}/1 -type f -size +400k -exec ls -l {} + | sort -k5 -rn | head -2 | awk '{ print $NF }'`)).split("\n");
-  same(chunks.length, 2, "large chunks in storage");
-  await inStorage(`rm '${chunks[0]}' && printf 'damaged-by-the-test' | dd of='${chunks[1]}' bs=1 seek=1000 conv=notrunc 2>/dev/null`);
+  const { repository } = await damageTwoLargestChunks(account);
 
   const { browser, page } = await open();
   try {
@@ -945,7 +943,117 @@ async function streamed(alias, sizes, budget) {
   }
 }
 
-const all = { browse, lock, history: wholeHistory, injection, batches, cancel, broken, exit, stream, large };
+// The drills of the release candidate (plan, M9): what the owner does after a loss, with the
+// tools they have, one after the other on one account.
+async function drills() {
+  const account = await claim("drill");
+  await write(account, "letters/one.txt", "one\n");
+  await write(account, "letters/two.txt", "two, first\n");
+  await write(account, "photos/large.bin", randomBytes(3_000_000));
+  await write(account, "photos/other.bin", randomBytes(2_000_000));
+  const first = await backUp(account);
+  const atFirst = await hashesBelow(account.source);
+  await write(account, "letters/two.txt", "two, second\n");
+  await backUp(account);
+  const backedUp = await hashesBelow(account.source);
+
+  // A removal asked for by mistake, taken back before its deadline.
+  const older = (await history(account)).find((version) => version.path === "letters/two.txt");
+  await bakkit(account, "remove-version", [options.base, older.version]);
+  const pending = (await history(account)).find((version) => version.version === older.version);
+  same(pending.state, "pending", "the version after its removal was asked for");
+  // "YYYY-MM-DD HH:MM:SS", in UTC.
+  const days = (Date.parse(`${pending.deadline.replace(" ", "T")}Z`) - Date.now()) / 86_400_000;
+  ensure(days > 29.9 && days <= 30, `the removal is due in ${days} days, not after the whole delay`);
+  await bakkit(account, "recall", [options.base, older.version]);
+  same((await history(account)).find((version) => version.version === older.version).state, "held", "the version after its recall");
+  await restoredEqual(account, `--as-of ${first}`, atFirst, ["--as-of", String(first)]);
+  await bakkit(account, "release", [options.base, older.version]);
+  same((await history(account)).find((version) => version.version === older.version).state, "retained", "the version after its release");
+  log("recall: a removal asked for is due in 30 days; recalled it is held, restores as it was, and released it is history again");
+
+  // A stolen computer: closing the account and taking the closure back ends every device's key.
+  const stolen = { ...account, state: join(account.directory, "stolen-state"), home: join(account.directory, "stolen-home") };
+  await cp(account.state, stolen.state, { recursive: true });
+  await mkdir(stolen.home, { recursive: true });
+  await bakkit(account, "close-account", ["--delay-days", "30", options.base]);
+  same((await status(account)).account_state, "closure_pending", "the account after the closure");
+  await write(account, "letters/three.txt", "written after the theft\n");
+  const closing = await bakkit(stolen, "backup", [options.base, account.source], { withState: true, mayFail: true });
+  ensure(closing.code !== 0 && closing.err.includes("closure is pending"), `the stolen copy while the closure is pending: ${closing.err}`);
+  await bakkit(account, "cancel-closure", [options.base]);
+  same((await status(account)).account_state, "active", "the account after the cancellation");
+  for (const [device, what] of [[stolen, "the stolen copy"], [account, "the owner's own device"]]) {
+    const refused = await bakkit(device, "backup", [options.base, account.source], { withState: true, mayFail: true });
+    ensure(refused.code !== 0 && refused.err.includes("does not accept this device's key"), `${what} after the closure was cancelled: ${refused.err}`);
+  }
+  await restoredEqual(account, "after the revocation", backedUp);
+  log("revocation: while the closure is pending nothing is backed up; once it is taken back the server refuses the key of the stolen copy and of the owner's device alike; the words still restore everything");
+
+  // A lost computer: nothing of it is left. The words alone, on an empty one, with the command line and with the page.
+  await rm(account.state, { recursive: true });
+  await rm(account.source, { recursive: true });
+  const empty = { alias: account.alias, words: account.words, home: join(account.directory, "empty-home"), state: null };
+  await mkdir(empty.home, { recursive: true });
+  await restoredEqual(empty, "on an empty computer", backedUp, [], account.directory);
+  const session = await open();
+  try {
+    await unlock(session.page, account);
+    same(await plan(session.page, "current", "archives"), 1, "archives");
+    const saved = await saveArchive(session.browser, session.page, 1);
+    same(saved.state, "saved", `the export (${saved.text})`);
+    same(withoutRoot((await readArchive(saved.file)).entries), backedUp, "files exported by the page");
+    judge(session.page);
+  } finally {
+    await session.browser.close();
+  }
+  log("empty device: with nothing but the address, the name and the words, the command line and the page each gave every file back");
+
+  // Damage on the server: one chunk deleted, one with other bytes. The restore names what it cannot
+  // give back and gives back the rest; cron finds the deleted one and records it as missing.
+  const { deleted } = await damageTwoLargestChunks(account);
+  const target = join(account.directory, "restored-after-damage");
+  const restore = await bakkit(empty, "restore", [options.base, target], { mayFail: true });
+  ensure(restore.code !== 0, `a restore over damaged objects ended well:\n${restore.out}`);
+  const [root] = await readdir(target);
+  // "not restored <target>/<root>/<path>: <why>"
+  const named = [...restore.err.matchAll(/^not restored (.+?): /gm)].map((match) => match[1].slice(join(target, root).length + 1)).sort();
+  const restored = await hashesBelow(join(target, root));
+  const wrong = Object.keys(backedUp).filter((path) => restored[path] !== backedUp[path]).sort();
+  ensure(wrong.length >= 1 && wrong.length <= 2, `files that came out wrong: ${wrong}`);
+  same(named, wrong, "the files the restore names as not restored");
+  for (const path of wrong) same(restored[path], undefined, `a damaged file written under its name: ${path}`);
+  // The reconciler looks at a few hundred objects per run of cron, from where the last run stopped.
+  const objects = Number(await sql("SELECT COUNT(*) FROM objects"));
+  for (let waited = 0; (await sql(`SELECT state FROM objects WHERE hex(object_id) = upper('${deleted}')`)) !== "missing"; waited++) {
+    ensure(waited < 120 + objects / 20, `cron did not record the deleted chunk as missing in ${waited} s, among ${objects} objects`);
+    await sleep(1000);
+  }
+  log(`damage: one chunk deleted and one damaged; the restore names ${wrong.join(" and ")}, writes nothing under ${wrong.length === 1 ? "that name" : "those names"}, restores every other file whole, and cron records the deleted chunk as missing`);
+}
+
+/**
+ * The two largest chunks of the account's repository on the server: the first is deleted, the
+ * second gets other bytes in its middle. Returns the repository and the ID of the deleted one.
+ */
+async function damageTwoLargestChunks(account) {
+  const { repository_id: repository } = await (await fetch(`${options.base}/api/v1/accounts?alias=${account.alias}`)).json();
+  const chunks = (await inStorage(`find /var/lib/bakkit/storage/objects/${repository}/1 -type f -size +400k -exec ls -l {} + | sort -k5 -rn | head -2 | awk '{ print $NF }'`)).split("\n");
+  same(chunks.length, 2, "large chunks in storage");
+  await inStorage(`rm '${chunks[0]}' && printf 'damaged-by-the-test' | dd of='${chunks[1]}' bs=1 seek=1000 conv=notrunc 2>/dev/null`);
+  return { repository, deleted: chunks[0].split("/").pop() };
+}
+
+/** Restores the account with its words into a new directory and compares it with `expected`. */
+async function restoredEqual(account, what, expected, extra = [], directory = account.directory) {
+  const target = join(directory, `restored-${what.replace(/\W+/g, "-")}`);
+  await rm(target, { recursive: true, force: true });
+  await bakkit(account, "restore", [...extra, options.base, target]);
+  const [root] = await readdir(target);
+  same(await hashesBelow(join(target, root)), expected, `files restored ${what}`);
+}
+
+const all = { browse, lock, history: wholeHistory, injection, batches, cancel, broken, exit, stream, large, drills };
 let failed = 0;
 for (const name of checks) {
   if (!(name in all)) usage();

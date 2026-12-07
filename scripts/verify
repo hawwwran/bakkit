@@ -1391,6 +1391,8 @@ fi
 if [[ "$LEVEL" -ge 9 ]]; then
     step "M9 licenses: every crate shipped is allowed with the AGPL; THIRD_PARTY_NOTICES is current" python3 -I scripts/sbom check
     step "M9 SBOMs of the Flatpak and the server ZIP: every crate with its license and hash, as the notices list them" check_sboms
+    step "M9 drills: a removal recalled, a stolen device shut out, a lost computer replaced by the words, damage on the server found" check_browser_flows drills
+    step "M9 required acceptance tests ran and passed" check_required_tests M9
 fi
 
 say
