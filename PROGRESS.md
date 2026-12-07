@@ -558,6 +558,13 @@ words had no front end. The command line now has `bakkit devices`,
 has a runbook for an account at risk (plan §8). The window does not revoke
 yet.
 
+Also after the run: the recovery page's WebAssembly named this computer's
+cargo home, and with it the login name, in its panic messages. The build
+remaps it now, and a verifier step checks that nothing shipped names a
+directory of the computer that built it and that the server ZIP is the
+same bytes when built from a clone elsewhere. The page on the owner's host
+is from before the fix and serves the path until the next deployment.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not

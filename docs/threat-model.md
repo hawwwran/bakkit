@@ -744,8 +744,9 @@ that the list is the whole history.
    `https`. Should they?
 5. **Origin of the server ZIP.** It is unsigned, and its `SHA256SUMS` is an
    integrity check only (ADR 0014 §4a). Rebuilding from the tag is the
-   available check; whether a build on another machine gives the same bytes
-   is not documented.
+   available check. A build from a clone in another directory, under
+   another umask, time zone and locale, gives the same bytes (ADR 0014 §2);
+   a build on another computer has not been tried.
 6. **Hosts without a command line.** `reset-claim` and `accept-clock` exist
    only in `bin/admin.php`. On a host whose cron panel can only call a URL,
    as on the owner's, the sources show no way to run them (ADR 0014 §4a

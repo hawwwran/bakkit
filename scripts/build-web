@@ -21,7 +21,28 @@ if [[ ! -x web/node_modules/.bin/tsc ]]; then
     exit 1
 fi
 
-cargo build --locked -j 2 --release --target wasm32-unknown-unknown -p bakkit-wasm
+# Panic messages name source files. Without the remapping they would carry
+# this computer's paths, the user's name among them, into the page and the
+# server ZIP, and a build in another directory would give other bytes.
+# CARGO_ENCODED_RUSTFLAGS replaces RUSTFLAGS and every rustflags of
+# .cargo/config.toml for this build: a flag the page needs goes here too.
+# Each as given and with symbolic links resolved: rustc sees whichever
+# cargo hands it.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+cargo_home="${cargo_home%/}"
+remap=()
+for from in "$cargo_home" "$(cd "$cargo_home" 2>/dev/null && pwd -P)"; do
+    [[ -n "$from" ]] && remap+=("--remap-path-prefix=$from=/cargo")
+done
+for from in "$root" "$(pwd -P)"; do remap+=("--remap-path-prefix=$from=/bakkit"); done
+# A target directory outside the tree holds the build scripts' output.
+target_dir="${CARGO_TARGET_DIR:-}"
+target_dir="${target_dir%/}"
+for from in "$target_dir" "$(cd "$target_dir" 2>/dev/null && pwd -P)"; do
+    [[ -n "$from" ]] && remap+=("--remap-path-prefix=$from=/target")
+done
+CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${remap[*]}")" \
+    cargo build --locked -j 2 --release --target wasm32-unknown-unknown -p bakkit-wasm
 
 # Emptied in place: web/dist is a bind mount of the running dev web server.
 mkdir -p web/dist

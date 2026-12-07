@@ -1077,6 +1077,57 @@ check_stress() {
     scripts/stress --base "$BASE" --bakkit "$ROOT/target/debug/bakkit" --work "$STACK_DIR/stress" --project "$PROJECT"
 }
 
+# M9: nothing shipped names a directory of the computer that built it (the
+# home directory's path carries the user's name), and the server ZIP does not
+# depend on where it is built: two clones of the commit, one in a directory
+# with a space in its name, with a cargo home of its own and under another
+# umask, time zone and locale, each with a target directory of its own, give
+# the same bytes. The clones are of
+# the commit: changes not committed yet are not part of this check. The
+# Flatpak's files are the ones the M8 step built, in this run or before.
+check_artifacts_portable() {
+    local zip repro="$RUN_DIR/repro" clone found flatpak path
+    local -a paths=() patterns=()
+    zip="$(ls "$RUN_DIR"/server-zip/bakkit-server-*.zip)" || return 1
+    for path in "$HOME" "$ROOT" "$(cd "$HOME" && pwd -P)" "$(cd "$ROOT" && pwd -P)"; do
+        [[ " ${paths[*]} " == *" $path/ "* ]] || paths+=("$path/")
+    done
+    for path in "${paths[@]}"; do patterns+=(-e "$path"); done
+    found="$(python3 -I - "$zip" "${paths[@]}" <<'PY'
+import sys, zipfile
+archive = zipfile.ZipFile(sys.argv[1])
+for name in archive.namelist():
+    data = archive.read(name)
+    for path in sys.argv[2:]:
+        if path.encode() in data:
+            print(f"{name} names {path}")
+PY
+)" || return 1
+    [[ -d "$ROOT/target/flatpak/build/files" ]] || { echo "no Flatpak built in target/flatpak"; return 1; }
+    flatpak="$(grep -rlF "${patterns[@]}" "$ROOT/target/flatpak/build/files")"
+    # grep ends with 1 when nothing matches and with 2 when it could not read a file.
+    [[ $? -le 1 ]] || return 1
+    if [[ -n "$found$flatpak" ]]; then
+        printf '%s\n' "$found" "$flatpak"
+        return 1
+    fi
+    echo "neither the server ZIP nor the Flatpak's files name any of: ${paths[*]}"
+
+    for clone in "$repro/here/bakkit" "$repro/another place/bakkit"; do
+        git clone -q "$ROOT" "$clone" || return 1
+        ln -s "$ROOT/.tools" "$clone/.tools" || return 1
+        ln -s "$ROOT/web/node_modules" "$clone/web/node_modules" || return 1
+    done
+    (cd "$repro/here/bakkit" && unset CARGO_TARGET_DIR && scripts/build-server-zip --out "$repro/here/out") || return 1
+    # The same crates, found by cargo under another name.
+    ln -s "$(cd "${CARGO_HOME:-$HOME/.cargo}" && pwd -P)" "$repro/another place/cargo home" || return 1
+    (cd "$repro/another place/bakkit" && unset CARGO_TARGET_DIR && umask 027 \
+        && CARGO_HOME="$repro/another place/cargo home" TZ=America/New_York LC_ALL=C.UTF-8 \
+            scripts/build-server-zip --out "$repro/another place/out") || return 1
+    cmp "$repro/here/out/"*.zip "$repro/another place/out/"*.zip || return 1
+    echo "the commit's server ZIP is the same bytes built in either clone"
+}
+
 # The SBOM of each artifact is valid CycloneDX as far as Bakkit uses it,
 # and names the crates THIRD_PARTY_NOTICES names for that artifact.
 check_sboms() {
@@ -1412,6 +1463,7 @@ fi
 if [[ "$LEVEL" -ge 9 ]]; then
     step "M9 licenses: every crate shipped is allowed with the AGPL; THIRD_PARTY_NOTICES is current" python3 -I scripts/sbom check
     step "M9 SBOMs of the Flatpak and the server ZIP: every crate with its license and hash, as the notices list them" check_sboms
+    step "M9 shipped files name no directory of the computer that built them; the commit's server ZIP is the same bytes built elsewhere" check_artifacts_portable
     step "M9 soak, four minutes of the day-long run: the agent on real time, the words restore its folder" check_soak
     step "M9 concurrency stress: accounts backed up from two folders at once while read, restored and changed; each restores whole" check_stress
     step "M9 storage accounting matches the files after the stress" check_storage_accounting
