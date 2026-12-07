@@ -573,6 +573,13 @@ when a file git tracks or would add, a commit or a tag names this
 computer's host name, login or home directory. The next full run has 84
 checks.
 
+The same day, at the owner's word, the history was rewritten so that no
+commit names the distribution, the kernel build or the city either. Every
+commit has a new ID; the commit IDs the docs and the commit messages cite
+are the new ones. The logs in `docs/evidence/logs/` from before the rewrite
+name the old IDs, and `commit-map-2026-12-07.txt` beside them, not tracked,
+maps old to new.
+
 Also after that run: a state directory of the command line belongs to one
 account, so one device key no longer serves two accounts and `enroll` no
 longer puts aside a key another account still uses (ADR 0008, section 6).
