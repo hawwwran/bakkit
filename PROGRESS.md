@@ -563,8 +563,8 @@ medium`. Two things were added after the first full run (`20261207T102002Z`,
   with it the login name, in its panic messages. The build remaps it now,
   and a verifier step checks that nothing shipped names a directory of the
   computer that built it and that the server ZIP is the same bytes when
-  built from a clone elsewhere. The page on the owner's host is from
-  before the fix and serves the path until the next deployment.
+  built from a clone elsewhere. The owner's host has served a build of
+  `67a9f23`, without the path, since 2026-12-07.
 
 After that run, at the owner's word, the evidence describes the machine
 the checks ran on as "Linux x86-64" and names no distribution, kernel
