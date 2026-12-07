@@ -150,3 +150,16 @@ Environment of the runs recorded here: see the matching `docs/evidence/Mx.md`.
 | B01 | M6 | `scripts/verify` steps "approved icon is unchanged" and "M6 launcher, window, web page and About say Bakkit"; `crates/desktop/tests/screens.rs` | pass (M6): the source icon's SHA-256 is checked; the desktop entry validates and names Bakkit and the application ID's icon; the window's title, the tray item, the web page and About say Bakkit |
 | B02 | M6 | `scripts/export-icons`, `scripts/verify` step "M6 icon exports are what the recorded command makes of the approved icon" | pass (M6): six square, opaque PNGs at 1024, 512, 256, 128, 64 and 32 px, none larger than the 1254 px source, byte for byte what the recorded command makes. Tool and command: `assets/README.md` |
 | B03 | M6 | `assets/tray/`, `scripts/verify` step "M6 tray icons draw and differ at 16, 22, 24 and 32 px, light and dark", manual checks `M6-SESSION-*` | partial (M6): seven symbolic icons, each drawn at the four sizes in a light and a dark panel's colour, none empty or filled, no two alike (the check found the first offline badge too close to the problem badge at 16 px; it was redrawn). Screenshots from real panels, HiDPI included, are the owner's and pending |
+
+## M9: Release candidate
+
+Checks the plan asks of M9 that have no acceptance ID of their own.
+
+| Check | Test | Latest result |
+|---|---|---|
+| drills | `scripts/browser-flows` (`drills`) | pass (M9): a removal recalled and released; a stolen device shut out by a pending closure and, once it is taken back, by the revoked keys, while the words restore everything; with state and files gone, the words alone give every file back on the command line and in the page; of one chunk deleted and one damaged, the restore names the two files, writes nothing under their names and restores the rest, and cron records the deleted chunk as missing |
+| concurrency stress | `scripts/stress`, `scripts/verify` (storage accounting after it) | pass (M9): three accounts, each backed up from two folders at once ten times while restored, read and changed by removals, recalls and releases, with cron every two seconds; each restores whole, SQLite's integrity and foreign key checks pass, PHP and cron log no fatal error, and the storage accounting matches the files |
+| 24-hour soak | `crates/agent/tests/soak.rs`, `scripts/soak`, manual check `M9-SOAK` | partial (M9): four minutes of it in the verifier pass, memory, open files and threads flat and the folder restored whole; the day-long run is the owner's to judge |
+| licenses, notices and SBOMs | `scripts/sbom`, `scripts/verify` (`check_sboms`, the ZIP's and the Flatpak's contents) | pass (M9): every crate shipped has a license that goes with the AGPL; `THIRD_PARTY_NOTICES` is current and ships with both artifacts; each SBOM is valid CycloneDX 1.6 and lists what the notices list |
+| source links (gate G11) | `crates/desktop/tests/screens.rs`, `scripts/browser-flows` (`browse`) | pass (M9): About in the window names the public source and the recovery page links it |
+| threat model (MUST-13) | `docs/threat-model.md` | checked against the ADRs and the code (M9); its open questions are the owner's |

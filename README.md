@@ -19,10 +19,11 @@ switched off until its windows are confirmed
 page: with the server's address, the account name and the recovery words a
 browser shows the files and their history, downloads and exports them, and
 closes the account or takes a closure back, without a device or an
-installed program. There is no package, and neither the window nor the
-recovery page has been checked in real desktop sessions, in browsers other
-than Chrome or by its owner, so this is not ready to be the backup of a
-real machine.
+installed program. The program is built as a Flatpak and the server as a
+ZIP for shared hosting ([docs/deploy.md](docs/deploy.md)). Neither the
+window nor the recovery page has been checked in real desktop sessions, in
+browsers other than Chrome or by its owner, so this is not ready to be the
+backup of a real machine.
 [PROGRESS.md](PROGRESS.md) says what exists, what was verified and what is
 next. What Bakkit protects against, and where that protection ends, is in
 [docs/threat-model.md](docs/threat-model.md).
@@ -37,11 +38,13 @@ next. What Bakkit protects against, and where that protection ends, is in
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM with the SQLite database on a volume, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
-| `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `export-icons`, `x11-close-request` |
+| `scripts/` | `verify`; the builds `build-web`, `build-server-zip`, `build-flatpak`; `sbom` (licenses, notices, SBOMs); the checks `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `hosting-checks`, `stress`, `soak`; `export-icons`, `x11-close-request` |
 | `assets/` | The approved icon, its PNG exports and the tray icons |
 | `docs/` | ADRs, gates, MUST checklist, threat model, traceability, API draft, evidence |
-| `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
-| `packaging/linux/` | The launcher's desktop entry and a per-user install script |
+| `packaging/flatpak/` | The Flatpak manifest, and the M0 portal spike's |
+| `packaging/linux/` | The launcher's desktop entry, the AppStream metadata and a per-user install script |
+| `packaging/server/` | What the server ZIP adds: `.htaccess` and `INSTALL.txt` |
+| `packaging/licenses/` | License texts for the third-party notices |
 
 ## Working on it
 
@@ -55,7 +58,7 @@ cargo install -j 2 --root .tools --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm ci)
 (cd server && composer install)
 
-scripts/verify --milestone M7 --automated-only   # every automated check up to M7; its 5 GiB export needs about 15 GiB of free disk
+scripts/verify --milestone M9 --automated-only   # every automated check up to M9; its 5 GiB export needs about 15 GiB of free disk
 docker compose -f dev/compose.yaml up -d --build # long-running dev stack on http://127.0.0.1:18480
 docker compose -f dev/compose.yaml exec php php /srv/bakkit/server/bin/migrate.php
 ```

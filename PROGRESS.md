@@ -101,7 +101,7 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
 - [ ] **M9 Release candidate**
-  - [ ] requirement and test matrix complete
+  - [x] requirement and test matrix complete: every MUST has its status, the checks of M9 are in `docs/traceability.md`
   - [x] SBOM, THIRD_PARTY_NOTICES, source links (gate G11 settled on 2026-12-07)
   - [x] threat model (`docs/threat-model.md`), checked against the ADRs and the code; its open questions are the owner's
   - [x] drills: empty-device and browser-only recovery, corruption, recall, a closure scheduled and taken back, revocation (`scripts/browser-flows drills`); a closure carried through to the purge is M4's, on the server's clock
