@@ -16,7 +16,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
 | M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
-| M9 Release candidate | Automated checks pass (82, the 73 of M0 to M8 included). The 24-hour soak runs until 2026-12-08 and is the owner's to judge (M9-SOAK); the threat model's open questions are the owner's |
+| M9 Release candidate | Automated checks pass (83, the 74 of M0 to M8 included). The 24-hour soak runs until 2026-12-08 and is the owner's to judge (M9-SOAK); the threat model's open questions are the owner's |
 
 ## Plan and where it stands
 
@@ -533,7 +533,7 @@ passed in full.
 Verified with:
 
 ```
-scripts/verify --milestone M9 --automated-only   # 82 passed, 0 failed, 0 skipped, exit 0
+scripts/verify --milestone M9 --automated-only   # 83 passed, 0 failed, 0 skipped, exit 0
 ```
 
 Evidence, the soak, what review fixed and what is open for the owner:
@@ -550,20 +550,21 @@ two folders each at once, while read, restored and changed, restore whole
 and leave the storage accounting exact. Four minutes of the soak pass in
 every run; the day-long run started on 2026-12-07.
 
-Run `20261207T102002Z`, every commit after `/code-review medium`.
+Run `20261207T133719Z` at `107a499`, every commit after `/code-review
+medium`. Two things were added after the first full run (`20261207T102002Z`,
+82 checks):
 
-After the run: the threat model's advice to revoke a lost device with the
-words had no front end. The command line now has `bakkit devices`,
-`revoke-device` and `enroll`, the drills use them, and `docs/deploy.md`
-has a runbook for an account at risk (plan §8). The window does not revoke
-yet.
-
-Also after the run: the recovery page's WebAssembly named this computer's
-cargo home, and with it the login name, in its panic messages. The build
-remaps it now, and a verifier step checks that nothing shipped names a
-directory of the computer that built it and that the server ZIP is the
-same bytes when built from a clone elsewhere. The page on the owner's host
-is from before the fix and serves the path until the next deployment.
+- The threat model's advice to revoke a lost device with the words had no
+  front end. The command line now has `bakkit devices`,
+  `revoke-device` and `enroll`, the drills use them, and `docs/deploy.md`
+  has a runbook for an account at risk (plan §8). The window does not
+  revoke yet.
+- The recovery page's WebAssembly named this computer's cargo home, and
+  with it the login name, in its panic messages. The build remaps it now,
+  and a verifier step checks that nothing shipped names a directory of the
+  computer that built it and that the server ZIP is the same bytes when
+  built from a clone elsewhere. The page on the owner's host is from
+  before the fix and serves the path until the next deployment.
 
 Decisions taken without asking, all reversible:
 
