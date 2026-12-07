@@ -124,7 +124,8 @@ impl Repository {
     }
 
     /// The ID a chunk with this content has in this repository. Keyed, so
-    /// the server cannot test for known content and accounts share no IDs.
+    /// the server cannot tell known content by its ID and accounts share no
+    /// IDs; the chunks' lengths are another matter (ADR 0007, section 2).
     pub fn chunk_id(&self, plaintext: &[u8]) -> ChunkId {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.dedup_key[..])
             .expect("HMAC accepts a 32-byte key");

@@ -115,8 +115,8 @@ pub struct Restored {
     /// Versions that were asked for and are not on the server any more:
     /// the list they were picked from was older than their removal.
     pub gone: u64,
-    /// Restored files whose objects, as the server lists them, are not
-    /// the ones the backing-up device signed for.
+    /// Restored files whose reference digest, as the server records it,
+    /// is not the one the backing-up device signed.
     pub mismatched: Vec<String>,
     /// The server gave no read lease, or not for the whole restore: a
     /// removal that came due meanwhile was not held back.

@@ -45,8 +45,11 @@ Bounds are checked before memory is allocated for the value.
 | chunk ID | 32 bytes | `HMAC-SHA-256(dedup_key, "bakkit/v1/chunk-id" 0x00 ‖ plaintext)` |
 | manifest ID, chunk-list ID | 16 bytes | random |
 
-The chunk ID is keyed with a client-only key, so the server cannot test
-whether an account holds a known file, and two accounts never share IDs.
+The chunk ID is keyed with a client-only key, so the server cannot tell
+from the IDs whether an account holds a known file, and two accounts never
+share IDs. The chunks' lengths are visible (section 5) and the chunking has
+no key (section 6), so a known file of many chunks can still be recognised
+by them ([threat model](../threat-model.md), section 4).
 
 ## 3. Secrets in the recovery envelope
 
@@ -244,9 +247,10 @@ body       = AES-256-GCM(kek, nonce, aad, plaintext)
   exactly one envelope.
 - Argon2id stretches the cost of guessing; it adds no entropy. The security
   of the envelope is the 256 bits of the recovery secret.
-- Changing the phrase rewraps the same four secrets. Whoever holds a copy of
-  an old envelope and the old phrase still has them; that is stated in the
-  UI and tested in C09.
+- Changing the phrase would rewrap the same four secrets, and whoever holds
+  a copy of an old envelope and the old phrase would still have them; the
+  core does this and C09 tests it. No client offers the change yet, and one
+  that does has to say so.
 
 ## 9. What a reader of a full server dump has
 

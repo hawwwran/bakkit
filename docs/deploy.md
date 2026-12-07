@@ -235,9 +235,11 @@ removed once the new one passes `doctor`.
   delay and cannot be read without its words.
 - **Backing the server up.** The database, `config.php` and `storage/`
   together, from the same moment; one without the others cannot be
-  restored. The stored objects are encrypted: a copy of them reveals
-  nothing without the recovery words. Copy the database the way SQLite
-  makes a consistent copy while devices go on writing:
+  restored. The stored objects are encrypted: without the recovery words
+  or a device's keys a copy shows no content and no names, though it does
+  show sizes, times and how the objects relate
+  ([threat model](threat-model.md), section 4). Copy the database the way
+  SQLite makes a consistent copy while devices go on writing:
 
   ```bash
   php -r '(new PDO("sqlite:/home/me/bakkit/database/bakkit.sqlite", null, null, [Pdo\Sqlite::ATTR_OPEN_FLAGS => Pdo\Sqlite::OPEN_READWRITE]))->prepare("VACUUM INTO ?")->execute(["/home/me/bakkit-database.sqlite"]);'

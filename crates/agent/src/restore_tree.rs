@@ -26,9 +26,11 @@ pub struct RestoreReport {
     /// Files that existed at the restored point and whose version there
     /// cannot be read, so that not even their paths are known.
     pub unreadable: Vec<UnreadableFile>,
-    /// Restored and verified, but the objects the version referred to are
-    /// not the ones the committing device signed for (ADR 0009, section 6).
-    /// The content is right; the server's record of it is not.
+    /// Restored and verified, but the reference digest the server reports
+    /// for the version differs from the one computed from what was
+    /// decrypted, which is the digest the committing device signed (ADR
+    /// 0009, section 6). The content is right; the server's record of it is
+    /// not.
     pub reference_mismatches: Vec<PathBuf>,
     /// The server gave no read lease, stopped renewing it or let it lapse
     /// in between: a version whose removal came due during the restore may

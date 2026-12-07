@@ -53,8 +53,9 @@ pub enum Change {
     Content {
         manifest_id: ManifestId,
         manifest: Box<FileManifest>,
-        /// What the committing device signed for this manifest; compared
-        /// with what a restore finds.
+        /// The server's record of the digest the committing device signed
+        /// for this manifest; a restore compares it with the digest of what
+        /// it decrypted.
         reference_digest: ReferenceDigest,
     },
     /// The device stated that the source file was deleted.

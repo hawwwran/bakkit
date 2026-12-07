@@ -18,7 +18,9 @@ commit is SQL only.
 | object | type (1 chunk, 2 manifest, 3 chunk list), ID (32 bytes for a chunk, 16 otherwise), ciphertext length, SHA-256 of the ciphertext, the IDs of the objects it refers to |
 | version | `version_id` (16 bytes, the manifest's ID for a content version, random for a tombstone), `file_id`, `root_id`, kind (1 content, 2 tombstone), `manifest_id`, `reference_digest`, the committing device's key ID and signature, `commit_seq`, server time of receipt |
 
-Names, paths, sizes of files, modes and times are inside manifests. The
+Names, paths, sizes of files, modes and times are inside manifests,
+though a file's size can be read off the lengths of its chunks
+([threat model](../threat-model.md), section 4). The
 catalog of a repository is its list of versions: the current tree of a root
 is the latest version of each `file_id` that is not a tombstone, and the
 paths come from the manifests. Format v1 has no separate catalog object.
@@ -50,8 +52,8 @@ server stores them as edges of the graph and stores `D(object)`. A reference
 to an object of another repository, to an unknown object or to one that is
 being purged is refused. Declared references are trusted only as far as the
 declaring repository's own data goes: a wrong declaration can at worst let
-that repository's own objects be collected early, and section 6 lets a
-restorer notice.
+that repository's own objects be collected early, and the commit refuses
+one whose digest is not the signed one (section 6).
 
 API limit: an object declares at most 4096 references. The writer puts at
 most 4096 chunks into one chunk list (the format allows 65536), so a file of
@@ -204,9 +206,11 @@ digest it stored for the manifest, and keeps the signature with the
 versions.
 
 A restorer recomputes `D(manifest)` from what it decrypted and compares it
-with the version's `reference_digest`. A difference means the server's graph
-is not the set of objects the version needs, and the restorer reports it
-even though the data itself verified.
+with the version's `reference_digest`. A difference means the server's
+record is not what the device signed, and the restorer reports it even
+though the data itself verified. The restorer does not read the server's
+graph: a graph changed behind an unchanged digest shows only once an object
+it let go is missing.
 
 A version is unique by `version_id`. `commit_seq` is one counter per
 repository, assigned in the commit transaction; it orders versions for every

@@ -1,8 +1,8 @@
 # Threat model
 
 Status: the threat model MUST-13 asks for (`docs/requirements.md`, milestone
-M9), checked on 2026-12-07 against plan v0.4, the ADRs and the code of
-commit f0b55c2. The open questions at the end are the owner's to decide.
+M9), checked against plan v0.4, the ADRs and the code as they were on
+2026-12-07. The open questions at the end are the owner's to decide.
 
 This document states what Bakkit protects, from whom, by which mechanism,
 and where each protection ends. MUST-13 asks for exactly that: no claim of
@@ -594,7 +594,7 @@ from FastCDC with the fixed parameters of format v1 and no key (ADR 0007 §6,
 who has a candidate file can compute its chunk lengths, compare them with an
 account's, and so judge whether the account probably stores that file; the
 more chunks the file has, the more reliable the judgment. This follows from
-the format; the ADRs do not discuss it (open question 3).
+the format, as ADR 0007 §2 says (open question 3).
 
 No claim of zero metadata leakage is made (plan §2.2).
 
@@ -619,14 +619,18 @@ What a reader verifies:
   difference is reported, and an export marks the file
   `exported-record-mismatch` (ADR 0009 §6, ADR 0013 §4).
 
-On the last point: the server verifies the device's signature over the
-commit when the commit is made (ADR 0009 §6), but it does not hand the
-signature to readers. A version record carries the device's key ID and no
-signature (`crates/protocol/src/storage.rs`, `VersionRecord`; the signature
-is kept with the upload in `server/src/Storage/Uploads.php`). A reader
-compares with the digest the server reports, so the check finds a graph that
-disagrees with the server's own record, not a server that changed both.
-Content integrity does not depend on it.
+On the last point: the reader computes the digest from the authenticated
+manifest and chunk lists, which gives the value the device signed, so a
+digest the server changed is found without the signature. The reader does
+not read the server's graph, the references its collector follows; a graph
+changed behind an unchanged digest shows only once an object it let go is
+missing. The signature itself, which the server verifies when the commit is
+made (ADR 0009 §6), is kept with the upload and not handed to readers: a
+version record carries the device's key ID and no signature
+(`crates/protocol/src/storage.rs`, `VersionRecord`;
+`server/src/Storage/Uploads.php`). So a reader cannot check that a
+tombstone, or the device a version names, is what one of the owner's
+devices sent (open question 2).
 
 What a server can still do (plan §2.2):
 
@@ -721,17 +725,17 @@ that the list is the whole history.
    (`crates/agent/src/agent/engine.rs`). Should a device compare the
    server's highest commit number or event ID with its own record and report
    a server that went back?
-2. **Commit signatures.** ADR 0013 §4 says the server's list of a version's
-   objects "is compared with what the backing-up device signed". Readers get
-   the digest the server reports, not the signature
-   (`crates/protocol/src/storage.rs`). Either the wording or the API should
-   change.
-3. **Exact sizes and chunk-length fingerprinting.** ADR 0009 §1 lists the
-   sizes of files among what is inside manifests, and ADR 0007 §2 says the
-   server cannot test whether an account holds a known file. Plaintext chunk
-   lengths are in the clear (ADR 0007 §5) and chunking is unkeyed
-   (`crates/core/src/chunking.rs`). The ADRs should state this limit;
-   whether to key the chunker or pad lengths is a format decision.
+2. **Commit signatures.** The server keeps each commit's signature and
+   does not serve it (`crates/protocol/src/storage.rs`). The content and the
+   reference digest do not need it (section 5), but without it a reader
+   cannot check a tombstone, or which device made a version. Should version
+   records carry the signature, with a way for a reader to check that its
+   key was the owner's?
+3. **Chunk lengths.** Plaintext chunk lengths are in the clear (ADR 0007
+   §5) and the chunking has no key (`crates/core/src/chunking.rs`), so a
+   known file of many chunks can be recognised (section 4); ADR 0007 §2 and
+   ADR 0009 §1 state the limit. Whether to key the chunker or pad
+   lengths is a decision for a later format.
 4. **HTTPS for the page.** The shipped `.htaccess` and the nginx rules set
    no `Strict-Transport-Security` header and do not redirect `http` to
    `https`. Should they?
@@ -750,11 +754,8 @@ that the list is the whole history.
 7. **Key rotation and changing the words.** Plan §5 describes rewrapping on
    a change of the words and a separate rotation after a compromise. Neither
    is offered to the owner (no route in `server/src/App.php`); the core can
-   rewrap (ADR 0007 §8, test C09).
+   rewrap (ADR 0007 §8, test C09), and ADR 0007 §8 says that no client
+   offers it.
 8. **A way back after a claim reset.** Plan §4.2 asks for an old-owner
    recovery path or an administrator's reversal during the quarantine;
    neither exists (ADR 0010 §15).
-9. **Wording in `docs/deploy.md`.** "The stored objects are encrypted: a
-   copy of them reveals nothing without the recovery words" should say that
-   a copy reveals no content or names, that it does reveal the metadata of
-   section 4, and that a device's keys open it as the words do.

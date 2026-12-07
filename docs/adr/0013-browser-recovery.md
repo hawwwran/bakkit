@@ -133,8 +133,10 @@ The export runs in steps of one chunk. Between two steps the worker's
 event loop runs, so a cancellation is seen and a slow disk holds the
 export back instead of filling memory. Every chunk is authenticated and
 every file's SHA-256 and size are checked against its manifest while it is
-decrypted (ADR 0007); the server's list of a version's objects is compared
-with what the backing-up device signed (ADR 0009).
+decrypted (ADR 0007); the server's record of a version's objects, its
+reference digest, is compared with the digest computed from the manifest
+and chunk lists as decrypted, which is the one the backing-up device signed
+(ADR 0009, section 6).
 
 **An archive never says more than is true.** Each one ends with
 `bakkit-export-index.json`: account, repository, selection, the archive's

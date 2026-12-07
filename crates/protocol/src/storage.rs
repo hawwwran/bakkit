@@ -205,8 +205,9 @@ impl VersionRecord {
         RootId::from_bytes(self.root_id.0)
     }
 
-    /// The manifest and the reference digest the committing device signed,
-    /// for a content version that names both.
+    /// The manifest and the reference digest of a content version that
+    /// names both, as the server records the values the committing device
+    /// signed.
     pub fn content(&self) -> Option<(ManifestId, ReferenceDigest)> {
         match (self.kind, self.manifest_id, self.reference_digest) {
             (VersionKind::Content, Some(manifest), Some(digest)) => {
