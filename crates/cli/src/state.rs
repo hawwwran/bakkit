@@ -92,7 +92,8 @@ impl StateDirectory {
         let path = self.0.join(ACCOUNT_FILE);
         match fs::read_to_string(&path) {
             Ok(text) if text.trim_end() == binding => Ok(true),
-            // Made, and the writing of the tie cut short.
+            // Written in place, by an earlier build or where the file system
+            // has no hard links, and the writing cut short or under way.
             Ok(text) if text.trim().is_empty() => Err(StateError::Malformed(path)),
             Ok(_) => Err(StateError::OtherAccount(self.0.clone())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -104,31 +105,60 @@ impl StateDirectory {
     /// directory from before the tie is tied by its next use. True when
     /// this call made the tie.
     pub fn bind_account(&self, binding: &str) -> Result<bool, StateError> {
-        if self.ensure_account(binding)? {
-            return Ok(false);
-        }
         let path = self.0.join(ACCOUNT_FILE);
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.0)
             .map_err(|error| io_error(&self.0, error))?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|error| io_error(&path, error))?;
-        if let Err(error) = file
-            .write_all(format!("{binding}\n").as_bytes())
-            .and_then(|()| file.sync_all())
-        {
-            // A tie cut short would name no account and refuse every one.
-            let _ = fs::remove_file(&path);
-            return Err(io_error(&path, error));
+        // Another command may tie the directory between the look and the
+        // link; the next look finds its tie, to this account or another.
+        for _ in 0..3 {
+            if self.ensure_account(binding)? {
+                return Ok(false);
+            }
+            match self.link_tie(binding, &path) {
+                Err(StateError::Io { error, .. })
+                    if error.kind() == io::ErrorKind::AlreadyExists => {}
+                linked => {
+                    linked?;
+                    self.sync()?;
+                    return Ok(true);
+                }
+            }
         }
-        self.sync()?;
-        Ok(true)
+        // Something named `account` that is no file, such as a link to
+        // nowhere, or a tie taken back again each time.
+        Err(StateError::Malformed(path))
+    }
+
+    /// Written whole under a name of its own and linked into place: the tie
+    /// appears complete or not at all, and a link never replaces one there.
+    /// A command ended between the two leaves its draft, which nothing reads.
+    fn link_tie(&self, binding: &str, path: &Path) -> Result<(), StateError> {
+        let mut suffix = [0; 8];
+        OsRandom.fill(&mut suffix);
+        let draft = self
+            .0
+            .join(format!("{ACCOUNT_FILE}.{}.draft", hex(&suffix)));
+        let linked = write_tie(&draft, binding)
+            .map_err(|error| io_error(&draft, error))
+            .and_then(|()| {
+                fs::hard_link(&draft, path)
+                    .or_else(|error| match error.kind() {
+                        // vfat, exFAT and some network file systems have no
+                        // hard links: there the tie is written in place, and
+                        // a second command tying at the same moment may find
+                        // it empty.
+                        io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied => {
+                            write_tie(path, binding)
+                        }
+                        _ => Err(error),
+                    })
+                    .map_err(|error| io_error(path, error))
+            });
+        let _ = fs::remove_file(&draft);
+        linked
     }
 
     /// Takes back a tie whose account never took this directory's key.
@@ -215,6 +245,21 @@ impl StateDirectory {
             .map_err(|error| io_error(&path, error))?;
         Ok(RootId::from_bytes(id))
     }
+}
+
+/// A new file, never one that is there (`AlreadyExists` then); one whose
+/// writing is cut short is removed again.
+fn write_tie(path: &Path, binding: &str) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(format!("{binding}\n").as_bytes())
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| {
+            let _ = fs::remove_file(path);
+        })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -348,6 +393,52 @@ mod tests {
         );
         state.unbind_account().unwrap();
         assert!(state.bind_account("server account-b").unwrap());
+    }
+
+    #[test]
+    fn of_commands_tying_a_directory_at_once_one_makes_the_tie_and_the_others_find_it() {
+        for round in 0..20 {
+            let scratch = Scratch::new();
+            let state = StateDirectory(scratch.0.join("state"));
+            let start = std::sync::Barrier::new(8);
+            let outcomes: Vec<_> = std::thread::scope(|scope| {
+                let tying: Vec<_> = (0..8)
+                    .map(|n| {
+                        let (state, start) = (&state, &start);
+                        // Half of them for another account in odd rounds.
+                        let binding = if round % 2 == 1 && n % 2 == 1 {
+                            "server account-b"
+                        } else {
+                            "server account-a"
+                        };
+                        scope.spawn(move || {
+                            start.wait();
+                            (binding, state.bind_account(binding))
+                        })
+                    })
+                    .collect();
+                tying.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            let tie = fs::read_to_string(scratch.0.join("state/account")).unwrap();
+            let made: Vec<_> = outcomes
+                .iter()
+                .filter(|(_, outcome)| matches!(outcome, Ok(true)))
+                .collect();
+            assert_eq!(made.len(), 1, "round {round}: {outcomes:?}");
+            assert_eq!(tie, format!("{}\n", made[0].0));
+            for (binding, outcome) in &outcomes {
+                match outcome {
+                    Ok(_) => assert_eq!(tie.trim_end(), *binding),
+                    Err(StateError::OtherAccount(_)) => assert_ne!(tie.trim_end(), *binding),
+                    Err(other) => panic!("round {round}: {other}"),
+                }
+            }
+            let names: Vec<_> = fs::read_dir(scratch.0.join("state"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, ["account"], "no draft is left behind");
+        }
     }
 
     #[test]
