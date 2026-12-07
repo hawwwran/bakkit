@@ -123,6 +123,26 @@ final class ObjectStore
         return true;
     }
 
+    /**
+     * Whether staging/ and objects/, or the storage directory in place of
+     * one not made yet, are on one device, as `publish()` needs. A mount
+     * deeper in either tree is not seen here.
+     */
+    public function onOneFilesystem(): bool
+    {
+        $devices = [];
+        foreach (['staging', 'objects'] as $part) {
+            $path = "$this->storageDir/$part";
+            // A link to nothing, such as an unmounted disk, is no part not made yet.
+            $stat = file_exists($path) || is_link($path) ? @stat($path) : @stat($this->storageDir);
+            if ($stat === false) {
+                return false;
+            }
+            $devices[] = $stat['dev'];
+        }
+        return $devices[0] === $devices[1];
+    }
+
     /** @return ?array{size: int, sha256: string} of the published file, null when there is none */
     public function describe(string $repositoryId, ObjectRef $ref): ?array
     {

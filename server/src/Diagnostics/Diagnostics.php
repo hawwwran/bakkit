@@ -14,6 +14,7 @@ use Bakkit\Server\Lifecycle\ClockGuard;
 use Bakkit\Server\Migrator;
 use Bakkit\Server\Paths;
 use Bakkit\Server\ServerState;
+use Bakkit\Server\Storage\ObjectStore;
 use Bakkit\Server\Storage\Uploads;
 
 /**
@@ -96,8 +97,9 @@ final class Diagnostics
     }
 
     /**
-     * Storage must be outside the directory the web server publishes, and a
-     * file must survive the write, sync and rename sequence uploads use.
+     * Storage must be outside the directory the web server publishes, its
+     * staging/ and objects/ on one filesystem, and a file must survive the
+     * write, sync and rename sequence uploads use.
      */
     private function storage(bool $probeWrite): Check
     {
@@ -112,6 +114,9 @@ final class Diagnostics
         }
         if (Paths::isWithin($dir, $published)) {
             return new Check($name, false, 'storage_dir is inside the published directory');
+        }
+        if (!(new ObjectStore($dir))->onOneFilesystem()) {
+            return new Check($name, false, 'staging/ and objects/ of storage_dir are not on one filesystem: an object is published by renaming it');
         }
         if (!$probeWrite) {
             return is_writable($dir)

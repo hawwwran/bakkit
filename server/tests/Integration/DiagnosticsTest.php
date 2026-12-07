@@ -159,6 +159,26 @@ final class DiagnosticsTest extends DatabaseTestCase
         }
     }
 
+    /** Objects are published by rename(), which copies between filesystems. */
+    public function testStagingAndObjectsOnTwoFilesystemsFail(): void
+    {
+        $this->initialize();
+        $elsewhere = '/dev/shm/bakkit-test-' . bin2hex(random_bytes(8));
+        mkdir($elsewhere, 0700);
+        try {
+            symlink($elsewhere, $this->storageDir . '/objects');
+            self::assertNotSame(stat($this->storageDir)['dev'], stat($elsewhere)['dev'], 'the test needs /dev/shm on a filesystem of its own');
+            self::assertFalse(self::outcomes($this->diagnostics()->serving())['private-storage']);
+            self::assertFalse(self::outcomes($this->diagnostics()->all())['private-storage']);
+            rmdir($elsewhere);
+            self::assertFalse(self::outcomes($this->diagnostics()->all())['private-storage'], 'a link to nothing');
+        } finally {
+            @unlink($this->storageDir . '/objects');
+            @rmdir($elsewhere);
+        }
+        self::assertTrue(self::outcomes($this->diagnostics()->all())['private-storage']);
+    }
+
     /** The public health check can be called by anyone, as often as they like. */
     public function testServingChecksDoNotWriteToStorage(): void
     {
