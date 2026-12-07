@@ -45,14 +45,15 @@ epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 mkdir -p "$out"
 zip="$out/bakkit-server-$version.zip"
 
-python3 -I - "$zip" "$version" "$epoch" "$server_files" <<'PY'
+rust_library_notices="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"
+python3 -I - "$zip" "$version" "$epoch" "$server_files" "$rust_library_notices" <<'PY'
 import hashlib
 import os
 import sys
 import time
 import zipfile
 
-zip_path, version, epoch, server_files = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+zip_path, version, epoch, server_files, rust_library_notices = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 prefix = f"bakkit-server-{version}/"
 
 entries = {}  # name in the archive -> bytes
@@ -67,6 +68,9 @@ for directory, _, names in os.walk("web/dist"):
 entries["web/.htaccess"] = open("packaging/server/htaccess", "rb").read()
 entries["INSTALL.txt"] = open("packaging/server/INSTALL.txt", "rb").read()
 entries["LICENSE"] = open("LICENSE", "rb").read()
+entries["THIRD_PARTY_NOTICES"] = open("THIRD_PARTY_NOTICES", "rb").read()
+# The recovery engine links the Rust standard library; its notices come with the pinned compiler.
+entries["rust-library-COPYRIGHT.html"] = open(rust_library_notices, "rb").read()
 entries["VERSION"] = (version + "\n").encode()
 
 # index.php and cron.php in the published directory are the installer's stubs, never files of the page.

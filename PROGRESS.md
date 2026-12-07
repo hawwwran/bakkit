@@ -16,7 +16,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
 | M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
-| M9 | Not started |
+| M9 | In progress: source links, notices, license review and SBOMs |
 
 ## Plan and where it stands
 

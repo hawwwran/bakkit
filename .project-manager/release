@@ -356,6 +356,11 @@ run_release() {
         echo "::fail The tests failed; nothing was changed"
         exit 1
     fi
+    echo "::step Reviewing the licenses of the crates"
+    if ! scripts/sbom check </dev/null; then
+        echo "::fail A crate's license is not allowed, or THIRD_PARTY_NOTICES is not current; nothing was changed"
+        exit 1
+    fi
 
     echo "::step Setting the version to $PM_VERSION"
     bump_version
@@ -365,6 +370,9 @@ run_release() {
 
     build_zip
     build_into_channel
+    local sboms=("$PM_WORK_DIR/$APP_ID-$PM_VERSION.cdx.json" "$PM_WORK_DIR/bakkit-server-$PM_VERSION.cdx.json")
+    scripts/sbom cyclonedx application "$PM_VERSION" >"${sboms[0]}" </dev/null
+    scripts/sbom cyclonedx page "$PM_VERSION" >"${sboms[1]}" </dev/null
 
     local body="$PM_WORK_DIR/release-body.md"
     {
@@ -383,6 +391,8 @@ run_release() {
         echo "**The server**: \`$(basename "$zip")\` below, for PHP 8.5 hosting with SQLite."
         echo "\`INSTALL.txt\` in it and [docs/deploy.md](https://github.com/$REPO/blob/$PM_TAG/docs/deploy.md)"
         echo "say how to install and upgrade it, with a shell or with only FTP and a cron panel."
+        echo
+        echo "The \`.cdx.json\` files are the CycloneDX SBOMs of the two; THIRD_PARTY_NOTICES is in both."
         if [ -n "${PM_PREVIOUS_TAG:-}" ]; then
             printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$REPO" "$PM_PREVIOUS_TAG" "$PM_TAG"
         fi
@@ -406,7 +416,7 @@ run_release() {
     fi
 
     echo "::step Creating the GitHub release"
-    gh release create "$PM_TAG" --repo "$REPO" --title "$APP_NAME $PM_VERSION" --notes-file "$body" "$zip"
+    gh release create "$PM_TAG" --repo "$REPO" --title "$APP_NAME $PM_VERSION" --notes-file "$body" "$zip" "${sboms[@]}"
 
     push_channel
     echo "::url $(gh release view "$PM_TAG" --repo "$REPO" --json url --jq .url)"

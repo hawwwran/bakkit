@@ -41,6 +41,9 @@ modules:
       - install -Dm644 -t /app/share/metainfo packaging/linux/com.hawwwran.bakkit.metainfo.xml
       - for size in 512 256 128 64 32; do install -Dm644 assets/icons/bakkit-$size.png /app/share/icons/hicolor/${size}x${size}/apps/com.hawwwran.bakkit.png; done
       - install -Dm644 -t /app/share/icons/hicolor/symbolic/apps assets/tray/com.hawwwran.bakkit-*-symbolic.svg
+      # The licenses: Bakkit's, the crates' and the Rust standard library's, which the compiler brings.
+      - install -Dm644 -t /app/share/licenses/com.hawwwran.bakkit LICENSE THIRD_PARTY_NOTICES
+      - install -Dm644 toolchain/installed/share/doc/rust/COPYRIGHT-library.html /app/share/licenses/com.hawwwran.bakkit/rust-library-COPYRIGHT.html
     sources:
       # The files git tracks, as they are in the working tree, with the
       # vendored crates named in .cargo/config.toml.

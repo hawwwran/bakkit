@@ -29,7 +29,7 @@ if [[ -z "${BAKKIT_VERIFY_CAPPED:-}" ]] && systemd-run --user --scope --quiet tr
 fi
 
 usage() {
-    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6|M7|M8 [--automated-only] [--keep-stack] [--only PREFIX]..." >&2
+    echo "Usage: scripts/verify --milestone M0|M1|M2|M3|M4|M5|M6|M7|M8|M9 [--automated-only] [--keep-stack] [--only PREFIX]..." >&2
     exit 2
 }
 
@@ -50,7 +50,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$MILESTONE" in
-    M0|M1|M2|M3|M4|M5|M6|M7|M8) ;;
+    M0|M1|M2|M3|M4|M5|M6|M7|M8|M9) ;;
     *) echo "verify: no checks are implemented for milestone '${MILESTONE}'" >&2; exit 2 ;;
 esac
 LEVEL="${MILESTONE#M}"
@@ -1038,8 +1038,8 @@ problems += [info.filename for info in archive.infolist() if (info.external_attr
 tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "server/src", "server/bin", "server/migrations"],
                          capture_output=True, text=True, check=True).stdout.split()
 needed = {name.removeprefix("server/") for name in tracked} | {
-    "VERSION", "INSTALL.txt", "LICENSE", "public/index.php", "public/cron.php", "config/config.example.php",
-    "web/index.html", "web/.htaccess", "SHA256SUMS",
+    "VERSION", "INSTALL.txt", "LICENSE", "THIRD_PARTY_NOTICES", "rust-library-COPYRIGHT.html",
+    "public/index.php", "public/cron.php", "config/config.example.php", "web/index.html", "web/.htaccess", "SHA256SUMS",
 }
 problems += [f"missing {name}" for name in sorted(needed - set(inside))]
 listed = {}
@@ -1052,6 +1052,48 @@ problems += [f"SHA256SUMS: {name} differs" for name in sorted(listed)
 print(f"{len(names)} entries below {top}, sha256 of the ZIP printed by the build")
 for problem in problems:
     print(f"not as ADR 0014 says: {problem}")
+sys.exit(1 if problems else 0)
+PY
+}
+
+# The SBOM of each artifact is valid CycloneDX as far as Bakkit uses it,
+# and names the crates THIRD_PARTY_NOTICES names for that artifact.
+check_sboms() {
+    local artifact
+    for artifact in application page; do
+        python3 -I scripts/sbom cyclonedx "$artifact" 0.0.0 >"$RUN_DIR/$artifact.cdx.json" || return 1
+    done
+    python3 -I - "$RUN_DIR" THIRD_PARTY_NOTICES <<'PY'
+import json, re, sys, urllib.parse
+
+problems = []
+notices = open(sys.argv[2], encoding="utf-8").read().split("\n\nLICENSE TEXTS\n")[0]
+listed = re.findall(r"^(\S+) (\S+): .+ \[(.+)\]$", notices, re.MULTILINE)
+for artifact in ("application", "page"):
+    bom = json.load(open(f"{sys.argv[1]}/{artifact}.cdx.json"))
+    if (bom.get("bomFormat"), bom.get("specVersion")) != ("CycloneDX", "1.6"):
+        problems.append(f"{artifact}: not CycloneDX 1.6")
+    refs = {bom["metadata"]["component"]["bom-ref"]}
+    for component in bom["components"]:
+        refs.add(component["bom-ref"])
+        name = f"{artifact}: {component.get('name')} {component.get('version')}"
+        if component.get("purl") != f"pkg:cargo/{component.get('name')}@{urllib.parse.quote(component.get('version', ''), safe='')}":
+            problems.append(f"{name}: purl {component.get('purl')}")
+        if not [entry for entry in component.get("licenses", []) if entry.get("expression")]:
+            problems.append(f"{name}: no license")
+        if not [h for h in component.get("hashes", []) if h["alg"] == "SHA-256" and re.fullmatch(r"[0-9a-f]{64}", h["content"])]:
+            problems.append(f"{name}: no SHA-256")
+    for dependency in bom["dependencies"]:
+        for ref in [dependency["ref"], *dependency["dependsOn"]]:
+            if ref not in refs:
+                problems.append(f"{artifact}: dependency on {ref}, which is not a component")
+    in_bom = {(c["name"], c["version"]) for c in bom["components"]}
+    in_notices = {(name, version) for name, version, where in listed if artifact in where.split(", ")}
+    problems += [f"{artifact}: {n} {v} is in the SBOM, not in the notices" for n, v in sorted(in_bom - in_notices)]
+    problems += [f"{artifact}: {n} {v} is in the notices, not in the SBOM" for n, v in sorted(in_notices - in_bom)]
+    print(f"{artifact}: {len(in_bom)} crates, {len(bom['dependencies'])} dependency entries")
+for problem in problems:
+    print(problem)
 sys.exit(1 if problems else 0)
 PY
 }
@@ -1163,9 +1205,11 @@ for directory, _, names in os.walk(sys.argv[2]):
             executables.append(path)
 needed = {"bin/bakkit", "bin/bakkit-desktop", "share/applications/com.hawwwran.bakkit.desktop",
           "share/metainfo/com.hawwwran.bakkit.metainfo.xml", "share/icons/hicolor/512x512/apps/com.hawwwran.bakkit.png",
-          "share/icons/hicolor/symbolic/apps/com.hawwwran.bakkit-working-symbolic.svg"}
+          "share/icons/hicolor/symbolic/apps/com.hawwwran.bakkit-working-symbolic.svg",
+          "share/licenses/com.hawwwran.bakkit/LICENSE", "share/licenses/com.hawwwran.bakkit/THIRD_PARTY_NOTICES",
+          "share/licenses/com.hawwwran.bakkit/rust-library-COPYRIGHT.html"}
 # .ref is the mark Flatpak puts into every deployed tree.
-allowed = ("bin/", "share/applications/", "share/metainfo/", "share/icons/hicolor/", ".ref")
+allowed = ("bin/", "share/applications/", "share/metainfo/", "share/icons/hicolor/", "share/licenses/com.hawwwran.bakkit/", ".ref")
 problems = [f"missing {name}" for name in sorted(needed - set(files))]
 problems += [f"not part of the package: {name}" for name in files if not name.startswith(allowed)]
 problems += [f"executable besides the two programs: {name}" for name in executables if name not in ("bin/bakkit", "bin/bakkit-desktop")]
@@ -1342,6 +1386,11 @@ if [[ "$LEVEL" -ge 8 ]]; then
     step "M8 Flatpak: installed from the signed repository, permissions and files as the manifest says, both programs start" check_flatpak_package
     step "M8 the verifier fails without a prerequisite, with a step left out and with a required test missing" check_verifier_fails
     step "M8 required acceptance tests ran and passed" check_required_tests M8
+fi
+
+if [[ "$LEVEL" -ge 9 ]]; then
+    step "M9 licenses: every crate shipped is allowed with the AGPL; THIRD_PARTY_NOTICES is current" python3 -I scripts/sbom check
+    step "M9 SBOMs of the Flatpak and the server ZIP: every crate with its license and hash, as the notices list them" check_sboms
 fi
 
 say

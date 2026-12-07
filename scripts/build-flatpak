@@ -84,7 +84,7 @@ echo "== sources"
 rm -rf "$OUT/source"
 mkdir -p "$OUT/source"
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard -- \
-    Cargo.toml Cargo.lock rust-toolchain.toml LICENSE .cargo crates packaging/linux assets) \
+    Cargo.toml Cargo.lock rust-toolchain.toml LICENSE THIRD_PARTY_NOTICES .cargo crates packaging/linux assets) \
     | (cd "$ROOT" && while IFS= read -r -d '' file; do [[ -e "$file" ]] && printf '%s\0' "$file"; done) \
     | (cd "$ROOT" && cpio --null --pass-through --make-directories --quiet "$OUT/source")
 # Every crate of the lock file, for all platforms: cargo cannot tell which
