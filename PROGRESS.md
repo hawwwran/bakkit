@@ -101,7 +101,9 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
 - [ ] **M9 Release candidate**
-  - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 settled on 2026-12-07)
+  - [ ] requirement and test matrix complete
+  - [x] SBOM, THIRD_PARTY_NOTICES, source links (gate G11 settled on 2026-12-07)
+  - [x] threat model (`docs/threat-model.md`), checked against the ADRs and the code; its open questions are the owner's
   - [x] drills: empty-device and browser-only recovery, corruption, recall, a closure scheduled and taken back, revocation (`scripts/browser-flows drills`); a closure carried through to the purge is M4's, on the server's clock
   - [x] concurrency stress (`scripts/stress`): three accounts, each from two folders at once, while read, restored and changed
   - [ ] the 24-hour soak is started for the owner to judge
@@ -526,9 +528,9 @@ passed in full.
 
 ## Next step
 
-M9, release candidate: the requirement and test matrix, SBOM and notices,
-the threat model, the drills, concurrency stress and the soak. The slices
-are in "Plan and where it stands".
+M9, release candidate: the requirement and test matrix, a full run of the
+verifier and the evidence. The soak runs for a day and is the owner's to
+judge (M9-SOAK). The slices are in "Plan and where it stands".
 
 ## Resuming
 

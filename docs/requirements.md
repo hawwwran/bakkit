@@ -27,7 +27,7 @@ open decisions are in [gates.md](gates.md).
 | MUST-10 | Client-generated random 256-bit secrets; AES-256-GCM for content and recovery protection; full 128-bit tag [2.1, 6] | C03, C04, C11 | M1 | format v1 core: done and tested (M1) |
 | MUST-11 | No plaintext data key or recovery phrase ever reaches the server; secrets not wrapped solely with RSA or classical ECDH [2.1] | C07, C12 | M1, M2 | client half done (M1); the claim and session routes carry public keys, signatures and the sealed envelope only (M2); object routes open |
 | MUST-12 | Confidentiality holds when the whole server dump leaks [2.1] | C12 | M1, M3 | done (M3) as a key-separation test: no client secret in a copy of the whole server |
-| MUST-13 | No claim of absolute or whole-application post-quantum security; limits of a compromised host stated honestly [2.1, 2.2] | threat model review | M9 | open |
+| MUST-13 | No claim of absolute or whole-application post-quantum security; limits of a compromised host stated honestly [2.1, 2.2] | threat model review | M9 | done (M9): [threat-model.md](threat-model.md), checked against the ADRs and the code; its open questions are the owner's |
 | MUST-14 | 256 bits of CSPRNG entropy as a checksummed word phrase; a human password is never accepted as equivalent [5] | C01, C02 | M1 | done and tested (M1) |
 | MUST-15 | Envelope retrievable before login, bounded in size and rate, bound to account, repository and epoch; KDF parameters validated before allocation [5] | C05, A10 | M1, M2 | done and tested (M1, M2) |
 | MUST-16 | Secrets never in URLs, logs, telemetry, crash reports or shell arguments [5] | C07, W07, URL policy tests | M0 onward | server URL with credentials refused |

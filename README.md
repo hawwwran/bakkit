@@ -24,7 +24,8 @@ recovery page has been checked in real desktop sessions, in browsers other
 than Chrome or by its owner, so this is not ready to be the backup of a
 real machine.
 [PROGRESS.md](PROGRESS.md) says what exists, what was verified and what is
-next.
+next. What Bakkit protects against, and where that protection ends, is in
+[docs/threat-model.md](docs/threat-model.md).
 
 ## Where things are
 
@@ -38,7 +39,7 @@ next.
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
 | `scripts/` | `verify`, `build-web`, `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `export-icons`, `x11-close-request` |
 | `assets/` | The approved icon, its PNG exports and the tray icons |
-| `docs/` | ADRs, gates, MUST checklist, traceability, API draft, evidence |
+| `docs/` | ADRs, gates, MUST checklist, threat model, traceability, API draft, evidence |
 | `packaging/flatpak/` | Flatpak manifests (so far the M0 portal spike) |
 | `packaging/linux/` | The launcher's desktop entry and a per-user install script |
 
