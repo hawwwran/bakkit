@@ -121,3 +121,10 @@ milestone = "M8"
 title = "The project's homepage for the AppStream metadata (the Flatpak goes to the hwnhub channel with its key, the owner's choice of 2026-12-04)"
 status = "passed"
 how = "An owner decision; record it in docs/evidence/M8.md. The key stays off this repository."
+
+[[check]]
+id = "M9-SOAK"
+milestone = "M9"
+title = "The 24-hour soak: the agent's memory, open files, threads and state, and the server's containers, stay bounded through a day of changes"
+status = "pending"
+how = "Run scripts/soak, judge agent.csv and server.csv in its output directory, and record the run in docs/evidence/M9.md."

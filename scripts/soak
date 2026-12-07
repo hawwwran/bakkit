@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The 24-hour soak of the release candidate (plan, M9): the agent of
+# crates/agent/tests/soak.rs, built for release, through a day of changes
+# against a development stack of its own, with cron every minute as a host
+# runs it.
+#
+#   scripts/soak [--seconds N] [--out DIRECTORY]
+#
+# N defaults to 86400. DIRECTORY, by default target/soak/<start time>, gets
+#   agent.csv     a line a minute of the agent: memory, files, threads, state
+#   server.csv    a line a minute of each container: memory, CPU, storage
+#   summary.txt   the first and last quarter compared, written at the end
+#   soak.log      the test's output, stack.log the stack's start
+# The stack is removed at the end, also when the run is stopped with Ctrl-C.
+# The test process may use 1 GiB at most, the build 4 GiB.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SECONDS_TO_RUN=86400
+OUT=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --seconds) SECONDS_TO_RUN="${2:?}"; shift 2 ;;
+        --out) OUT="${2:?}"; shift 2 ;;
+        *) echo "usage: scripts/soak [--seconds N] [--out DIRECTORY]" >&2; exit 2 ;;
+    esac
+done
+OUT="${OUT:-$ROOT/target/soak/$(date -u +%Y%m%dT%H%M%SZ)}"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+cd "$ROOT"
+
+PROJECT="bakkit-soak-$$"
+PORT="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+# The stack reads its own copy of the configuration, as in scripts/verify.
+STACK_DIR="$(mktemp -d)"
+cp dev/config.dev.php "$STACK_DIR/config.dev.php"
+chmod 755 "$STACK_DIR" && chmod 644 "$STACK_DIR/config.dev.php"
+export BAKKIT_DEV_PORT="$PORT" BAKKIT_CRON_INTERVAL=60 BAKKIT_DEV_CONFIG="$STACK_DIR/config.dev.php"
+compose() { docker compose -p "$PROJECT" -f "$ROOT/dev/compose.yaml" "$@"; }
+capped() { systemd-run --user --scope -q -p MemoryMax="$1" -p MemorySwapMax=0 "${@:2}"; }
+
+SAMPLER=""
+finish() {
+    [[ -z "$SAMPLER" ]] || { pkill -P "$SAMPLER"; kill "$SAMPLER"; } 2>/dev/null || true
+    compose down -v --rmi local --remove-orphans >>"$OUT/stack.log" 2>&1 || true
+    rm -rf "$STACK_DIR"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+echo "soak: $SECONDS_TO_RUN s against http://127.0.0.1:$PORT, results in $OUT"
+capped 4G cargo test --locked -j 2 --release -p bakkit-agent --test soak --no-run >"$OUT/stack.log" 2>&1
+compose up -d --build --wait --wait-timeout 180 >>"$OUT/stack.log" 2>&1
+compose exec -T -w /srv/bakkit/server php php bin/migrate.php >>"$OUT/stack.log" 2>&1
+
+# The server's side, a line a minute.
+(
+    echo "unix_time,container,memory,cpu,storage_bytes"
+    while sleep 60; do
+        now="$(date -u +%s)"
+        storage="$(compose exec -T php du -sb /var/lib/bakkit/storage 2>/dev/null | cut -f1)" || storage=""
+        # Without IDs docker would report every container of the host.
+        ids="$(compose ps -q 2>/dev/null)" || ids=""
+        [[ -n "$ids" ]] || continue
+        docker stats --no-stream --format '{{.Name}},{{.MemUsage}},{{.CPUPerc}}' $ids 2>/dev/null \
+            | sed "s|^|$now,|; s|\$|,$storage|" || true
+    done
+) >"$OUT/server.csv" &
+SAMPLER=$!
+disown "$SAMPLER"
+
+status=0
+BAKKIT_TEST_SERVER="http://127.0.0.1:$PORT" BAKKIT_SOAK_SECONDS="$SECONDS_TO_RUN" BAKKIT_SOAK_OUT="$OUT" \
+    capped 1G cargo test --locked -j 2 --release -p bakkit-agent --test soak -- --ignored --nocapture \
+    >"$OUT/soak.log" 2>&1 || status=$?
+tail -5 "$OUT/soak.log"
+echo "soak: exit $status; agent.csv, server.csv and summary.txt in $OUT"
+exit "$status"

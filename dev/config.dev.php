@@ -59,6 +59,8 @@ return [
         ['handle' => 'stress_1', 'alias' => 'stress-1'],
         ['handle' => 'stress_2', 'alias' => 'stress-2'],
         ['handle' => 'stress_3', 'alias' => 'stress-3'],
+        // crates/agent/tests/soak.rs, from scripts/soak and scripts/verify.
+        ['handle' => 'soak', 'alias' => 'soak'],
         ['handle' => 'desk', 'alias' => 'desk'],
     ],
     // The verifier and the client tests send bursts from one address.

@@ -2230,3 +2230,10 @@ acceptance = "M9 drills: recall, revocation, empty-device and browser-only recov
 milestone = "M9"
 package = "browser"
 name = "drills"
+
+# M9: the soak, for four minutes in the verifier and for a day in scripts/soak.
+[[test]]
+acceptance = "M9 soak: the agent through a day of changes in bounded resources"
+milestone = "M9"
+package = "bakkit-agent"
+name = "the_agent_runs_for_a_day_in_bounded_resources"

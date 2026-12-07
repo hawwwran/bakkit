@@ -1060,6 +1060,17 @@ sys.exit(1 if problems else 0)
 PY
 }
 
+# M9: the soak of scripts/soak for four minutes, so that the day-long run is
+# known to work and every kind of change it makes has happened once.
+check_soak() {
+    local output
+    output="$(BAKKIT_TEST_SERVER="$BASE" BAKKIT_SOAK_SECONDS=240 BAKKIT_SOAK_OUT="$RUN_DIR/soak" \
+        cargo test --locked -j 2 -p bakkit-agent --test soak -- --ignored --nocapture 2>&1)" \
+        || { echo "$output"; return 1; }
+    echo "$output" | tee -a "$LIVE_RESULTS"
+    grep -q 'test result: ok. 1 passed; 0 failed' <<<"$output"
+}
+
 # M9: several accounts at once, each from two folders side by side, while
 # they are read, restored and changed; cron runs every two seconds beside.
 check_stress() {
@@ -1401,6 +1412,7 @@ fi
 if [[ "$LEVEL" -ge 9 ]]; then
     step "M9 licenses: every crate shipped is allowed with the AGPL; THIRD_PARTY_NOTICES is current" python3 -I scripts/sbom check
     step "M9 SBOMs of the Flatpak and the server ZIP: every crate with its license and hash, as the notices list them" check_sboms
+    step "M9 soak, four minutes of the day-long run: the agent on real time, the words restore its folder" check_soak
     step "M9 concurrency stress: accounts backed up from two folders at once while read, restored and changed; each restores whole" check_stress
     step "M9 storage accounting matches the files after the stress" check_storage_accounting
     step "M9 nothing left the server before its deadline" check_nothing_left_early
