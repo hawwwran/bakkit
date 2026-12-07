@@ -20,7 +20,7 @@ export function devStack(project) {
   /** One query on the stack's database, its rows as the PHP helper prints them. */
   async function sql(query) {
     const script = await readFile(join(ROOT, "scripts/lib/dev-database.php"));
-    const running = run("docker", [...base, "exec", "-T", "php", "php", "--", "query", query]);
+    const running = run("docker", [...base, "exec", "-T", "php", "php", "--", "query", query], { maxBuffer: 64 * MIB });
     running.child.stdin.end(script);
     return (await running).stdout.trim();
   }
