@@ -119,5 +119,5 @@ how = "docs/evidence/M8.md, section 'The Flatpak in a real session', on each des
 id = "M8-RELEASE-KEY"
 milestone = "M8"
 title = "The project's homepage for the AppStream metadata (the Flatpak goes to the hwnhub channel with its key, the owner's choice of 2026-12-04)"
-status = "pending"
+status = "passed"
 how = "An owner decision; record it in docs/evidence/M8.md. The key stays off this repository."

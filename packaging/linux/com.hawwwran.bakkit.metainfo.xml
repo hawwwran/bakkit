@@ -34,6 +34,9 @@
       všechno i prohlížeč, bez tohoto programu.
     </p>
   </description>
+  <url type="homepage">https://github.com/hawwwran/bakkit</url>
+  <url type="bugtracker">https://github.com/hawwwran/bakkit/issues</url>
+  <url type="vcs-browser">https://github.com/hawwwran/bakkit</url>
   <launchable type="desktop-id">com.hawwwran.bakkit.desktop</launchable>
   <provides>
     <binary>bakkit</binary>

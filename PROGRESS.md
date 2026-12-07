@@ -15,7 +15,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M5 Background agent | Automated checks pass (45/45, the 41 of M0 to M4 included). The check with the real keyring (M5-KEYRING) is the owner's. Choosing folders, notifications and restore in a window are M6 |
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
-| M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host, the Flatpak in real sessions and the release key are the owner's (four M8 checks) |
+| M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
 | M9 | Not started |
 
 ## Plan and where it stands
@@ -99,7 +99,7 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] the verifier fails on a missing prerequisite and on a skipped required test (P07), tested as such
   - [x] deployment, upgrade and runbook documentation (`docs/deploy.md`)
   - [x] verifier steps, evidence, review, commit
-  - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03), the homepage (M8-RELEASE-KEY)
+  - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
 - [ ] **M9 Release candidate**
   - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 is the owner's)
   - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
@@ -466,8 +466,9 @@ Open for the owner (none of it blocks M9):
 
 - M8-REAL-HOST, M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: the steps are
   in the evidence.
-- M8-RELEASE-KEY: the homepage of the metainfo. The Flatpak goes to the
-  hwnhub channel, signed with its key (the owner's choice, 2026-12-04).
+- M8-RELEASE-KEY: settled on 2026-12-07. The homepage is the public
+  repository; the Flatpak goes to the hwnhub channel, signed with its key
+  (the owner's choice, 2026-12-04).
 - Two nits of review round 3, not done: the new page is copied before the
   migration, so a failed migration leaves it with the old release; a
   tampered list of the page's files could remove a file through a
@@ -504,6 +505,23 @@ the agent's reply and its show callback, which passed 104 runs before and
 5 runs after; the M1 to M7 lists of required tests failed with it,
 because cargo stopped at that test binary. `cargo test --workspace` then
 passed in full.
+
+## 2026-12-07: findings of earlier work, fixed at the owner's word
+
+- The agent asks for the window before it answers a second start: the
+  agent host test raced with the reply about once in a hundred runs, and
+  passed 200 runs after.
+- `store()` discards its staged file whenever publishing fails, not only
+  on an API or a database error.
+- Doctor and health fail when `staging/` and `objects/` are on two
+  filesystems. Not covered, left as review nits: a mount deeper in either
+  tree, and two bind mounts of one filesystem, which share a device
+  number while rename() between them copies (the same holds for the
+  check in `publish()`).
+- The hosting probe trims the names of disabled functions; deploy.md and
+  ADR 0003 describe the SQLite database.
+- The foreign probe in the FTP root of the owner's host was deleted; a
+  copy is in the ignored `temp/`.
 
 ## Next step
 
