@@ -3,7 +3,7 @@
 Short and current: what is done, how it was verified, what blocks, what is
 next. Details per milestone are in `docs/evidence/`.
 
-## Status on 2026-12-04
+## Status on 2026-12-07
 
 | Milestone | State |
 |---|---|
@@ -16,7 +16,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
 | M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
-| M9 | In progress: source links, notices, license review, SBOMs, drills and the concurrency stress done |
+| M9 Release candidate | Automated checks pass (82, the 73 of M0 to M8 included). The 24-hour soak runs until 2026-12-08 and is the owner's to judge (M9-SOAK); the threat model's open questions are the owner's |
 
 ## Plan and where it stands
 
@@ -100,13 +100,15 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] deployment, upgrade and runbook documentation (`docs/deploy.md`)
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
-- [ ] **M9 Release candidate**
+- [x] **M9 Release candidate** (automated part)
   - [x] requirement and test matrix complete: every MUST has its status, the checks of M9 are in `docs/traceability.md`
   - [x] SBOM, THIRD_PARTY_NOTICES, source links (gate G11 settled on 2026-12-07)
   - [x] threat model (`docs/threat-model.md`), checked against the ADRs and the code; its open questions are the owner's
   - [x] drills: empty-device and browser-only recovery, corruption, recall, a closure scheduled and taken back, revocation (`scripts/browser-flows drills`); a closure carried through to the purge is M4's, on the server's clock
   - [x] concurrency stress (`scripts/stress`): three accounts, each from two folders at once, while read, restored and changed
-  - [ ] the 24-hour soak is started for the owner to judge
+  - [x] the 24-hour soak is started for the owner to judge (2026-12-07, `target/soak/2026-12-07`)
+  - [x] verifier steps, evidence, review, commit
+  - [ ] owner: the soak's result (M9-SOAK), the threat model's open questions
 
 ## M0
 
@@ -526,11 +528,56 @@ passed in full.
 - The foreign probe in the FTP root of the owner's host was deleted; a
   copy is in the ignored `temp/`.
 
+## M9
+
+Verified with:
+
+```
+scripts/verify --milestone M9 --automated-only   # 82 passed, 0 failed, 0 skipped, exit 0
+```
+
+Evidence, the soak, what review fixed and what is open for the owner:
+[docs/evidence/M9.md](docs/evidence/M9.md). The threat model:
+[docs/threat-model.md](docs/threat-model.md).
+
+What works: every crate shipped has a license that goes with the AGPL,
+`THIRD_PARTY_NOTICES` and two CycloneDX SBOMs list them, and both artifacts
+carry the notices; the window and the page say where the source is. The
+drills recall a removal, shut a stolen device out, restore a lost computer
+from the words alone on the command line and in the page, and find damage
+on the server without writing a damaged file. Three accounts backed up from
+two folders each at once, while read, restored and changed, restore whole
+and leave the storage accounting exact. Four minutes of the soak pass in
+every run; the day-long run started on 2026-12-07.
+
+Run `20261207T102002Z`, every commit after `/code-review medium`.
+
+Decisions taken without asking, all reversible:
+
+- The soak runs the agent in the test process with a stand-in keyring, not
+  the packaged program, so the real keyring is not touched.
+- The stress keeps to three accounts: every command derives keys with
+  Argon2id at 64 MiB.
+- No open question of the threat model is taken as critical: none weakens
+  confidentiality, and each needs a decision of the owner's.
+
+Open for the owner:
+
+- M9-SOAK: judge `agent.csv` and `server.csv` in `target/soak/2026-12-07`
+  once the run ends on 2026-12-08.
+- The threat model's eight open questions, two of them with a proposal
+  (a rollback check on connecting; admin requests through the cron address
+  on a host without a shell).
+- `pin-project-lite` 0.2.17 is held by an exception until 2026-12-16; from
+  then the dependency check fails until 0.2.19 replaces it.
+- The manual checks of M0 and M5 to M8, as before.
+
 ## Next step
 
-M9, release candidate: the requirement and test matrix, a full run of the
-verifier and the evidence. The soak runs for a day and is the owner's to
-judge (M9-SOAK). The slices are in "Plan and where it stands".
+The plan's automated work is done. What remains is the owner's: the soak's
+result, the manual checks in real sessions and on the real host, and the
+threat model's open questions. A release is cut with
+`.project-manager/release` when the owner decides.
 
 ## Resuming
 
