@@ -379,10 +379,12 @@ fn accept(
                     None => {
                         let _ = send(&stream, &refusal("this agent does not know that request"));
                     }
+                    // Asked for before the answer: the second start that is
+                    // told "done" exits, and the request must be recorded
+                    // by then.
                     Some(Request::Activate) => {
-                        if send(&stream, &done(None)).is_ok() {
-                            on_activate();
-                        }
+                        on_activate();
+                        let _ = send(&stream, &done(None));
                     }
                     Some(Request::Status) => {
                         let _ = send(&stream, &done(Some(service.status())));
