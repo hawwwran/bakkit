@@ -587,6 +587,13 @@ and backs up again what it lost. It compares on every lifecycle check and
 on every commit, whose numbers a server that went back gives out again.
 Two unit tests and a live one (`agent_flows`, now 13) cover it.
 
+Also after that run, at the owner's word (threat model, open question 6):
+on a host without a shell the cron address carries out a command of
+`admin.php` that the owner uploads as `admin-request`, once, and keeps the
+outcome in `admin-result`; `bin/admin.php` and the cron address share the
+code (`server/src/Admin`). Two PHPUnit tests and the shell-less hosting
+check, which resets a claim and lists the accounts that way, cover it.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not
@@ -600,9 +607,8 @@ Open for the owner:
 
 - M9-SOAK: judge `agent.csv` and `server.csv` in `target/soak/2026-12-07`
   once the run ends on 2026-12-08.
-- The threat model's open questions; the first is decided and done, and
-  the sixth has a proposal (admin requests through the cron address on a
-  host without a shell).
+- The threat model's open questions 2 to 5, 7 and 8; the first and the
+  sixth are decided and done.
 - `pin-project-lite` 0.2.17 is held by an exception until 2026-12-16; from
   then the dependency check fails until 0.2.19 replaces it.
 - The manual checks of M0 and M5 to M8, as before.

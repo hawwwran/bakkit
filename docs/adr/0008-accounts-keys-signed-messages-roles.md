@@ -217,7 +217,8 @@ not depend on a credential that is inside it.
 
 ## 8. Administrator operations
 
-Command line only (`bin/admin.php`); no route performs them.
+From `bin/admin.php`, or on a host without a shell from a request the owner
+uploads for the cron address (ADR 0014, section 4a); no route performs them.
 
 - **Rename**: the alias changes in the configuration; `bin/migrate.php`
   applies it. Nothing signed contains the alias.

@@ -146,7 +146,7 @@ the runbook says to back the database up before an upgrade.
 Some hosts offer FTP and a cron panel that calls a URL, and nothing that
 runs a command. For them the published directory has a second stub,
 `cron.php`, written by `install.php` like `index.php`. Called over HTTP,
-it does two things:
+it does three things:
 
 - **A cron run**, the same as `php ~/bakkit/cron.php`. The address takes
   no input and answers one word: `ran`, `upgraded`, `skipped` or
@@ -173,6 +173,18 @@ it does two things:
   not run, which `doctor` reports. An installation by `install.php` from
   a shell removes a `next` that waits, so that an older upload is not
   installed over it.
+- **An administrator's command that the owner asked for.** The owner
+  uploads `admin-request` into the base, holding one command the way
+  `bin/admin.php` takes it: `accounts`, `reset-claim HANDLE --yes` or
+  `accept-clock --yes` (the same code, `server/src/Admin`). Under the
+  lock, after an installation `next` asked for and before cron, a file at
+  least ten seconds old (not one still being uploaded) is renamed out of
+  the way and only then carried out, so no call runs it twice; one that a
+  call cut short left renamed is recorded as interrupted and not run
+  again. What became of each request is appended to `admin-result` in the
+  base, mode 0600: the output, or `refused:` or `failed:` with the reason.
+  As with `next`, only someone who can write the base can ask; the address
+  reads nothing from the HTTP request.
 
 The first installation goes the same way. Before it, nothing in the
 published directory knows the base, so the owner uploads the stub once,

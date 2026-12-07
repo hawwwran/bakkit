@@ -246,7 +246,8 @@ final class Diagnostics
                 $suspended === null,
                 $suspended === null
                     ? 'retention and delayed removal run'
-                    : "stopped: $suspended; check the host's date, then run bin/admin.php accept-clock --yes",
+                    : "stopped: $suspended; check the host's date, then run bin/admin.php accept-clock --yes"
+                        . ' (without a shell: upload it as admin-request)',
             );
         }
         return $checks;

@@ -304,7 +304,8 @@ by mistake would make everything pending look due.
 Each cron run compares the clock with the mark the previous run left. If it
 moved forward by more than 24 hours, retention and collection stop and stay
 stopped, across runs, until the administrator has checked the host's date
-and run `php bin/admin.php accept-clock --yes`. A host that was down for
+and run `php bin/admin.php accept-clock --yes`, or uploaded it as a request
+for the cron address (ADR 0014, section 4a). A host that was down for
 more than a day stops the same way, because the two cannot be told apart
 from inside; the cost is a later removal.
 

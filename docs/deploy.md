@@ -125,6 +125,19 @@ tried again at every call; cron does not run meanwhile. After a change of
 applies it. An installation by `install.php` from a shell takes away a
 `next` that waits.
 
+The commands of `admin.php` go the same way. Upload a file `admin-request`
+into the base that holds one command as `admin.php` takes it, on one line:
+`accounts`, `reset-claim HANDLE --yes` or `accept-clock --yes`. A call of
+the cron address, within a minute or the panel's interval once the file
+is ten seconds old (so that one still being uploaded is not taken), takes
+the file away before it carries the command out, so the command runs once
+even when the call is cut short. It appends what became of it to
+`admin-result` in the base, below a line with the time and the request:
+the command's output, or `refused:` or `failed:` with the reason. Download
+`admin-result` to read it. A request that a call took and did not finish
+is recorded as interrupted and not carried out again. A failed
+installation holds requests back, as it holds cron.
+
 ### The web server
 
 **Apache, LiteSpeed.** The `.htaccess` the installer copies does
@@ -194,7 +207,7 @@ Every line must say `PASS`. What a `FAIL` means:
 | `server-identity`, `accounts` | `config.php` and the database do not belong together, or an account is missing from `accounts` | put the right `config.php` back, or the account's entry |
 | `cron` | cron has not run for an hour | see that the cron job exists and run `cron.php` by hand, or call the cron address, to see its error |
 | `web-cron` | the cron address is not run by PHP, or its run failed | the nginx rules under "The web server", or the PHP log |
-| `removal` | removal has stopped, after a jump of the host's clock | check the host's date, then `php ~/bakkit/admin.php accept-clock --yes` |
+| `removal` | removal has stopped, after a jump of the host's clock | check the host's date, then `php ~/bakkit/admin.php accept-clock --yes` (without a shell: `admin-request`) |
 | `web-health` | the API is not reached at `--url` | `mod_rewrite`, `AllowOverride`, or the nginx rules |
 | `web-page`, `web-wasm` | the page lacks its policy or headers, or `.wasm` has another type | `mod_headers`, or the nginx rules |
 | `web-private` | a private file is served | the web server ignores `.htaccess`: fix its configuration before anything else |
@@ -230,9 +243,10 @@ removed once the new one passes `doctor`.
   `operational_reserve_bytes`. Versions waiting for removal still count
   until their delay is over; raising the limit is the only quick way.
 - **Someone claimed an account by mistake, or lost the words and the
-  device.** `php ~/bakkit/admin.php reset-claim HANDLE --yes` makes it
-  claimable again; the old repository is removed after the protection
-  delay and cannot be read without its words.
+  device.** `php ~/bakkit/admin.php reset-claim HANDLE --yes`, or the
+  same as an `admin-request` without a shell, makes it claimable again;
+  the old repository is removed after the protection delay and cannot be
+  read without its words.
 - **Backing the server up.** The database, `config.php` and `storage/`
   together, from the same moment; one without the others cannot be
   restored. The stored objects are encrypted: without the recovery words
@@ -282,8 +296,8 @@ the recovery words from standard input and run on any computer.
   step on an account: it ends every key and session and retires the
   repository. There is no administrative lock that keeps an account
   readable and frozen; the owner's closure comes closest. On a host
-  without a shell `admin.php` cannot run at all
-  ([threat model](threat-model.md), open question 6).
+  without a shell it is uploaded as an `admin-request` (see "Without a
+  shell").
 - **The server itself is compromised.** Someone who controls the host's
   files, database or PHP can skip the delays, remove data or serve an
   older state, and none of the steps above holds against them. Content

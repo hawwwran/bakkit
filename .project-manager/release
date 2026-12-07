@@ -538,7 +538,7 @@ run_deploy() {
     [ "$status" = 200 ] && [ "$answer" = '{"status":"ok"}' ] || { echo "::fail api/v1/health answered $status: $answer"; exit 1; }
     if [ -n "${PRIVATE_URL:-}" ]; then
         local path
-        for path in config.php current next database/bakkit.sqlite "releases/$name/VERSION"; do
+        for path in config.php current next admin-result database/bakkit.sqlite "releases/$name/VERSION"; do
             http "${PRIVATE_URL%/}/$path"
             case "$status" in
                 403 | 404) ;;

@@ -27,7 +27,9 @@
  *            address and `next` are put in place as an upload does, and the
  *            cron address installs; an account change and an upgrade go the
  *            same way; a release whose files differ from its SHA256SUMS is
- *            not installed.
+ *            not installed; an administrator's request uploaded as
+ *            `admin-request` resets the claim and lists the accounts, each
+ *            carried out once with its outcome in `admin-result`.
  *
  * Each check starts a stand-in of its own with empty data and removes it
  * afterwards. Nothing runs as root: Apache, PHP-FPM and cron run as the
@@ -175,6 +177,32 @@ class Host {
     // As if a minute had passed since the last run: the cron address runs at most once a minute.
     const past = new Date(Date.now() - 120_000);
     await utimes(join(this.home, "bakkit/.cron-ran"), past, past).catch(() => {});
+  }
+
+  /**
+   * Uploads an administrator's request, as the owner does by FTP, and waits for the stand-in's
+   * cron panel to have carried it out: what it answers is the entry for it in `admin-result`.
+   */
+  async adminRequest(request) {
+    const result = join(this.home, "bakkit/admin-result");
+    const before = await readFile(result, "utf8").catch(() => "");
+    await writeFile(join(this.home, "bakkit/admin-request"), `${request}\n`);
+    // As if uploaded a while ago and a minute had passed since the last run: neither waits.
+    const past = new Date(Date.now() - 120_000);
+    await utimes(join(this.home, "bakkit/admin-request"), past, past);
+    await utimes(join(this.home, "bakkit/.cron-ran"), past, past).catch(() => {});
+    for (let waited = 0; ; waited += 500) {
+      const now = await readFile(result, "utf8").catch(() => "");
+      const waiting = await stat(join(this.home, "bakkit/admin-request")).then(() => true, () => false);
+      if (!waiting && now.length > before.length) {
+        const entry = now.slice(before.length);
+        const header = entry.split("\n", 1)[0];
+        ensure(header.endsWith(` ${request}`), `admin-result after ${request}: ${entry}`);
+        return entry.slice(header.length + 1).trimEnd();
+      }
+      ensure(waited < 90_000, `the cron address did not carry out ${request}`);
+      await sleep(500);
+    }
   }
 
   /** Waits for the stand-in's cron panel to have installed `name`: `current` names it and `next` is gone. */
@@ -413,6 +441,16 @@ async function cronAddress(host) {
     same(after.find((other) => other.version === version.version), version, `version ${version.seq} ${version.path}`);
   }
   log("upgraded by the cron address to a release with one more migration; backed up again, restored equal, earlier versions unchanged");
+
+  // The administrator's commands without a shell: a request uploaded beside `next`'s place.
+  const reset = await host.adminRequest("reset-claim owner --yes");
+  ensure(/^claim reset; retired repository [0-9a-f]{32}$/.test(reset), `reset-claim through the cron address: ${reset}`);
+  const listed = await host.adminRequest("accounts");
+  ensure(/^owner alias="me" state=unclaimed epoch=\d+ account_id=[0-9a-f]{32}$/.test(listed), `accounts through the cron address: ${listed}`);
+  const shutOut = await cli(account, "backup", [url, account.source], { withState: true, mayFail: true });
+  ensure(shutOut.code !== 0, "the owner before the reset still backs up");
+  same(((await stat(join(host.home, "bakkit/admin-result"))).mode & 0o777).toString(8), "600", "mode of admin-result");
+  log("a claim reset and the list of accounts asked for by uploading admin-request: each carried out once, the old owner shut out");
 }
 
 const all = { install, upgrade, "cron-address": cronAddress };

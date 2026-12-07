@@ -483,9 +483,10 @@ that was in use, the retired envelope and objects are not served to the next
 claimant (ADR 0010 §7).
 
 What remains: the time between installation and claim is open to anyone who
-finds the address. `reset-claim` is a command-line tool only
-(`server/bin/admin.php`). A reset cannot be undone, so resetting the wrong
-account loses its owner's data after the delay (ADR 0010 §7, §15).
+finds the address. `reset-claim` comes from `server/bin/admin.php` or, on a
+host without a shell, from a request the owner uploads for the cron address
+(ADR 0014 §4a); no route offers it. A reset cannot be undone, so resetting
+the wrong account loses its owner's data after the delay (ADR 0010 §7, §15).
 
 ### 3.9 Supply chain
 
@@ -753,14 +754,13 @@ that the list is the whole history.
    available check. A build from a clone in another directory, under
    another umask, time zone and locale, gives the same bytes (ADR 0014 §2);
    a build on another computer has not been tried.
-6. **Hosts without a command line.** `reset-claim` and `accept-clock` exist
-   only in `bin/admin.php`. On a host whose cron panel can only call a URL,
-   as on the owner's, the sources show no way to run them (ADR 0014 §4a
-   covers installation only). There, a stop of cron for more than a day
-   stops every removal for good, and a vacant account claimed by someone
-   else cannot be taken back. Plan §8.4 also asks for documented
-   administrative account lock and recovery procedures; beyond
-   `reset-claim`, none were found.
+6. **Hosts without a command line.** Decided by the owner on 2026-12-07:
+   the cron address carries out a command of `bin/admin.php` that the
+   owner uploads as `admin-request`, once, and keeps the outcome in
+   `admin-result` (ADR 0014 §4a). What remains open: plan §8.4 asks for
+   documented administrative account lock and recovery procedures; beyond
+   `reset-claim`, none exist (`docs/deploy.md`, "When an account is at
+   risk").
 7. **Key rotation and changing the words.** Plan §5 describes rewrapping on
    a change of the words and a separate rotation after a compromise. Neither
    is offered to the owner (no route in `server/src/App.php`); the core can
