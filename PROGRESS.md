@@ -580,6 +580,13 @@ are the new ones. The logs in `docs/evidence/logs/` from before the rewrite
 name the old IDs, and `commit-map-2026-12-07.txt` beside them, not tracked,
 maps old to new.
 
+Also after the run: `scripts/rebuild-in-container` builds a commit's server
+ZIP again in a pinned Debian 13 container, from a fresh clone, and compares
+it with a given ZIP. For `ff2154d` the two were the same bytes, SHA-256
+`cfe3cae67ca5833fbe5758a8d27a90929336d403a0efaa7d890620fcf9aee1d7`;
+the threat model's open question 5 had not tried that. Whether to sign the
+ZIP stays open.
+
 Also after that run: a state directory of the command line belongs to one
 account, so one device key no longer serves two accounts and `enroll` no
 longer puts aside a key another account still uses (ADR 0008, section 6).

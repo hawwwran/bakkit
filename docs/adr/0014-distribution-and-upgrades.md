@@ -51,9 +51,12 @@ home and the source tree remapped to `/cargo` and `/bakkit`
 computer that built it. Two builds of the same tree are the same bytes, and
 so are two builds of a commit from clones in different directories with
 different cargo homes, under different umasks, time zones and locales
-(C.UTF-8); the verifier checks both. A build on another computer with the
-same toolchain is expected to give the same bytes and has not been tried:
-Python's deflate comes from the system's zlib.
+(C.UTF-8); the verifier checks both. On another system, a pinned Debian 13
+container with a C library, zlib, Node.js and Python of its own
+(`scripts/rebuild-in-container`), commit `ff2154d` gave the same bytes as
+the build here on 2026-12-07. Python's deflate comes from the system's
+zlib, so that was the part most likely to differ. Another computer has not
+been tried.
 
 ### 3. Installation on a host
 
@@ -287,7 +290,9 @@ itself. A refusal changes nothing else: the program runs while it is open.
 - The ZIP built twice is the same bytes, and holds what section 2 lists
   and nothing else. Built from a clone elsewhere, it is the same bytes
   again, and neither it nor the Flatpak's files name a directory of the
-  computer that built them (M9).
+  computer that built them (M9). Built in the Debian container of
+  `scripts/rebuild-in-container`, run by hand and not by the verifier, it
+  was the same bytes as here for `ff2154d` on 2026-12-07.
 - A stand-in for shared hosting (`dev/standin`): Apache 2.4 reading
   `.htaccess`, PHP-FPM behind FastCGI as the observed host runs it, and a
   cron panel that calls the cron address, every one of them as the

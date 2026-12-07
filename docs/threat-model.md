@@ -523,7 +523,9 @@ What remains:
   cut short, not one changed on purpose (ADR 0014 §4a). The ZIP itself
   carries no signature (`scripts/build-server-zip` and
   `.project-manager/release` make and publish none); the way to check its
-  origin is to rebuild it from the tagged source and compare.
+  origin is to rebuild it from the tagged source and compare, which
+  `scripts/rebuild-in-container --ref TAG --against ZIP` does in a pinned
+  Debian container.
 - A compromised build machine or Flatpak signing key produces a malicious
   program that Flatpak accepts as an ordinary update. It runs with the
   user's keyring and folder grants: it can read the vault, every backed-up
@@ -752,8 +754,10 @@ that the list is the whole history.
 5. **Origin of the server ZIP.** It is unsigned, and its `SHA256SUMS` is an
    integrity check only (ADR 0014 §4a). Rebuilding from the tag is the
    available check. A build from a clone in another directory, under
-   another umask, time zone and locale, gives the same bytes (ADR 0014 §2);
-   a build on another computer has not been tried.
+   another umask, time zone and locale, gives the same bytes (ADR 0014 §2),
+   and so does a build in a pinned Debian 13 container
+   (`scripts/rebuild-in-container`, 2026-12-07); another computer has not
+   been tried. Whether to sign the ZIP is open.
 6. **Hosts without a command line.** Decided by the owner on 2026-12-07:
    the cron address carries out a command of `bin/admin.php` that the
    owner uploads as `admin-request`, once, and keeps the outcome in

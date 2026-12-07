@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds the server ZIP of a commit again on another system, a pinned Debian
+# container (dev/docker/rebuild.Dockerfile), from a fresh clone: the check of
+# a ZIP's origin that the threat model's open question 5 asks for.
+#
+#   scripts/rebuild-in-container [--ref REF] [--against ZIP]
+#
+# REF defaults to HEAD. Prints the rebuilt ZIP and its SHA-256; with
+# --against, fails unless ZIP is the same bytes. Every time stamp in the ZIP
+# is its commit's, so only a ZIP of the same commit can be the same. Needs
+# Docker and the network (Debian's snapshot archive, rustup, crates.io, npm);
+# the build gets 4 GiB and two jobs, and is kept in target/rebuild/. The
+# container writes the clone as this user, so rootless Docker cannot run it.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+usage() { echo "usage: rebuild-in-container [--ref REF] [--against ZIP]" >&2; exit 2; }
+ref=HEAD
+against=""
+while [[ $# -gt 0 ]]; do
+    [[ $# -ge 2 ]] || usage
+    case "$1" in
+        --ref) ref="$2" ;;
+        --against)
+            [[ -f "$2" ]] || { echo "rebuild-in-container: no file $2" >&2; exit 2; }
+            against="$(realpath "$2")"
+            ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+cd "$root"
+commit="$(git rev-parse --verify "$ref^{commit}")"
+
+# The toolchain and the CLI of the commit's own pins, not the working tree's:
+# the image has them installed, and its user cannot add any.
+read -r toolchain components targets < <(git show "$commit:rust-toolchain.toml" | python3 -I -c '
+import sys, tomllib
+pins = tomllib.load(sys.stdin.buffer)["toolchain"]
+print(pins["channel"], ",".join(pins.get("components", [])) or "-", ",".join(pins.get("targets", [])) or "-")')
+wasm_bindgen="$(git show "$commit:Cargo.lock" | python3 -I -c '
+import sys, tomllib
+versions = [p["version"] for p in tomllib.load(sys.stdin.buffer)["package"] if p["name"] == "wasm-bindgen"]
+assert len(versions) == 1, f"Cargo.lock holds wasm-bindgen {versions}"
+print(versions[0])')"
+image="bakkit-rebuild:$toolchain-$wasm_bindgen"
+echo "rebuild-in-container: image $image (Rust $toolchain, components $components, targets $targets)" >&2
+docker build --quiet --tag "$image" \
+    --build-arg RUST_TOOLCHAIN="$toolchain" --build-arg RUST_COMPONENTS="$components" \
+    --build-arg RUST_TARGETS="$targets" --build-arg WASM_BINDGEN="$wasm_bindgen" \
+    - <dev/docker/rebuild.Dockerfile >/dev/null
+
+work="$root/target/rebuild/${commit:0:12}"
+rm -rf "$work"
+mkdir -p "$work/out" "$work/home"
+git clone --quiet --no-local --no-checkout "$root" "$work/src"
+# A clone takes branches and tags only; the commit may be on neither.
+git -C "$work/src" fetch --quiet "$root" "$commit"
+git -C "$work/src" checkout --quiet --detach "$commit"
+
+echo "rebuild-in-container: building ${commit:0:12} in $work" >&2
+docker run --rm --memory 4g --memory-swap 4g --user "$(id -u):$(id -g)" \
+    -e HOME=/work/home -e CARGO_HOME=/work/home/cargo -e CARGO_BUILD_JOBS=2 \
+    -v "$work:/work" -w /work/src "$image" bash -euo pipefail -c '
+        mkdir -p .tools/bin
+        cp /opt/tools/bin/wasm-bindgen .tools/bin/
+        (cd web && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
+        scripts/build-server-zip --out /work/out >/dev/null
+    '
+
+zip="$(find "$work/out" -name 'bakkit-server-*.zip')"
+echo "$zip"
+sha256sum "$zip" | cut -d' ' -f1
+if [[ -n "$against" ]]; then
+    if cmp -s "$zip" "$against"; then
+        echo "rebuild-in-container: the same bytes as $against" >&2
+    else
+        echo "rebuild-in-container: $against is not the same bytes" >&2
+        exit 1
+    fi
+fi

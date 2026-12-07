@@ -38,7 +38,7 @@ next. What Bakkit protects against, and where that protection ends, is in
 | `web/` | Browser recovery application (TypeScript, worker, WASM) |
 | `dev/` | Local Docker stack: nginx, PHP-FPM with the SQLite database on a volume, cron runner |
 | `fixtures/` | Protocol examples, signed-message examples and format v1 known-answer vectors with their independent PHP implementation |
-| `scripts/` | `verify`; the builds `build-web`, `build-server-zip`, `build-flatpak`; `sbom` (licenses, notices, SBOMs); the checks `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `hosting-checks`, `stress`, `soak`; `export-icons`, `x11-close-request` |
+| `scripts/` | `verify`; the builds `build-web`, `build-server-zip`, `build-flatpak`; `sbom` (licenses, notices, SBOMs); the checks `check-dependency-age`, `check-server-dump`, `browser-probe`, `browser-flows`, `hosting-checks`, `stress`, `soak`, `rebuild-in-container`; `export-icons`, `x11-close-request` |
 | `assets/` | The approved icon, its PNG exports and the tray icons |
 | `docs/` | ADRs, gates, MUST checklist, threat model, traceability, API draft, evidence |
 | `packaging/flatpak/` | The Flatpak manifest, and the M0 portal spike's |

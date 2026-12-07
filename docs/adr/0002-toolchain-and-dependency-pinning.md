@@ -37,6 +37,16 @@ use `npm install --before=<date>`. Composer packages are pinned in
 Full digests are in `dev/compose.yaml` and `dev/docker/php.Dockerfile`; direct
 crate versions are in the root `Cargo.toml`.
 
+## Pinned on 2026-12-07 for the rebuild container (newest allowed: 2026-11-23)
+
+| What | Pin | Published | Note |
+|---|---|---|---|
+| Debian (rebuild image) | `debian:trixie-20261104-slim@sha256:a72b4433...63b6b2` | 2026-11-05 | `trixie-20261123-slim` was 13 days old |
+| Debian packages | the snapshot archive at `20261104T000000Z` | 2026-11-04 | the image's date; apt checks the archive's signatures |
+| rustup | 1.29.3, SHA-256 `b1c8cb14...6c55` | 2026-11-03 | the toolchain and wasm-bindgen are the table's above |
+
+The full digest and checksum are in `dev/docker/rebuild.Dockerfile`.
+
 ## Accepted exception
 
 `pin-project-lite` 0.2.17 is a yanked release. On 2026-12-02 its author yanked
