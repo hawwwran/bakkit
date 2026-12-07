@@ -566,6 +566,13 @@ medium`. Two things were added after the first full run (`20261207T102002Z`,
   built from a clone elsewhere. The page on the owner's host is from
   before the fix and serves the path until the next deployment.
 
+After that run, at the owner's word, the evidence describes the machine
+the checks ran on as "Linux x86-64" and names no distribution, kernel
+build or city, and a step among the first checks of every milestone fails
+when a file git tracks or would add, a commit or a tag names this
+computer's host name, login or home directory. The next full run has 84
+checks.
+
 Decisions taken without asking, all reversible:
 
 - The soak runs the agent in the test process with a stand-in keyring, not

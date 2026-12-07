@@ -150,6 +150,42 @@ check_prerequisites() {
     return "$missing"
 }
 
+# Nothing tracked, no file git would add, no commit and no tag names the
+# computer the checks run on: its host name, the login name or the home
+# directory. Paths in docs, tests and screenshots use made-up names.
+check_no_local_details() {
+    local candidate found public
+    local -a patterns=()
+    # The repository's git identity is public by its nature.
+    public="$(git config user.name)"
+    # The home directory counts by its last part, the name of its user.
+    for candidate in "$(uname -n)" "$(id -un)" "${HOME##*/}"; do
+        # Such names are words of the docs and the tests, not anyone's.
+        case "${candidate,,}" in
+            root | user | runner | ubuntu | debian | fedora | localhost | build | builder | admin | test) continue ;;
+            "${public,,}") continue ;;
+        esac
+        [[ ${#candidate} -ge 4 ]] && patterns+=(-e "$candidate")
+    done
+    if [[ ${#patterns[@]} -eq 0 ]]; then
+        echo "nothing to look for: the host name, the login and the home directory are generic"
+        return 0
+    fi
+    git rev-parse --git-dir >/dev/null || return 1
+    found="$(git grep -n --text -i -F -w --untracked "${patterns[@]}" -- .)"
+    # git grep ends with 1 when nothing matches; more is an error.
+    [[ $? -le 1 ]] || { echo "git grep could not read every file"; return 1; }
+    found+="${found:+$'\n'}$({
+        git log --all --format='%h %an <%ae> %cn <%ce>%n%B'
+        git for-each-ref refs/tags --format='%(refname:short) %(taggername) %(taggeremail)%0a%(contents)'
+    } | grep -i -F -w "${patterns[@]}")"
+    if [[ -n "$found" ]]; then
+        echo "$found"
+        return 1
+    fi
+    echo "no file git tracks or would add, none of $(git rev-list --all --count) commits and no tag names this computer"
+}
+
 check_source_headers() {
     local file missing=0
     while IFS= read -r file; do
@@ -1361,6 +1397,7 @@ say "Bakkit verify: milestone $MILESTONE, run $RUN_ID, commit $(git rev-parse --
 
 step "prerequisites" check_prerequisites
 step "license and SPDX headers" check_source_headers
+step "nothing tracked names this computer: host name, login, home directory" check_no_local_details
 step "approved icon is unchanged" check_icon
 step "dependency age and yanked releases" scripts/check-dependency-age --check-yanked
 step "rustfmt" cargo fmt --all --check
