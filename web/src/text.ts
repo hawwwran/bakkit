@@ -17,8 +17,8 @@ const en = {
     lock: "Lock",
     reload: "Read again",
   },
-  // The link to the source joins this line when the repository has a public address (gate G11).
   license: "Bakkit is free software under the GNU AGPL, version 3 or later.",
+  sourceCode: "Source code",
   engineLoaded: (format: number, api: number) => `Recovery engine loaded: repository format ${format}, API ${api}.`,
   engineFailed: (reason: string) => `The recovery engine could not start: ${reason}`,
   kdfTook: (ms: number) => `Unlocking with recovery words takes about ${ms} ms on this device.`,
@@ -247,6 +247,7 @@ const cs: typeof en = {
     reload: "Načíst znovu",
   },
   license: "Bakkit je svobodný software pod licencí GNU AGPL verze 3 nebo novější.",
+  sourceCode: "Zdrojový kód",
   engineLoaded: (format, api) => `Jádro obnovy načteno: formát úložiště ${format}, API ${api}.`,
   engineFailed: (reason) => `Jádro obnovy se nepodařilo spustit: ${reason}`,
   kdfTook: (ms) => `Odemčení obnovovacími slovy trvá na tomto zařízení asi ${ms} ms.`,

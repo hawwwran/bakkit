@@ -241,6 +241,12 @@ async function browse() {
 
   const { browser, page } = await open();
   try {
+    // The AGPL's offer of the source, opened where it does not take this tab or its address along.
+    same(
+      await page.evaluate(`(({ href, rel, target }) => ({ href, rel, target }))(document.querySelector("#license a"))`),
+      { href: "https://github.com/hawwwran/bakkit", rel: "noopener noreferrer", target: "_blank" },
+      "the link to the source",
+    );
     await shot(page, "unlock");
     await shot(page, "unlock-dark", { dark: true });
     await unlock(page, account);

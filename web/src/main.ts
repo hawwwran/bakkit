@@ -1260,7 +1260,10 @@ function accountView(unlocked: Unlocked): HTMLElement {
 // The engine's state line. `data-engine` is what the automated check reads;
 // `?measure=kdf` times the key derivation on this device.
 
-need("license").textContent = t.license;
+// The source of this page and of the server that delivers it, as the AGPL
+// asks (gate G11). A new tab: this one holds the unlocked account.
+const SOURCE_URL = "https://github.com/hawwwran/bakkit";
+add(need("license"), t.license, " ", el("a", { href: SOURCE_URL, target: "_blank", rel: "noopener noreferrer" }, t.sourceCode));
 
 engine.ask({ kind: "versions" }).then(
   (versions) => {

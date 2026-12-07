@@ -240,6 +240,7 @@ fn about(model: &Model) -> El<'_> {
             section(model, tr::about(lang)),
             body(model, format!("Bakkit {}", model.version)),
             muted(model, tr::about_detail(lang)),
+            muted(model, tr::source_code(lang)),
             muted(model, tr::quit_detail(lang)),
             plain_button(
                 model.tokens,

@@ -534,12 +534,14 @@ fn cases() -> Vec<Case> {
 
     let mut settings = model();
     settings.screen = Screen::Settings;
+    let source = text::source_code(en);
     cases.push(case(
         "settings",
         settings.clone(),
         &[
             text::policy_read_only(en),
             "Bakkit 0.1.0",
+            &source,
             text::starts_at_login(en),
         ],
         Some(text::stop_starting_at_login(en)),

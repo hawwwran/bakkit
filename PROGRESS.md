@@ -101,7 +101,7 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] verifier steps, evidence, review, commit
   - [ ] owner: the ZIP on the real host (M8-REAL-HOST: P06; gates G2 and G10 settled on 2026-12-04), the Flatpak in real sessions (M8-FLATPAK-SESSION, M8-FLATPAK-DESKTOPS: P01, P02, P03); the homepage (M8-RELEASE-KEY) settled on 2026-12-07
 - [ ] **M9 Release candidate**
-  - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 is the owner's)
+  - [ ] requirement and test matrix complete; SBOM, THIRD_PARTY_NOTICES, threat model, source links (gate G11 settled on 2026-12-07)
   - [ ] drills: empty-device and browser-only recovery, corruption, recall, closure, revocation
   - [ ] concurrency stress; the 24-hour soak is started for the owner to judge
 
@@ -410,8 +410,8 @@ Open for the owner (none of it blocks M8):
   under HTTPS (M8).
 - Gate G7: confirm 256 MiB as the streaming budget and as the size of a
   bounded archive.
-- Gate G11: the address of the source, for the link beside the licence
-  in the page's footer and in About.
+- Gate G11: settled on 2026-12-07 with the public repository; About
+  shows it and the page's footer links it.
 - The page's wording and layout, in English and Czech, are a first
   version to the letter of DESIGN.md.
 - Bounded archives saved over two sittings: the page now says that the
@@ -476,7 +476,7 @@ Open for the owner (none of it blocks M9):
 - Proposed, not done: `scripts/build-flatpak` could delete its own test
   key once the repository is signed, instead of leaving it for the next
   build to replace.
-- The checks of M0 and M5 to M7, gates G1, G7, G9 and G11, as before.
+- The checks of M0 and M5 to M7, gates G1, G7 and G9, as before.
 
 ## After M8: the first real host
 

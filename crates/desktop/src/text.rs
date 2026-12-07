@@ -551,6 +551,16 @@ pub fn issue_title(lang: Lang, kind: &str) -> &'static str {
     }
 }
 
+/// Where the source of this program is, as the AGPL asks (gate G11).
+pub const SOURCE_URL: &str = "https://github.com/hawwwran/bakkit";
+
+pub fn source_code(lang: Lang) -> String {
+    format!(
+        "{} {SOURCE_URL}",
+        lang.pick("Source code:", "Zdrojový kód:")
+    )
+}
+
 // Everything below is the wording of the screens.
 
 macro_rules! words {
