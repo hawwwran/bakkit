@@ -126,5 +126,5 @@ how = "An owner decision; record it in docs/evidence/M8.md. The key stays off th
 id = "M9-SOAK"
 milestone = "M9"
 title = "The 24-hour soak: the agent's memory, open files, threads and state, and the server's containers, stay bounded through a day of changes"
-status = "pending"
+status = "passed"
 how = "Run scripts/soak, judge agent.csv and server.csv in its output directory, and record the run in docs/evidence/M9.md."

@@ -16,7 +16,7 @@ next. Details per milestone are in `docs/evidence/`.
 | M6 Desktop UX | Automated checks pass (53, the 45 of M0 to M5 included). Five checks in real sessions are the owner's: GNOME, Cinnamon, KDE, the portal's folder grant, a screen reader. Screen-reader access is not there (gate G9) |
 | M7 Browser recovery and account exit | Automated checks pass (65, the 53 of M0 to M6 included). The recovery page in Firefox and on a phone is the owner's check (M7-OTHER-BROWSERS) |
 | M8 Distribution and actual hosting | Automated checks pass (73, the 65 of M0 to M7 included). The real host and the Flatpak in real sessions are the owner's (three M8 checks); the release key and the homepage were settled on 2026-12-07 |
-| M9 Release candidate | Automated checks pass (83, the 74 of M0 to M8 included). The 24-hour soak runs until 2026-12-08 and is the owner's to judge (M9-SOAK); the threat model's open questions are the owner's |
+| M9 Release candidate | Automated checks pass (83, the 74 of M0 to M8 included). The 24-hour soak passed, judged by the owner on 2026-12-08 (M9-SOAK); the threat model's open questions are the owner's |
 
 ## Plan and where it stands
 
@@ -106,9 +106,9 @@ passes on the committed tree. "owner" marks what only the owner can do.
   - [x] threat model (`docs/threat-model.md`), checked against the ADRs and the code; its open questions are the owner's
   - [x] drills: empty-device and browser-only recovery, corruption, recall, a closure scheduled and taken back, revocation (`scripts/browser-flows drills`); a closure carried through to the purge is M4's, on the server's clock
   - [x] concurrency stress (`scripts/stress`): three accounts, each from two folders at once, while read, restored and changed
-  - [x] the 24-hour soak is started for the owner to judge (2026-12-07, `target/soak/2026-12-07`)
+  - [x] the 24-hour soak, from 2026-12-07 to 2026-12-08 (`target/soak/2026-12-07`), judged passed by the owner (M9-SOAK)
   - [x] verifier steps, evidence, review, commit
-  - [ ] owner: the soak's result (M9-SOAK), the threat model's open questions
+  - [ ] owner: the threat model's open questions
 
 ## M0
 
@@ -548,7 +548,9 @@ from the words alone on the command line and in the page, and find damage
 on the server without writing a damaged file. Three accounts backed up from
 two folders each at once, while read, restored and changed, restore whole
 and leave the storage accounting exact. Four minutes of the soak pass in
-every run; the day-long run started on 2026-12-07.
+every run; the day-long run from 2026-12-07 to 2026-12-08 passed, judged by
+the owner: the agent between 17 and 20 MiB, 18 open files at most and 4
+threads throughout, and the words restore the folder at the end.
 
 Run `20261207T133719Z` at `107a499`, every commit after `/code-review
 medium`. Two things were added after the first full run (`20261207T102002Z`,
@@ -619,8 +621,6 @@ Decisions taken without asking, all reversible:
 
 Open for the owner:
 
-- M9-SOAK: judge `agent.csv` and `server.csv` in `target/soak/2026-12-07`
-  once the run ends on 2026-12-08.
 - The threat model's open questions 2 to 5, 7 and 8; the first and the
   sixth are decided and done.
 - `pin-project-lite` 0.2.17 is held by an exception until 2026-12-16; from
@@ -629,9 +629,9 @@ Open for the owner:
 
 ## Next step
 
-The plan's automated work is done. What remains is the owner's: the soak's
-result, the manual checks in real sessions and on the real host, and the
-threat model's open questions. A release is cut with
+The plan's automated work is done, and the soak passed. What remains is
+the owner's: the manual checks in real sessions and on the real host, and
+the threat model's open questions. A release is cut with
 `.project-manager/release` when the owner decides.
 
 ## Resuming
