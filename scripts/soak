@@ -13,7 +13,8 @@
 #   server.csv    a line a minute of each container: memory, CPU, storage
 #   summary.txt   the first and last quarter compared, written at the end
 #   soak.log      the test's output, stack.log the stack's start
-# The stack is removed at the end, also when the run is stopped with Ctrl-C.
+# The stack is removed at the end, also when the run is stopped with Ctrl-C or
+# SIGTERM.
 # The test process may use 1 GiB at most, the build 4 GiB.
 set -euo pipefail
 
@@ -43,8 +44,20 @@ compose() { docker compose -p "$PROJECT" -f "$ROOT/dev/compose.yaml" "$@"; }
 capped() { systemd-run --user --scope -q -p MemoryMax="$1" -p MemorySwapMax=0 "${@:2}"; }
 
 SAMPLER=""
+TEST=""
 finish() {
-    [[ -z "$SAMPLER" ]] || { pkill -P "$SAMPLER"; kill "$SAMPLER"; } 2>/dev/null || true
+    # A job that ended is not killed by its PID, which may be another
+    # process's by now. The job alone ends it before systemd-run has made the
+    # scope; after that the scope holds the test, which killing cargo would
+    # not end.
+    if [[ -n "$TEST" ]] && jobs -rp | grep -qx "$TEST"; then kill "$TEST"; fi 2>/dev/null || true
+    [[ -z "$TEST" ]] || systemctl --user stop "$PROJECT-test.scope" 2>/dev/null || true
+    # The sampler before its children: one whose sleep ended would sample again.
+    if [[ -n "$SAMPLER" ]] && jobs -rp | grep -qx "$SAMPLER"; then
+        children="$(pgrep -P "$SAMPLER")" || children=""
+        kill "$SAMPLER"
+        [[ -z "$children" ]] || kill $children
+    fi 2>/dev/null || true
     compose down -v --rmi local --remove-orphans >>"$OUT/stack.log" 2>&1 || true
     rm -rf "$STACK_DIR"
 }
@@ -59,7 +72,10 @@ compose exec -T -w /srv/bakkit/server php php bin/migrate.php >>"$OUT/stack.log"
 # The server's side, a line a minute.
 (
     echo "unix_time,container,memory,cpu,storage_bytes"
-    while sleep 60; do
+    # Not `while sleep 60`: a sleep ended by a signal from elsewhere stopped
+    # the sampling twice in the first day-long run.
+    while :; do
+        sleep 60 || (( $? > 128 )) || break
         now="$(date -u +%s)"
         storage="$(compose exec -T php du -sb /var/lib/bakkit/storage 2>/dev/null | cut -f1)" || storage=""
         # Without IDs docker would report every container of the host.
@@ -70,12 +86,17 @@ compose exec -T -w /srv/bakkit/server php php bin/migrate.php >>"$OUT/stack.log"
     done
 ) >"$OUT/server.csv" &
 SAMPLER=$!
-disown "$SAMPLER"
 
-status=0
+# In the background, so that a signal is handled at once: bash runs a trap
+# only after the command in the foreground has ended. Not through capped: the
+# job would be a shell running it, not systemd-run, which becomes cargo.
 BAKKIT_TEST_SERVER="http://127.0.0.1:$PORT" BAKKIT_SOAK_SECONDS="$SECONDS_TO_RUN" BAKKIT_SOAK_OUT="$OUT" \
-    capped 1G cargo test --locked -j 2 --release -p bakkit-agent --test soak -- --ignored --nocapture \
-    >"$OUT/soak.log" 2>&1 || status=$?
+    systemd-run --user --scope -q --unit "$PROJECT-test" -p MemoryMax=1G -p MemorySwapMax=0 \
+    cargo test --locked -j 2 --release -p bakkit-agent --test soak -- --ignored --nocapture \
+    >"$OUT/soak.log" 2>&1 &
+TEST=$!
+status=0
+wait "$TEST" || status=$?
 tail -5 "$OUT/soak.log"
 echo "soak: exit $status; agent.csv, server.csv and summary.txt in $OUT"
 exit "$status"
