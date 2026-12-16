@@ -4,11 +4,12 @@
 # Builds the Flatpak of the desktop program (ADR 0014, section 5) into a
 # local OSTree repository, signed, on the branches stable and beta.
 #
-#   scripts/build-flatpak [--out DIR] [--gpg-homedir DIR --gpg-key ID]
+#   scripts/build-flatpak [--out DIR] [--gpg-homedir DIR --gpg-key ID] [--dev]
 #
 # Without a key, one is made for the run and thrown away; the release key is
 # the owner's. The result is DIR/repo (default target/flatpak/repo) and
 # DIR/bakkit.flatpakrepo, which names it and carries the public key.
+# --dev builds the dev release instead, which holds Tasket's widget picker.
 #
 # Everything happens in a Flatpak installation of its own below DIR: the
 # runtime and the SDK at the commits the manifest pins, nothing installed
@@ -23,12 +24,14 @@ MANIFEST="$ROOT/packaging/flatpak/com.hawwwran.bakkit.yaml"
 OUT="$ROOT/target/flatpak"
 KEY_HOME=""
 KEY=""
+DEV=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --out) OUT="$(realpath -m "${2:?}")"; shift 2 ;;
         --gpg-homedir) KEY_HOME="$(realpath "${2:?}")"; shift 2 ;;
         --gpg-key) KEY="${2:?}"; shift 2 ;;
-        *) sed -n '3,11p' "$0" >&2; exit 2 ;;
+        --dev) DEV=1; shift ;;
+        *) sed -n '3,12p' "$0" >&2; exit 2 ;;
     esac
 done
 if [[ -n "$KEY_HOME" && -z "$KEY" || -z "$KEY_HOME" && -n "$KEY" ]]; then
@@ -93,7 +96,8 @@ mkdir -p "$OUT/source"
 rm -rf "$OUT/vendor"
 # Every package of Cargo.lock comes from crates.io, or is one of the owner's
 # own crates from a registry scripts/dependency-exceptions.toml names, which
-# the release build does not compile but cargo still asks for.
+# the standard build does not compile but cargo still asks for, and the dev
+# build (--dev) compiles.
 if ! own_registries=$("$ROOT/scripts/check-dependency-age" --own-registries); then
     echo "build-flatpak: Cargo.lock has a package from elsewhere than crates.io" >&2
     exit 1
@@ -157,6 +161,18 @@ for name, value in module.get("build-options", {}).get("env", {}).items():
 PY
 )
 mapfile -t commands < <(field modules.0.build-commands)
+if [[ "$DEV" == 1 ]]; then
+    # The dev release (.project-manager/release): the desktop program with the
+    # feature dev-release, which holds Tasket's widget picker in an optimized build.
+    builds=0
+    for i in "${!commands[@]}"; do
+        if [[ "${commands[$i]}" == *"cargo build "* ]]; then
+            commands[i]+=" --features bakkit-desktop/dev-release"
+            builds=$((builds + 1))
+        fi
+    done
+    [[ "$builds" == 1 ]] || { echo "build-flatpak: $builds cargo build commands in the manifest, one expected" >&2; exit 1; }
+fi
 for command in "${commands[@]}"; do
     echo "+ $command"
     flatpak build --die-with-parent --build-dir=/run/build/bakkit \
@@ -170,6 +186,12 @@ done
 # the package carries its metainfo, which is what a software centre reads
 # once it is installed.
 mapfile -t permissions < <(field finish-args)
+if [[ "$DEV" == 1 ]]; then
+    # What the picker needs to reach the installed Tasket: its servers' folder in the
+    # runtime dir, its token and the network for 127.0.0.1, which the program has.
+    permissions+=("--filesystem=xdg-run/tasket:ro" "--filesystem=~/.local/share/tasket/token:ro")
+    [[ " ${permissions[*]} " == *" --share=network "* ]] || permissions+=(--share=network)
+fi
 flatpak build-finish "$OUT/build" --command="$(field command)" "${permissions[@]}" >/dev/null
 
 echo "== repository"

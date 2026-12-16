@@ -4,8 +4,9 @@
 #
 # release: runs the Rust tests, sets the version (Cargo.toml and Cargo.lock, web/package.json,
 #          the metainfo's <release>), commits and tags it, builds the server ZIP and the
-#          Flatpak, signs the Flatpak into a clone of the hwnhub channel; then pushes main and
-#          the tag, pushes the channel and makes a GitHub release with the ZIP.
+#          Flatpak, signs the Flatpak into a clone of the hwnhub channel and the dev build
+#          into hwnhub-dev beside it; then pushes main and the tag, pushes the channel and
+#          makes a GitHub release with the ZIP.
 # hwnhub:  builds the Flatpak of an existing tag and publishes it to the channel again, for a
 #          release whose channel push failed after the tag was out.
 # deploy:  puts the server ZIP of an existing release on the owner's host over FTPS and lets
@@ -300,7 +301,8 @@ build_zip() {
 }
 
 # The Flatpak from the clone, signed with the channel's key into a fresh hwnhub clone's
-# gh-pages. Only the stable branch goes to the channel. Nothing leaves the machine here.
+# gh-pages, then the dev build into hwnhub-dev on the same branch. Only the stable branch
+# goes to the channel. Nothing leaves the machine here.
 build_into_channel() {
     hub="$PM_WORK_DIR/hwnhub"
     echo "::step Fetching the hwnhub channel"
@@ -312,24 +314,44 @@ build_into_channel() {
         echo "::fail Building the Flatpak failed; nothing was pushed"
         exit 1
     fi
-    local repo="$PM_WORK_DIR/flatpak-repo" arch
+    echo "::step Signing the Flatpak into the hwnhub channel"
+    publish_build "$PM_WORK_DIR/flatpak-repo" "Publish $APP_ID $PM_VERSION"
+
+    # A tag from before the feature dev-release has no dev build.
+    if ! grep -q '^dev-release = ' crates/desktop/Cargo.toml; then
+        echo "::warn $PM_TAG has no feature dev-release: hwnhub-dev gets no build of it"
+        return 0
+    fi
+    echo "::step Building the dev build, which holds Tasket's widget picker"
+    if ! scripts/build-flatpak --dev --out "$FLATPAK_CACHE" </dev/null; then
+        echo "::fail Building the dev build failed; nothing was pushed"
+        exit 1
+    fi
+    echo "::step Signing the dev build into hwnhub-dev"
+    publish_build "$PM_WORK_DIR/flatpak-dev-repo" "Publish $APP_ID $PM_VERSION into hwnhub-dev" --dev
+}
+
+# Copies the stable branch of the build in $FLATPAK_CACHE into an OSTree repo of its own
+# at $1 and has publish.sh sign it into gh-pages, which must then end with the commit $2.
+# The rest are more options of publish.sh.
+publish_build() {
+    local repo="$1" expected="$2" arch
+    shift 2
     arch=$(flatpak --default-arch)
     rm -rf "$repo"
     ostree init --repo="$repo" --mode=archive-z2
     # pull-local would refuse the build's signature: no remote in $repo names its key.
     flatpak build-commit-from --no-update-summary --src-repo="$FLATPAK_CACHE/repo" \
         --src-ref="app/$APP_ID/$arch/stable" "$repo" "app/$APP_ID/$arch/stable" >/dev/null
-
-    echo "::step Signing the Flatpak into the hwnhub channel"
-    (cd "$PM_WORK_DIR" && "$hub/publish.sh" \
+    (cd "$PM_WORK_DIR" && "$hub/publish.sh" "$@" \
         --source-dir "$PM_SOURCE_DIR" --prebuilt-repo "$repo" \
         --app-id "$APP_ID" --app-name "$APP_NAME" \
         --version "$PM_VERSION" --gpg-key "$HWNHUB_KEY" </dev/null) || {
         echo "::fail publish.sh failed; nothing was pushed"
         exit 1
     }
-    if [ "$(git -C "$hub" log -1 --format=%s gh-pages 2>/dev/null)" != "Publish $APP_ID $PM_VERSION" ]; then
-        echo "::fail publish.sh made no commit for $APP_ID $PM_VERSION on gh-pages; nothing was pushed"
+    if [ "$(git -C "$hub" log -1 --format=%s gh-pages 2>/dev/null)" != "$expected" ]; then
+        echo "::fail publish.sh did not commit '$expected' on gh-pages; nothing was pushed"
         exit 1
     fi
 }

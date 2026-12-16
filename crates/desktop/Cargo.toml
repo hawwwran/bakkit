@@ -31,9 +31,13 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [features]
-# Tasket's widget picker, for the dev build only (`cargo dev`): a release build
-# with it fails to compile.
+# Tasket's widget picker, for the dev build (`cargo dev`): a release build with it
+# alone fails to compile.
 tasket = ["dep:tasket-probe", "dep:tasket-probe-macros"]
+# The dev release on hwnhub-dev, which .project-manager/release builds beside the
+# standard one (scripts/build-flatpak --dev): an optimized build that holds the picker
+# on purpose.
+dev-release = ["tasket", "tasket-probe/dev-release"]
 
 [dev-dependencies]
 iced_test.workspace = true
