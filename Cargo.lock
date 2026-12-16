@@ -4257,9 +4257,9 @@ dependencies = [
 
 [[package]]
 name = "tasket-probe"
-version = "0.1.0"
+version = "0.1.1"
 source = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
-checksum = "c1be8b8a6e4b9819db627a3b7dd6d84f4b1377bff9571d003bad957c5a9da725"
+checksum = "92bcb4c7c34cc19a3ab77a04dc1fddfb640fd80db41fd1bf75234f94296493c0"
 dependencies = [
  "iced",
  "png 0.18.1",
@@ -4269,9 +4269,9 @@ dependencies = [
 
 [[package]]
 name = "tasket-probe-macros"
-version = "0.1.0"
+version = "0.1.1"
 source = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
-checksum = "8a960f16b66d70d899a75618d55600c4fe5c91af497df8a0e619396bc67b3450"
+checksum = "84d126724f227f2744624cad4de5a50e03d2c5af0141cc96bd05a4ba2231381a"
 dependencies = [
  "proc-macro2",
  "quote",
