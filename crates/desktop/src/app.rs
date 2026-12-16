@@ -94,6 +94,9 @@ struct App {
     backend: Arc<Backend>,
     signals: Arc<Signals>,
     window: Option<window::Id>,
+    /// Tasket's widget picker, in a dev build with the feature `tasket`.
+    #[cfg(feature = "tasket")]
+    probe: tasket_probe::Probe,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +111,8 @@ enum Event {
     /// The agent was stopped for Quit.
     Stopped,
     Nothing,
+    #[cfg(feature = "tasket")]
+    Probe(tasket_probe::Message),
 }
 
 /// What is shown until the agent's first answer, and when there is none.
@@ -177,6 +182,8 @@ impl App {
             backend,
             signals,
             window: None,
+            #[cfg(feature = "tasket")]
+            probe: tasket_probe::Probe::new(),
         };
         let mut tasks = vec![iced::system::theme().map(Event::SystemTheme)];
         if show {
@@ -307,21 +314,31 @@ impl App {
             }
             Event::Stopped => iced::exit(),
             Event::Nothing => Task::none(),
+            #[cfg(feature = "tasket")]
+            Event::Probe(message) => self.probe.update(message).map(Event::Probe),
         }
     }
 
     fn view(&self, _window: window::Id) -> Element<'_, Event> {
-        view::view(&self.session.model).map(Event::View)
+        let content = view::view(&self.session.model).map(Event::View);
+        #[cfg(feature = "tasket")]
+        let content = self.probe.wrap(content, Event::Probe);
+        content
     }
 
     fn subscription(&self) -> Subscription<Event> {
-        Subscription::batch([
+        let subscriptions = [
             iced::time::every(TICK).map(|_| Event::Tick),
             window::close_requests().map(|_| Event::CloseRequested),
             window::close_events().map(Event::Closed),
             window::resize_events().map(|(_, size)| Event::Resized(size)),
             iced::system::theme_changes().map(Event::SystemTheme),
-        ])
+        ];
+        #[cfg(feature = "tasket")]
+        let subscriptions = subscriptions
+            .into_iter()
+            .chain([self.probe.subscription().map(Event::Probe)]);
+        Subscription::batch(subscriptions)
     }
 }
 

@@ -17,6 +17,7 @@ use crate::model::{Message, Model, Setup, SetupStep};
 use crate::text as tr;
 use crate::theme::{self, Tone};
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(super) fn view<'a>(model: &'a Model, setup: &'a Setup) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -53,6 +54,7 @@ pub(super) fn view<'a>(model: &'a Model, setup: &'a Setup) -> El<'a> {
         .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn buttons<'a>(model: &Model, setup: &Setup, forward: &'a str, ready: bool) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -90,6 +92,7 @@ fn buttons<'a>(model: &Model, setup: &Setup, forward: &'a str, ready: bool) -> E
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn field<'a>(model: &Model, name: &'a str, control: impl Into<El<'a>>) -> El<'a> {
     column![
         label(name, theme::TEXT_BODY, model.tokens.text).font(weight(true)),
@@ -99,6 +102,7 @@ fn field<'a>(model: &Model, name: &'a str, control: impl Into<El<'a>>) -> El<'a>
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn server<'a>(model: &'a Model, setup: &'a Setup) -> El<'a> {
     let lang = model.lang;
     column![
@@ -138,6 +142,7 @@ fn server<'a>(model: &'a Model, setup: &'a Setup) -> El<'a> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn show_words<'a>(
     model: &'a Model,
     setup: &'a Setup,
@@ -187,6 +192,7 @@ fn show_words<'a>(
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn confirm_words<'a>(
     model: &'a Model,
     setup: &'a Setup,
@@ -233,6 +239,7 @@ fn confirm_words<'a>(
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn enter_words<'a>(model: &'a Model, setup: &'a Setup, words: &'a str) -> El<'a> {
     let lang = model.lang;
     column![
@@ -258,6 +265,7 @@ fn enter_words<'a>(model: &'a Model, setup: &'a Setup, words: &'a str) -> El<'a>
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn occupied(model: &Model) -> El<'_> {
     let lang = model.lang;
     let tokens = model.tokens;

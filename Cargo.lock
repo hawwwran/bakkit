@@ -397,6 +397,8 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "tasket-probe",
+ "tasket-probe-macros",
  "tokio",
  "zeroize",
 ]
@@ -4251,6 +4253,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "tasket-probe"
+version = "0.1.0"
+source = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
+checksum = "c1be8b8a6e4b9819db627a3b7dd6d84f4b1377bff9571d003bad957c5a9da725"
+dependencies = [
+ "iced",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tasket-probe-macros"
+version = "0.1.0"
+source = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
+checksum = "8a960f16b66d70d899a75618d55600c4fe5c91af497df8a0e619396bc67b3450"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

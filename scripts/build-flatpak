@@ -91,9 +91,10 @@ mkdir -p "$OUT/source"
 # ones a build will not need. A crate not in the local cache yet is fetched
 # here, at the version Cargo.lock names, never during the build.
 rm -rf "$OUT/vendor"
-# Every package of Cargo.lock comes from crates.io, so one replacement
-# covers them all.
-if grep -q '^source = "' "$ROOT/Cargo.lock" && grep '^source = "' "$ROOT/Cargo.lock" | grep -vq 'registry+https://github.com/rust-lang/crates.io-index'; then
+# Every package of Cargo.lock comes from crates.io, or is one of the owner's
+# own crates from a registry scripts/dependency-exceptions.toml names, which
+# the release build does not compile but cargo still asks for.
+if ! own_registries=$("$ROOT/scripts/check-dependency-age" --own-registries); then
     echo "build-flatpak: Cargo.lock has a package from elsewhere than crates.io" >&2
     exit 1
 fi
@@ -107,6 +108,11 @@ replace-with = "vendored-sources"
 [source.vendored-sources]
 directory = "vendor"
 TOML
+while IFS= read -r registry; do
+    [[ -n "$registry" ]] || continue
+    printf '\n[source."%s"]\nregistry = "%s"\nreplace-with = "vendored-sources"\n' \
+        "$registry" "$registry" >>"$OUT/source/.cargo/config.toml"
+done <<<"$own_registries"
 
 DOWNLOADS="$OUT/downloads"
 mkdir -p "$DOWNLOADS"

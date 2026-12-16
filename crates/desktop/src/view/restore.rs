@@ -26,6 +26,7 @@ use crate::theme::{self, Tone};
 
 /// Why the backups cannot be read with the device's key, and the way
 /// to read them with the recovery words.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn unlock(model: &Model) -> El<'_> {
     column![
         body(model, tr::unlock_detail(model.lang)),
@@ -40,6 +41,7 @@ fn unlock(model: &Model) -> El<'_> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(super) fn view(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -177,6 +179,7 @@ fn full_path(backups: &Backups, file: &BackedUpFile) -> String {
     format!("{root}/{}", file.path)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn files<'a>(model: &'a Model, backups: &'a Backups) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -317,6 +320,7 @@ fn files<'a>(model: &'a Model, backups: &'a Backups) -> El<'a> {
     card(tokens, content)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn file_row<'a>(model: &'a Model, backups: &'a Backups, index: usize, whole_path: bool) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -412,6 +416,7 @@ fn keeping_line<'a>(model: &Model, version: &Version) -> El<'a> {
     }
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn version_buttons<'a>(
     model: &Model,
     backups_path: String,
@@ -485,6 +490,7 @@ fn what_line(model: &Model, version: &Version) -> String {
     format!("{when} · {what}")
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn versions<'a>(model: &'a Model, index: usize, file: &'a BackedUpFile) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -517,6 +523,7 @@ fn versions<'a>(model: &'a Model, index: usize, file: &'a BackedUpFile) -> El<'a
 
 /// Where restored files go and what the last restore did. `selection`:
 /// with the button for the files ticked in the list.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn destination(model: &Model, selection: bool) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -582,6 +589,7 @@ fn destination(model: &Model, selection: bool) -> El<'_> {
     card(tokens, content)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn pending_list<'a>(model: &'a Model, backups: &'a Backups, pending: &[(usize, usize)]) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;

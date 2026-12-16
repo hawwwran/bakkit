@@ -24,6 +24,20 @@ use crate::theme::{self, Tokens, Tone};
 
 pub(crate) type El<'a> = Element<'a, Message>;
 
+/// Marks a widget with where the code that builds it is, for Tasket's
+/// picker in a dev build (feature `tasket`); without the feature it is the
+/// widget as it is. A helper that calls it and carries `track_caller` under
+/// the feature passes on where the helper is called. Not for a helper with
+/// `locate`: inside a `track_caller` function every mark tells its caller.
+#[cfg(feature = "tasket")]
+pub(crate) use tasket_probe::here;
+
+#[cfg(not(feature = "tasket"))]
+pub(crate) fn here<'a>(content: impl Into<El<'a>>) -> El<'a> {
+    content.into()
+}
+
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub fn view(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let wide = model.width >= theme::WIDE;
@@ -56,21 +70,22 @@ pub fn view(model: &Model) -> El<'_> {
 
 /// A button that the keyboard reaches too. Without a message it is
 /// shown disabled, still readable, and Tab passes it by.
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn pressable<'a>(
     tokens: Tokens,
     shown: iced::widget::Button<'a, Message>,
     message: Option<Message>,
 ) -> El<'a> {
-    press(
+    here(press(
         shown.on_press_maybe(message.clone()),
         message,
         tokens.accent,
         theme::RADIUS_CONTROL,
-    )
-    .into()
+    ))
 }
 
 /// A box to tick, with its words.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(crate) fn tick<'a>(
     model: &Model,
     ticked: bool,
@@ -105,6 +120,7 @@ fn gutter(wide: bool) -> f32 {
     if wide { theme::SPACE_6 } else { theme::SPACE_4 }
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn content(model: &Model, wide: bool) -> El<'_> {
     let tokens = model.tokens;
     let mut page = column![].spacing(theme::SPACE_4).width(Length::Fill);
@@ -161,6 +177,7 @@ fn screen_icon(screen: Screen) -> Icon {
     }
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn nav_entry(model: &Model, screen: Screen, wide: bool) -> El<'_> {
     let tokens = model.tokens;
     let selected = model.screen == screen;
@@ -183,6 +200,7 @@ fn nav_entry(model: &Model, screen: Screen, wide: bool) -> El<'_> {
     )
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn sidebar(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let mut entries = column![
@@ -205,6 +223,7 @@ fn sidebar(model: &Model) -> El<'_> {
 
 /// The navigation of a narrow window: a row that scrolls sideways when
 /// it does not fit, so that no entry is ever cut off.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn tabs(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let mut entries = row![].spacing(theme::SPACE_1);
@@ -225,6 +244,7 @@ fn tabs(model: &Model) -> El<'_> {
 }
 
 /// Which account on which server, and whether the server answers.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn footer(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -261,6 +281,7 @@ fn footer(model: &Model) -> El<'_> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn banner(model: &Model, shown: Banner) -> El<'_> {
     let tokens = model.tokens;
     let words = column![
@@ -283,6 +304,7 @@ fn banner(model: &Model, shown: Banner) -> El<'_> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn notice<'a>(model: &'a Model, tone: Tone, message: &'a str) -> El<'a> {
     let tokens = model.tokens;
     let mark = match tone {
@@ -314,6 +336,7 @@ fn notice<'a>(model: &'a Model, tone: Tone, message: &'a str) -> El<'a> {
 
 /// Two things side by side in a wide window and one below the other in a
 /// narrow one, where a row would squeeze the first to nothing.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(crate) fn wrap_row<'a>(model: &Model, first: El<'a>, second: El<'a>) -> El<'a> {
     if model.width >= theme::WIDE {
         row![container(first).width(Length::Fill), second]
@@ -367,37 +390,46 @@ pub(crate) fn name_label<'a>(name: &str, size: f32, color: Color) -> iced::widge
         .wrapping(text::Wrapping::WordOrGlyph)
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn title<'a>(model: &Model, words: &'a str) -> El<'a> {
-    label(words, theme::TEXT_TITLE, model.tokens.text)
-        .font(weight(true))
-        .line_height(32.0 / 26.0)
-        .into()
+    here(
+        label(words, theme::TEXT_TITLE, model.tokens.text)
+            .font(weight(true))
+            .line_height(32.0 / 26.0),
+    )
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn section<'a>(model: &Model, words: impl text::IntoFragment<'a>) -> El<'a> {
-    label(words, theme::TEXT_SECTION, model.tokens.text)
-        .font(weight(true))
-        .line_height(24.0 / 18.0)
-        .into()
+    here(
+        label(words, theme::TEXT_SECTION, model.tokens.text)
+            .font(weight(true))
+            .line_height(24.0 / 18.0),
+    )
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn body<'a>(model: &Model, words: impl text::IntoFragment<'a>) -> El<'a> {
-    label(words, theme::TEXT_BODY, model.tokens.text).into()
+    here(label(words, theme::TEXT_BODY, model.tokens.text))
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn muted<'a>(model: &Model, words: impl text::IntoFragment<'a>) -> El<'a> {
-    label(words, theme::TEXT_BODY, model.tokens.text_secondary).into()
+    here(label(words, theme::TEXT_BODY, model.tokens.text_secondary))
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn card<'a>(tokens: Tokens, content: impl Into<El<'a>>) -> El<'a> {
-    container(content)
-        .padding(theme::SPACE_5)
-        .width(Length::Fill)
-        .style(move |_| theme::card(tokens))
-        .into()
+    here(
+        container(content)
+            .padding(theme::SPACE_5)
+            .width(Length::Fill)
+            .style(move |_| theme::card(tokens)),
+    )
 }
 
 /// An icon and the words it belongs to, in the tone's colour.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(crate) fn status_line<'a>(
     tokens: Tokens,
     mark: Icon,
@@ -423,6 +455,7 @@ pub(crate) enum Kind {
 }
 
 /// A button. Without a message it is shown disabled, still readable.
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn plain_button<'a>(
     tokens: Tokens,
     words: impl text::IntoFragment<'a>,
@@ -455,6 +488,7 @@ pub(crate) fn plain_button<'a>(
     )
 }
 
+#[cfg_attr(feature = "tasket", track_caller)]
 pub(crate) fn action_button<'a>(model: &Model, action: Action, kind: Kind) -> El<'a> {
     plain_button(
         model.tokens,
@@ -479,6 +513,7 @@ pub(crate) fn input<'a>(
 }
 
 /// A choice among a few, as a row of buttons of which one is marked.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(crate) fn choice<'a, T: Copy + PartialEq + 'a>(
     model: &Model,
     options: &[(T, &'static str)],

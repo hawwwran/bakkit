@@ -11,6 +11,7 @@ use crate::model::{Dialog, Message, Model, Purpose};
 use crate::text as tr;
 use crate::theme::{self, Tone};
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(super) fn view<'a>(model: &'a Model, dialog: &'a Dialog) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;

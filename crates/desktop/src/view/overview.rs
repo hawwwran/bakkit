@@ -17,6 +17,7 @@ use crate::model::{Message, Model, Screen};
 use crate::text as tr;
 use crate::theme;
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(super) fn view<'a>(model: &'a Model, banners: El<'a>) -> El<'a> {
     let mut screen = column![
         title(model, tr::screen(model.lang, Screen::Overview)),
@@ -42,6 +43,7 @@ fn asks_start_at_login(model: &Model) -> bool {
         && !model.status.roots.is_empty()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn start_at_login_card(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -72,6 +74,7 @@ fn start_at_login_card(model: &Model) -> El<'_> {
     )
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn status_card(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let said = facts::headline(model.lang, &model.clock, &model.status);
@@ -95,6 +98,7 @@ fn status_card(model: &Model) -> El<'_> {
     card(tokens, wrap_row(model, facts.into(), button))
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn capacity_card(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -121,6 +125,7 @@ fn capacity_card(model: &Model) -> El<'_> {
 
 /// Stored, reserved and free as one bar. The numbers are beside it in
 /// words; the bar adds nothing that they do not say.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn bar<'a>(model: &Model, stored: f32, reserved: f32) -> El<'a> {
     let tokens = model.tokens;
     // FillPortion counts in whole parts.
@@ -160,6 +165,7 @@ fn bar<'a>(model: &Model, stored: f32, reserved: f32) -> El<'a> {
         .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn folders_card(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -194,6 +200,7 @@ fn folders_card(model: &Model) -> El<'_> {
 }
 
 /// The three latest things worth knowing, not a log.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn recent_card(model: &Model) -> El<'_> {
     let tokens = model.tokens;
     let lang = model.lang;

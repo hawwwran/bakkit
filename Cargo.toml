@@ -34,6 +34,12 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls", "js
 iced = { version = "=0.14.0", features = ["advanced", "tokio", "image-without-codecs", "svg"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 iced_test = "=0.14.0"
+# Tasket's widget picker for the desktop app's dev build (feature `tasket`),
+# from hwnhub's registry; a release build never compiles it. Published on
+# 2026-12-15 and taken at once by the owner's decision: it is the owner's own
+# code (https://github.com/hawwwran/tasket), and no older release exists.
+tasket-probe = { version = "=0.1.0", registry = "hwnhub", features = ["iced"] }
+tasket-probe-macros = { version = "=0.1.0", registry = "hwnhub" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 ksni = "=0.3.7"
 ashpd = { version = "=0.14.0", default-features = false, features = [

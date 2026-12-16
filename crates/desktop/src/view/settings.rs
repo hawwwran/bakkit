@@ -16,6 +16,7 @@ use crate::model::{LangChoice, Message, Model, Purpose, Screen, ThemeChoice};
 use crate::text as tr;
 use crate::theme;
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 pub(super) fn view(model: &Model) -> El<'_> {
     column![
         title(model, tr::screen(model.lang, Screen::Settings)),
@@ -30,6 +31,7 @@ pub(super) fn view(model: &Model) -> El<'_> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn fact<'a>(model: &Model, name: &'a str, value: &str) -> El<'a> {
     column![
         label(name, theme::TEXT_SMALL, model.tokens.text_secondary),
@@ -39,6 +41,7 @@ fn fact<'a>(model: &Model, name: &'a str, value: &str) -> El<'a> {
     .into()
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn connection(model: &Model) -> El<'_> {
     let lang = model.lang;
     let status = &model.status;
@@ -65,6 +68,7 @@ fn connection(model: &Model) -> El<'_> {
     card(model.tokens, content)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn backup(model: &Model) -> El<'_> {
     let lang = model.lang;
     let tokens = model.tokens;
@@ -129,6 +133,7 @@ fn backup(model: &Model) -> El<'_> {
 /// The server's rules, read-only. The two periods are different things
 /// and are shown apart: how long history is kept, and how long a removal
 /// that was asked for can still be taken back.
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn policy(model: &Model) -> El<'_> {
     let lang = model.lang;
     let mut content = column![
@@ -159,6 +164,7 @@ fn policy(model: &Model) -> El<'_> {
     card(model.tokens, content)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn security(model: &Model) -> El<'_> {
     let lang = model.lang;
     let tokens = model.tokens;
@@ -199,6 +205,7 @@ fn security(model: &Model) -> El<'_> {
     card(tokens, content)
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn appearance(model: &Model) -> El<'_> {
     let lang = model.lang;
     card(
@@ -232,6 +239,7 @@ fn appearance(model: &Model) -> El<'_> {
     )
 }
 
+#[cfg_attr(feature = "tasket", tasket_probe_macros::locate)]
 fn about(model: &Model) -> El<'_> {
     let lang = model.lang;
     card(

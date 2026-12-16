@@ -7,3 +7,12 @@ jobs = 2
 
 [env]
 RUST_TEST_THREADS = "2"
+
+# Tasket's widget picker (bakkit-desktop's feature `tasket`) comes from the
+# hwnhub channel's Cargo registry: https://github.com/hawwwran/tasket
+[registries.hwnhub]
+index = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
+
+[alias]
+# The desktop app with the picker, which only a dev build can hold.
+dev = "run -p bakkit-desktop --features tasket"

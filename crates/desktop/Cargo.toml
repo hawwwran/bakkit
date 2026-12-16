@@ -25,8 +25,15 @@ iced.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tasket-probe = { workspace = true, optional = true }
+tasket-probe-macros = { workspace = true, optional = true }
 tokio.workspace = true
 zeroize.workspace = true
+
+[features]
+# Tasket's widget picker, for the dev build only (`cargo dev`): a release build
+# with it fails to compile.
+tasket = ["dep:tasket-probe", "dep:tasket-probe-macros"]
 
 [dev-dependencies]
 iced_test.workspace = true
