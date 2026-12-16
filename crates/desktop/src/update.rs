@@ -147,7 +147,14 @@ impl Session {
                 dialog: None,
                 notice: None,
                 busy: false,
-                version: env!("CARGO_PKG_VERSION"),
+                // Settings shows it, with "dev" after it in a build that holds Tasket's
+                // picker (`cargo dev`, or the dev release on hwnhub-dev): the two installs
+                // are told apart there.
+                version: if cfg!(feature = "tasket") {
+                    concat!(env!("CARGO_PKG_VERSION"), " dev")
+                } else {
+                    env!("CARGO_PKG_VERSION")
+                },
             },
             settings,
             system_dark: false,
