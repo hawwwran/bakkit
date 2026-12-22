@@ -14,8 +14,11 @@ use PDO;
  */
 final class Repositories
 {
-    public function __construct(private readonly PDO $pdo, private readonly Clock $clock)
-    {
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly Clock $clock,
+        private readonly ListedHandles $listed,
+    ) {
     }
 
     /** @throws \PDOException a UNIQUE constraint failure when the ID was used before */
@@ -80,7 +83,7 @@ final class Repositories
     }
 
     /**
-     * Quarantined repositories whose delay is over, under the delay as it
+     * Quarantined repositories of listed accounts whose delay is over, under the delay as it
      * is configured now when that is longer than the one they began with.
      *
      * @return list<array{repository_id: string, account_id: string}>
@@ -91,7 +94,9 @@ final class Repositories
         $select = $this->pdo->prepare(sprintf(
             "SELECT repository_id, account_id FROM repositories
               WHERE state = 'retired' AND purge_eligible_at <= ?
-                AND purge_eligible_at + (? - CAST(purge_delay_days AS INTEGER)) * 86400 <= ? LIMIT %d",
+                AND purge_eligible_at + (? - CAST(purge_delay_days AS INTEGER)) * 86400 <= ?
+                AND account_id IN (SELECT account_id FROM accounts WHERE %s) LIMIT %d",
+            $this->listed->condition('handle'),
             $limit,
         ));
         $select->execute([$now, $protectionDays, $now]);

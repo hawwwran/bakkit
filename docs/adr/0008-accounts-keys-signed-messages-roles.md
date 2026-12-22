@@ -37,11 +37,21 @@ account's `generation` (`u64`). Management operations name the generation
 they were decided on.
 
 With no `accounts` entry in the configuration the server has one account
-with the handle `owner` and the empty alias. Account rows are created by
-`bin/migrate.php`, never by a request. Once any account row exists, a
-configuration that no longer lists an existing handle is an error and the
-server does not serve: it neither drops the account nor recreates an
-implicit owner.
+with the handle `owner` and the empty alias. Account rows are created from
+the configuration by cron, the installer and `bin/migrate.php`, never by
+an API request. Once an account with another handle or alias exists, a
+configuration without `accounts` is an error and the server does not
+serve: it does not recreate an implicit owner.
+
+An existing account that `accounts` does not list is blocked, from the
+moment `config.php` is saved. Every route of it and the lookup of its alias
+answer 404 `ACCOUNT_NOT_FOUND`. Its row, keys and data stay, its deadlines
+run on, but retention passes it over and no removal of it begins; one that
+had begun is finished. Its entry put back makes it work as before. Until
+then nobody else gets its alias: cron and `bin/migrate.php` refuse such a
+list as a whole and change nothing, because a new unclaimed account under
+a known alias could be claimed by anyone. (Until 2026-12-22 one missing
+entry stopped the whole server.)
 
 ## 2. Keys and roles
 

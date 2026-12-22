@@ -105,13 +105,14 @@ final class Services
             $this->lifecycle,
             $this->events,
         );
-        $this->retention = new Retention($pdo, $config->retentionEnabled, $accounts->accounts, $this->lifecycle, $this->events, $state, $step);
+        $this->retention = new Retention($pdo, $config->retentionEnabled, $accounts->accounts, $accounts->listed, $this->lifecycle, $this->events, $state, $step);
         $this->leases = new Leases($pdo, $clock, $accounts->accounts);
         $this->collector = new Collector(
             $pdo,
             $clock,
             $days,
             $accounts->accounts,
+            $accounts->listed,
             $accounts->repositories,
             $accounts->keys,
             $accounts->sessions,

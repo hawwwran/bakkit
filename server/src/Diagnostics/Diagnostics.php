@@ -7,6 +7,7 @@ namespace Bakkit\Server\Diagnostics;
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Clock;
 use Bakkit\Server\Config;
+use Bakkit\Server\ConfigError;
 use Bakkit\Server\Cron;
 use Bakkit\Server\Database;
 use Bakkit\Server\Ed25519SelfTest;
@@ -222,14 +223,16 @@ final class Diagnostics
 
         // Account routes refuse to work in this state; health and the
         // administrator's report must say so as well.
-        $unlisted = (new Services($pdo, $this->clock, $this->config))->sync->unconfiguredHandles();
-        $checks[] = new Check(
-            'accounts',
-            $unlisted === [],
-            $unlisted === []
+        $sync = (new Services($pdo, $this->clock, $this->config))->sync;
+        $blocked = $sync->blockedHandles();
+        try {
+            $sync->assertListNotLost();
+            $checks[] = new Check('accounts', true, $blocked === []
                 ? 'every existing account is listed in the configuration'
-                : 'accounts exist that the configuration does not list: ' . implode(', ', $unlisted),
-        );
+                : 'blocked, because the configuration does not list them: ' . implode(', ', $blocked));
+        } catch (ConfigError $error) {
+            $checks[] = new Check('accounts', false, $error->getMessage());
+        }
 
         if ($includeCron) {
             $age = (new Cron($state, $this->clock, $this->config->serverId))->heartbeatAgeSeconds();

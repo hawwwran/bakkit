@@ -87,12 +87,78 @@ final class WebCronTest extends TestCase
         $this->allowTheNextRun();
         self::assertSame('ran', $this->cron($one)->run());
 
-        // The same release asked for again: the installation is finished again, which is how
-        // a host without a shell applies a change of `accounts`.
+        // The same release asked for again: the installation is finished again.
         file_put_contents("$this->base/next", "one\n");
         $this->allowTheNextRun();
         self::assertSame('upgraded', $this->cron($one)->run());
         self::assertFileDoesNotExist("$this->base/next");
+    }
+
+    /** Puts an `accounts` entry into config.php, as the owner edits it. */
+    private function listAccounts(string $accounts): void
+    {
+        $path = "$this->base/config.php";
+        $config = (string) preg_replace("/^  'accounts' => .*\n/m", '', (string) file_get_contents($path));
+        file_put_contents($path, preg_replace('/\);\s*\z/', "  'accounts' => $accounts,\n);\n", $config));
+        if (function_exists('opcache_invalidate')) {
+            opcache_invalidate($path, true);
+        }
+    }
+
+    /** @return array<string, string> alias by handle */
+    private function accounts(): array
+    {
+        $pdo = Database::connect(Config::fromFile("$this->base/config.php"));
+        return $pdo->query('SELECT handle, alias FROM accounts ORDER BY handle')->fetchAll(\PDO::FETCH_KEY_PAIR);
+    }
+
+    public function testARunAppliesTheAccountsOfTheConfiguration(): void
+    {
+        $one = $this->upload('one');
+        file_put_contents("$this->base/next", 'one');
+        $this->cron($one)->run();
+        self::assertSame(['owner' => ''], $this->accounts());
+
+        $this->listAccounts("[['handle' => 'owner', 'alias' => 'me'], ['handle' => 'karel', 'alias' => 'karel']]");
+        $this->allowTheNextRun();
+        self::assertSame('ran', $this->cron($one)->run());
+        self::assertSame(['karel' => 'karel', 'owner' => 'me'], $this->accounts());
+
+        // Accounts that cannot be applied are left as they are, and the rest of the run goes on.
+        $this->listAccounts("[['handle' => 'owner', 'alias' => 'karel']]");
+        $before = $this->heartbeat();
+        $this->clock->advanceSeconds(3600);
+        $this->allowTheNextRun();
+        $log = "$this->home/php-errors.log";
+        $logged = ini_set('error_log', $log);
+        try {
+            self::assertSame('ran', $this->cron($one)->run());
+        } finally {
+            ini_set('error_log', (string) $logged);
+        }
+        self::assertSame(['karel' => 'karel', 'owner' => 'me'], $this->accounts());
+        self::assertNotSame($before, $this->heartbeat());
+        self::assertStringContainsString('accounts were not changed: the alias "karel" belongs', (string) file_get_contents($log));
+    }
+
+    public function testAccountsThatCannotBeAppliedDoNotStopAnUpgradeHalfWay(): void
+    {
+        $one = $this->upload('one');
+        file_put_contents("$this->base/next", 'one');
+        $this->cron($one)->run();
+
+        $this->listAccounts("[['handle' => 'primary', 'alias' => '']]");
+        $two = $this->upload('two');
+        file_put_contents("$this->base/next", 'two');
+        $this->allowTheNextRun();
+        $logged = ini_set('error_log', "$this->home/php-errors.log");
+        try {
+            self::assertSame('upgraded', $this->cron($two)->run());
+        } finally {
+            ini_set('error_log', (string) $logged);
+        }
+        self::assertSame("$two\n", file_get_contents("$this->base/current"));
+        self::assertSame(['owner' => ''], $this->accounts());
     }
 
     public function testAnUpgradeMovesTheInstallationAndKeepsItsServer(): void

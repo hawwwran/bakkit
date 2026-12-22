@@ -166,8 +166,8 @@ final class LifecycleTest extends AccountTestCase
         self::assertSame($first, $this->lookup('second')['account_id']);
     }
 
-    /** A11: a configuration that no longer lists an account stops the server and changes nothing. */
-    public function testAConfigurationThatLostAnAccountFailsClosed(): void
+    /** A11: a configuration that lost its list of accounts stops the server and changes nothing. */
+    public function testAConfigurationThatLostItsAccountsFailsClosed(): void
     {
         $this->configure(['accounts' => [
             ['handle' => 'main', 'alias' => ''],
@@ -182,10 +182,6 @@ final class LifecycleTest extends AccountTestCase
 
         $damaged = [
             'the accounts entry is gone' => [],
-            'one account is gone' => ['accounts' => [['handle' => 'main', 'alias' => ''], ['handle' => 'owner', 'alias' => 'old']]],
-            'the handle was changed with the alias' => ['accounts' => [
-                ['handle' => 'primary', 'alias' => ''], ['handle' => 'karel', 'alias' => 'karel'], ['handle' => 'owner', 'alias' => 'old'],
-            ]],
         ];
         foreach ($damaged as $what => $overrides) {
             $this->configure($overrides);
@@ -206,7 +202,7 @@ final class LifecycleTest extends AccountTestCase
                 $this->services()->sync->apply();
                 self::fail("synchronized although $what");
             } catch (\RuntimeException $error) {
-                self::assertStringContainsString('the configuration does not list', $error->getMessage());
+                self::assertStringContainsString('the configuration has no accounts entry', $error->getMessage());
             }
             self::assertSame($rows, $this->pdo->query('SELECT * FROM accounts ORDER BY handle')->fetchAll(), $what);
             $health = $this->get('/api/v1/health');

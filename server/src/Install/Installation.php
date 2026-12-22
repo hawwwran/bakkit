@@ -74,8 +74,14 @@ final class Installation
         try {
             $setup = new DatabaseSetup($config, $clock, $installer->releaseDir);
             $say($setup->migrate());
-            foreach ($setup->syncAccounts() as $line) {
-                $say($line);
+            try {
+                foreach ($setup->syncAccounts() as $line) {
+                    $say($line);
+                }
+            } catch (ConfigError $error) {
+                // The schema is this release's by now: stopping here would leave
+                // the release before it refusing every request.
+                $say('accounts were not changed: ' . $error->getMessage());
             }
         } catch (\Throwable $error) {
             throw new InstallError('database: ' . $error->getMessage());

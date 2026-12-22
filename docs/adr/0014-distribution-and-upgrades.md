@@ -194,8 +194,9 @@ published directory knows the base, so the owner uploads the stub once,
 made by `php bin/cron-stub.php ../../bakkit` with the path of the base
 relative to the published directory (here from `~/public_html/bakkit` to
 `~/bakkit`). Asking for the release that runs
-again in `next` finishes its installation once more, which is how a
-change of `accounts` in `config.php` is applied without a shell.
+again in `next` finishes its installation once more. A change of
+`accounts` in `config.php` needs none of this: every cron run applies it
+([ADR 0008](0008-accounts-keys-signed-messages-roles.md), section 1).
 
 When the base itself lies below a directory the web server publishes, as
 on hosts whose FTP root is reachable over HTTP, nothing in it may be

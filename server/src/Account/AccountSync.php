@@ -5,18 +5,21 @@ declare(strict_types=1);
 namespace Bakkit\Server\Account;
 
 use Bakkit\Server\Clock;
+use Bakkit\Server\ConfigError;
 use Bakkit\Server\Database;
 use PDO;
 
 /**
  * Brings the `accounts` table in line with the configuration: creates rows
- * for new handles and applies alias changes. Run by the administrator's
- * migration command only; no request creates an account.
+ * for new handles and applies alias changes. Run by cron, the installer and
+ * the administrator's migration command; no API request creates an account.
  *
- * An account is never dropped here, and a configuration that no longer
- * lists an existing account is refused as a whole. That is what keeps a
- * damaged or emptied configuration from reopening registration or from
- * putting a new implicit owner next to the real accounts.
+ * An account is never dropped here: one the configuration no longer lists
+ * is blocked (ListedHandles) and keeps its row and its alias. A
+ * configuration that lost its `accounts` entry is refused as a whole, and
+ * nobody else gets the alias of a blocked account. That is what keeps a
+ * damaged configuration from reopening registration or from putting a new
+ * implicit owner next to the real accounts.
  */
 final class AccountSync
 {
@@ -25,37 +28,56 @@ final class AccountSync
         private readonly PDO $pdo,
         private readonly Clock $clock,
         private readonly Accounts $accounts,
+        private readonly ListedHandles $listed,
         private readonly array $configured,
+        private readonly bool $listsAccounts,
     ) {
     }
 
     /**
-     * Handles that have a row but no configuration entry. Not empty means
-     * the configuration and the database do not belong together.
+     * Accounts that have a row but no configuration entry.
      *
-     * @return list<string>
+     * @return list<string> handles
      */
-    public function unconfiguredHandles(): array
+    public function blockedHandles(): array
     {
-        $configured = array_map(static fn (ConfiguredAccount $account): string => $account->handle, $this->configured);
-        $existing = array_map(static fn (Account $account): string => $account->handle, $this->accounts->all());
-        return array_values(array_diff($existing, $configured));
+        return array_map(static fn (Account $account): string => $account->handle, $this->blocked());
+    }
+
+    /**
+     * A configuration without an `accounts` entry fits a server that has
+     * the implicit owner and nobody else. Next to other accounts, or an
+     * owner with a name, it has lost its list: serving would pretend the
+     * server had a fresh owner, or take the owner's name and quota away.
+     *
+     * @throws ConfigError
+     */
+    public function assertListNotLost(): void
+    {
+        if ($this->listsAccounts) {
+            return;
+        }
+        $listedOnce = [];
+        foreach ($this->accounts->all() as $account) {
+            if (!$this->listed->contains($account) || $account->alias !== '') {
+                $listedOnce[] = $account->handle;
+            }
+        }
+        if ($listedOnce !== []) {
+            throw new ConfigError('the configuration has no accounts entry, and these accounts exist: ' . implode(', ', $listedOnce));
+        }
     }
 
     /**
      * @return array{created: list<string>, renamed: list<string>} handles
-     * @throws \RuntimeException when an existing account is not configured
+     * @throws ConfigError when the configuration cannot be applied; nothing is changed then
      */
     public function apply(): array
     {
         $this->pdo->beginTransaction();
         try {
-            $missing = $this->unconfiguredHandles();
-            if ($missing !== []) {
-                throw new \RuntimeException(
-                    'accounts exist that the configuration does not list: ' . implode(', ', $missing)
-                );
-            }
+            $this->assertListNotLost();
+            $this->assertNoAliasOfABlockedAccount();
             $existing = [];
             foreach ($this->accounts->all() as $account) {
                 $existing[$account->handle] = $account;
@@ -95,6 +117,30 @@ final class AccountSync
             'created' => $created,
             'renamed' => array_map(static fn (ConfiguredAccount $entry): string => $entry->handle, $renamed),
         ];
+    }
+
+    /** @throws ConfigError */
+    private function assertNoAliasOfABlockedAccount(): void
+    {
+        $wanted = array_map(static fn (ConfiguredAccount $entry): string => $entry->alias, $this->configured);
+        foreach ($this->blocked() as $account) {
+            if (in_array($account->alias, $wanted, true)) {
+                throw new ConfigError(sprintf(
+                    'the alias "%s" belongs to the account %s, which accounts does not list: put its entry back, with another alias if this one is to be given away',
+                    $account->alias,
+                    $account->handle,
+                ));
+            }
+        }
+    }
+
+    /** @return list<Account> */
+    private function blocked(): array
+    {
+        return array_values(array_filter(
+            $this->accounts->all(),
+            fn (Account $account): bool => !$this->listed->contains($account),
+        ));
     }
 
     private function setAlias(string $handle, string $alias): void

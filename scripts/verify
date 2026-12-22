@@ -370,7 +370,7 @@ check_account_flows() {
 }
 
 # A07 the way an administrator does it: edit the configuration of the running
-# server, run the migration, and the claimed account answers under its new
+# server, cron or the migration applies it, whichever comes first, and the claimed account answers under its new
 # alias with its identity, envelope and data unchanged.
 check_account_rename() {
     local output
@@ -390,8 +390,10 @@ PY
     sleep 3 # PHP checks a cached script for changes every two seconds
     output="$(php_exec php php bin/migrate.php)" || { echo "$output"; return 1; }
     echo "$output"
-    grep -qx 'created account karel' <<<"$output" || return 1
-    grep -qx 'changed the alias of account owner' <<<"$output" || return 1
+    output="$(php_exec php php bin/admin.php accounts)" || { echo "$output"; return 1; }
+    echo "$output"
+    grep -q '^karel alias="karel" state=unclaimed ' <<<"$output" || return 1
+    grep -q '^owner alias="moje" state=active ' <<<"$output" || return 1
     output="$(BAKKIT_TEST_SERVER="$BASE" BAKKIT_TEST_STATE="$STACK_DIR/rename-state.json" \
         cargo test --locked -j 2 -p bakkit-agent --test account_flows -- --ignored rename_after 2>&1)" \
         || { echo "$output"; return 1; }

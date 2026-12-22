@@ -6,6 +6,7 @@ namespace Bakkit\Server\Lifecycle;
 
 use Bakkit\Server\Account\Accounts;
 use Bakkit\Server\Account\AccountState;
+use Bakkit\Server\Account\ListedHandles;
 use Bakkit\Server\ServerState;
 use PDO;
 
@@ -17,7 +18,7 @@ use PDO;
  * its rows and the clock, not from what an earlier run remembered.
  *
  * An account whose closure is pending is passed over: closure freezes its
- * history as it is.
+ * history as it is. So is one the configuration does not list.
  */
 final class Retention
 {
@@ -28,6 +29,7 @@ final class Retention
         private readonly PDO $pdo,
         private readonly bool $enabled,
         private readonly Accounts $accounts,
+        private readonly ListedHandles $listed,
         private readonly VersionLifecycle $versions,
         private readonly Events $events,
         private readonly ServerState $state,
@@ -98,7 +100,7 @@ final class Retention
         $this->pdo->beginTransaction();
         try {
             $account = $this->accounts->lock((string) $accountId);
-            if ($account === null || $account->state !== AccountState::Active || $account->repositoryId !== $repositoryId) {
+            if ($account === null || !$this->listed->contains($account) || $account->state !== AccountState::Active || $account->repositoryId !== $repositoryId) {
                 $this->pdo->rollBack();
                 return $done;
             }

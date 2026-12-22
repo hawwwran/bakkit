@@ -11,8 +11,11 @@ use PDO;
 /** Reads and state changes of `accounts`. Rows are created by AccountSync only. */
 final class Accounts
 {
-    public function __construct(private readonly PDO $pdo, private readonly Clock $clock)
-    {
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly Clock $clock,
+        private readonly ListedHandles $listed,
+    ) {
     }
 
     public function byAlias(string $alias): ?Account
@@ -138,7 +141,7 @@ final class Accounts
     }
 
     /**
-     * Accounts whose closure delay is over, under the delay as it is
+     * Listed accounts whose closure delay is over, under the delay as it is
      * configured now when that is longer than the one they began with.
      *
      * @return list<string> account IDs
@@ -149,7 +152,8 @@ final class Accounts
         $select = $this->pdo->prepare(sprintf(
             "SELECT account_id FROM accounts
               WHERE state = 'closure_pending' AND closure_eligible_at <= ?
-                AND closure_eligible_at + (? - CAST(closure_delay_days AS INTEGER)) * 86400 <= ? LIMIT %d",
+                AND closure_eligible_at + (? - CAST(closure_delay_days AS INTEGER)) * 86400 <= ? AND %s LIMIT %d",
+            $this->listed->condition('handle'),
             $limit,
         ));
         $select->execute([$now, $protectionDays, $now]);

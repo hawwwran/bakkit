@@ -7,6 +7,7 @@ namespace Bakkit\Server\Install;
 use Bakkit\Server\Account\Services;
 use Bakkit\Server\Clock;
 use Bakkit\Server\Config;
+use Bakkit\Server\ConfigError;
 use Bakkit\Server\Database;
 use Bakkit\Server\Migrator;
 use Bakkit\Server\ServerState;
@@ -67,18 +68,23 @@ final class DatabaseSetup
 
     /**
      * New handles get an unclaimed account, changed aliases are applied. An
-     * account missing from the configuration is left as it is.
+     * account missing from the configuration is blocked and left as it is.
      *
-     * @return list<string> one line per account changed
+     * @return list<string> one line per account changed or blocked
+     * @throws ConfigError when the accounts cannot be applied; nothing is changed then
      */
     public function syncAccounts(): array
     {
-        $accounts = (new Services($this->pdo, $this->clock, $this->config))->sync->apply();
+        $sync = (new Services($this->pdo, $this->clock, $this->config))->sync;
+        $accounts = $sync->apply();
         $lines = [];
         foreach (['created' => 'created account', 'renamed' => 'changed the alias of account'] as $change => $label) {
             foreach ($accounts[$change] as $handle) {
                 $lines[] = $label . ' ' . $handle;
             }
+        }
+        foreach ($sync->blockedHandles() as $handle) {
+            $lines[] = "account $handle is blocked: accounts does not list it; its data is kept";
         }
         return $lines;
     }

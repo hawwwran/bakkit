@@ -77,6 +77,8 @@ all of the second ten; a rolling window would keep the last ten of the
 twenty. Test R06 pins this difference.
 
 Cron reviews the files of active accounts in bounded batches with a cursor.
+An account the configuration does not list is passed over here, and no
+removal of it begins (ADR 0008, section 1).
 A version that is retained and no longer in the normal history becomes
 pending (section 3) with the reason `retention`, or `source_deleted` when
 the file's latest version is a tombstone. A pending version that the history

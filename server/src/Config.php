@@ -41,6 +41,8 @@ final class Config
         public readonly int $operationalReserveBytes,
         public readonly bool $retentionEnabled,
         public readonly ?string $publishedDir,
+        /** False when the file has no `accounts` entry and `accounts` is the implicit owner. */
+        public readonly bool $listsAccounts,
     ) {
     }
 
@@ -134,6 +136,7 @@ final class Config
             $reserve,
             self::retentionEnabled($values),
             $publishedDir,
+            array_key_exists('accounts', $values),
         );
     }
 

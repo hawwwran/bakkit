@@ -70,8 +70,22 @@ run once.
 
 Who may have an account, how much may be stored and how long a removal can
 be taken back are set in `config.php`; `config/config.example.php` of the
-release explains every key. After a change to `accounts`, run
-`php ~/bakkit/migrate.php`.
+release explains every key.
+
+To add an account, add an entry to `accounts`; to rename one, change its
+`alias` and never its `handle`. The next cron run applies both
+(`php ~/bakkit/migrate.php`, or a call of the cron address, applies them
+now). The person then claims the account in the program. A new
+`config.php` has no `accounts`, and the server one account, `owner` with
+the empty alias: the first list must name it too,
+`['handle' => 'owner', 'alias' => '']`, or it is blocked. To block an
+account, take its entry out: from that moment it answers as if it did not
+exist, nothing of it is removed, and its data still counts towards
+`storage.global_limit_bytes`. Put the entry back with the same `handle`
+and it goes on as before; a removal its owner asked for whose delay ended
+meanwhile is then carried out at the next cron run. The list itself must
+stay in `config.php` once it names anyone: without it the server takes
+the file for damaged and serves nobody.
 
 ### Cron
 
@@ -120,9 +134,7 @@ The next call of the cron address checks every file of the release
 against its `SHA256SUMS`, installs it as `install.php` would, takes
 `next` away and runs cron. Until then the release that ran before goes on
 serving. A failed installation leaves `next`, answers `failed` and is
-tried again at every call; cron does not run meanwhile. After a change of
-`accounts` in `config.php`, `next` with the name of the release that runs
-applies it. An installation by `install.php` from a shell takes away a
+tried again at every call; cron does not run meanwhile. An installation by `install.php` from a shell takes away a
 `next` that waits.
 
 The commands of `admin.php` go the same way. Upload a file `admin-request`
@@ -204,7 +216,7 @@ Every line must say `PASS`. What a `FAIL` means:
 | `request-body` | `post_max_size` is below one object | raise it in the hosting's PHP settings |
 | `private-code`, `private-storage` | the release or the storage lies inside the published directory, the storage cannot be written, or its `staging/` and `objects/` are on two filesystems | move them below the base and run `install.php` again; keep `storage/` on one filesystem |
 | `database`, `schema` | the database or its directory cannot be opened (or PHP lacks PDO SQLite), SQLite is older than 3.37, it keeps no write-ahead log, the file lies in the published directory, or the schema is of another release | the permissions of `database/`; an older SQLite: ask the host or move; no write-ahead log: put the base on a local disk, not NFS; published: move it below the base and run `install.php` again; for the schema, see "Upgrading" |
-| `server-identity`, `accounts` | `config.php` and the database do not belong together, or an account is missing from `accounts` | put the right `config.php` back, or the account's entry |
+| `server-identity`, `accounts` | `config.php` and the database do not belong together, or `config.php` lost its `accounts` | put the right `config.php` back, or its `accounts` |
 | `cron` | cron has not run for an hour | see that the cron job exists and run `cron.php` by hand, or call the cron address, to see its error |
 | `web-cron` | the cron address is not run by PHP, or its run failed | the nginx rules under "The web server", or the PHP log |
 | `removal` | removal has stopped, after a jump of the host's clock | check the host's date, then `php ~/bakkit/admin.php accept-clock --yes` (without a shell: `admin-request`) |
@@ -238,6 +250,10 @@ removed once the new one passes `doctor`.
   the owner asked for cannot be done: a file of the release is missing or
   differs from its `SHA256SUMS` (upload it again), or a step failed. The
   PHP log of the host says which.
+- **A new account is not found.** Cron has not run since its entry was
+  added to `accounts`, or could not apply the list; its error output, or
+  the PHP log for the cron address, says why ("accounts were not
+  changed"). The alias of a blocked account cannot be given to another one.
 - **A device says the server is full.** `storage.global_limit_bytes`, an
   account's `quota_bytes`, or the free space of the disk below
   `operational_reserve_bytes`. Versions waiting for removal still count

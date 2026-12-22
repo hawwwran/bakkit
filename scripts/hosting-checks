@@ -159,8 +159,10 @@ class Host {
   /** Gives the single account a name, the way the owner edits config.php, and applies it. */
   async nameTheAccount(alias) {
     await this.writeAlias(alias);
-    const { out } = await this.php([`${BASE}/migrate.php`]);
-    ensure(/^changed the alias of account owner$/m.test(out), `migrate.php: ${out}`);
+    // Cron may have applied it already, so the account is looked at, not what this prints.
+    await this.php([`${BASE}/migrate.php`]);
+    const { out } = await this.php([`${BASE}/admin.php`, "accounts"]);
+    ensure(out.includes(`owner alias="${alias}" `), `admin.php accounts: ${out}`);
   }
 
   async writeAlias(alias) {

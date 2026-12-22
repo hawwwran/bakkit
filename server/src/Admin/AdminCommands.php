@@ -79,12 +79,13 @@ final class AdminCommands
         $lines = [];
         foreach ($services->accounts->all() as $account) {
             $lines[] = sprintf(
-                '%s alias="%s" state=%s epoch=%d account_id=%s',
+                '%s alias="%s" state=%s epoch=%d account_id=%s%s',
                 $account->handle,
                 $account->alias,
                 $account->state->value,
                 $account->epoch,
                 bin2hex($account->accountId),
+                $services->listed->contains($account) ? '' : ' blocked: not in config.php',
             );
         }
         return implode("\n", $lines);

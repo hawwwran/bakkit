@@ -52,7 +52,7 @@ final class AccountApi
             throw ApiError::invalidRequest();
         }
         $account = $this->accounts->byAlias($alias);
-        if ($account === null) {
+        if ($account === null || !isset($this->configured[$account->handle])) {
             throw new ApiError(404, 'ACCOUNT_NOT_FOUND');
         }
         return new Response(200, self::describe($account));

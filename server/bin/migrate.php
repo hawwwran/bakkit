@@ -6,8 +6,8 @@ declare(strict_types=1);
  * Applies pending schema migrations, binds the database to the configured
  * server_id and brings the accounts in line with the configuration: new
  * handles get an unclaimed account, changed aliases are applied. Safe to run
- * again at any time. It never removes an account, and it changes nothing
- * when an existing account is missing from the configuration.
+ * again at any time. It never removes an account: one missing from the
+ * configuration is blocked and named here.
  */
 
 use Bakkit\Server\Install\DatabaseSetup;

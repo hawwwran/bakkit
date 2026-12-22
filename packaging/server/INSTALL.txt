@@ -44,8 +44,10 @@ Installing
      https://example.org/bakkit/cron.php
 
 5. Read config.php: who may have an account, how much they may store and
-   how long deleted data is protected are set there. After changing the
-   accounts, run php /home/me/bakkit/migrate.php.
+   how long deleted data is protected are set there. The next cron run
+   applies a change of the accounts. The first list must also name the
+   account the server has already, the handle "owner". Taking an
+   account's entry out blocks it and keeps its data.
 
 The address for the desktop program and for recovery in a browser is the
 one given as --url, here https://example.org/bakkit/. Use HTTPS.
@@ -84,8 +86,7 @@ files, and SHA256SUMS then keeps the release from being installed.
 
 The cron panel then calls https://example.org/bakkit/cron.php. Every file
 is checked against SHA256SUMS first; "next" disappears once the release
-is installed. To apply a change of the accounts in config.php, upload
-"next" again with the name of the release that runs.
+is installed.
 
 Checking
 --------

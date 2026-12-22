@@ -9,8 +9,10 @@ use Bakkit\Server\Api\AccountApi;
 use Bakkit\Server\Api\LifecycleApi;
 use Bakkit\Server\Api\StorageApi;
 use Bakkit\Server\Auth\Scope;
+use Bakkit\Server\Auth\SignedMessage;
 use Bakkit\Server\Diagnostics\Diagnostics;
 use Bakkit\Server\Http\Access;
+use Bakkit\Server\Http\Input;
 use Bakkit\Server\Http\Request;
 use Bakkit\Server\Http\Response;
 use Bakkit\Server\Http\Route;
@@ -55,6 +57,9 @@ final class App
             }
             try {
                 $this->admit($route->access, $request);
+                if (isset($path['account_id'])) {
+                    $this->refuseBlocked($path['account_id']);
+                }
                 return ($route->handler)($request, $path);
             } catch (ApiError $error) {
                 return Response::error($error->status, $error->errorCode, $error->headers, $error->details);
@@ -129,6 +134,21 @@ final class App
         );
         if (!$limiter->admit($request->remoteAddress)) {
             throw new ApiError(429, 'RATE_LIMITED', ['Retry-After' => (string) $limiter->secondsUntilNextWindow()]);
+        }
+    }
+
+    /**
+     * The one place that shuts out an account the configuration does not
+     * list, on every route of an account whatever credential it takes. The
+     * answer is that of an account that does not exist: a refused key would
+     * make a client ask its owner for the recovery words.
+     */
+    private function refuseBlocked(string $accountIdHex): void
+    {
+        $accountId = Input::decodeHex($accountIdHex, SignedMessage::ID_LEN);
+        $account = $accountId === null ? null : $this->services()->accounts->byId($accountId);
+        if ($account !== null && !$this->services()->listed->contains($account)) {
+            throw new ApiError(404, 'ACCOUNT_NOT_FOUND');
         }
     }
 
@@ -217,12 +237,7 @@ final class App
             return $this->services;
         }
         $services = new Services($this->pdo(), $this->clock, $this->config);
-        $unconfigured = $services->sync->unconfiguredHandles();
-        if ($unconfigured !== []) {
-            // Serving on would either hide these accounts or, with an
-            // emptied configuration, pretend the server had a fresh owner.
-            throw new ConfigError('accounts exist that the configuration does not list: ' . implode(', ', $unconfigured));
-        }
+        $services->sync->assertListNotLost();
         return $this->services = $services;
     }
 

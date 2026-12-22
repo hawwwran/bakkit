@@ -43,13 +43,19 @@ return [
     ],
 
     // Who may have an account. Leave this out for a single-user server: it
-    // then has one account with the handle "owner" and the empty alias.
+    // then has one account with the handle "owner" and the empty alias. A
+    // list added later must name that account too, or it is blocked.
     //
     // `handle` ties an entry to its account for good; never change it.
-    // `alias` is the public name people type and may change: after editing,
-    // run bin/migrate.php. To give the single account a name later, list it
-    // with the handle "owner". An account cannot be removed by deleting its
-    // entry: the server refuses to serve until the entry is back.
+    // `alias` is the public name people type and may change. The next cron
+    // run applies new entries and changed aliases. To give the single
+    // account a name later, list it with the handle "owner".
+    //
+    // Taking an entry out blocks its account at once: no backup, no restore,
+    // no claim. Its data is kept, still counts towards global_limit_bytes,
+    // and is served again when the entry with the same handle is back. The
+    // list itself must stay once it names anyone: without it the server
+    // refuses to serve.
     // `quota_bytes` is the most an account may store, pending deletions
     // included; without it an account may use the whole global limit.
     //

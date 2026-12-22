@@ -8,6 +8,7 @@ use Bakkit\Server\Account\Accounts;
 use Bakkit\Server\Account\AccountState;
 use Bakkit\Server\Account\Challenges;
 use Bakkit\Server\Account\Keys;
+use Bakkit\Server\Account\ListedHandles;
 use Bakkit\Server\Account\Repositories;
 use Bakkit\Server\Account\Sessions;
 use Bakkit\Server\Clock;
@@ -28,7 +29,9 @@ use PDO;
  * unfinished is in a state that says so (`purging`), and the next run or a
  * second worker continues from the rows, not from memory.
  *
- * Nothing here runs while the clock guard has stopped removal.
+ * Nothing here runs while the clock guard has stopped removal, and nothing
+ * of an account the configuration does not list begins to be removed: only
+ * what was `purging` already is finished.
  */
 final class Collector
 {
@@ -42,6 +45,7 @@ final class Collector
         private readonly Clock $clock,
         private readonly int $protectionDays,
         private readonly Accounts $accounts,
+        private readonly ListedHandles $listed,
         private readonly Repositories $repositories,
         private readonly Keys $keys,
         private readonly Sessions $sessions,
@@ -83,6 +87,7 @@ final class Collector
         $due = $this->pdo->prepare(
             "SELECT DISTINCT a.account_id FROM versions v JOIN accounts a ON a.repository_id = v.repository_id
               WHERE v.state = 'pending' AND v.eligible_at <= ? AND v.requested_at + ? <= ? AND a.state = 'active'
+                AND {$this->listed->condition('a.handle')}
               ORDER BY a.account_id LIMIT 100"
         );
         $due->execute([$this->now(), $this->protectionDays * 86400, $this->now()]);

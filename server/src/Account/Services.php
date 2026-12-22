@@ -15,6 +15,7 @@ use PDO;
 /** The one place that wires the account services together, for the API, cron, the admin tool and tests. */
 final class Services
 {
+    public readonly ListedHandles $listed;
     public readonly Accounts $accounts;
     public readonly Repositories $repositories;
     public readonly Keys $keys;
@@ -30,8 +31,9 @@ final class Services
     public function __construct(PDO $pdo, Clock $clock, Config $config)
     {
         $serverId = $config->serverIdBytes();
-        $this->accounts = new Accounts($pdo, $clock);
-        $this->repositories = new Repositories($pdo, $clock);
+        $this->listed = new ListedHandles($config->accounts);
+        $this->accounts = new Accounts($pdo, $clock, $this->listed);
+        $this->repositories = new Repositories($pdo, $clock, $this->listed);
         $this->keys = new Keys($pdo, $clock);
         $this->challenges = new Challenges($pdo, $clock);
         $this->sessions = new Sessions($pdo, $clock, $serverId, $this->accounts, $this->keys, $this->challenges);
@@ -56,6 +58,6 @@ final class Services
             $this->sessions,
             $this->events,
         );
-        $this->sync = new AccountSync($pdo, $clock, $this->accounts, $config->accounts);
+        $this->sync = new AccountSync($pdo, $clock, $this->accounts, $this->listed, $config->accounts, $config->listsAccounts);
     }
 }

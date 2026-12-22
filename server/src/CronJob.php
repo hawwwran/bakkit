@@ -26,6 +26,7 @@ final class CronJob
         $limiter = new RateLimiter($pdo, $clock, $config->requestsPerAddressPerMinute, $config->requestsPerMinute);
         $storage = new StorageServices($pdo, $clock, $config, $services);
         (new Cron(new ServerState($pdo, $clock), $clock, $config->serverId, [
+            static fn (): int => self::applyAccounts($services),
             $services->challenges->deleteExpired(...),
             $services->sessions->deleteExpired(...),
             $limiter->deleteOld(...),
@@ -37,5 +38,20 @@ final class CronJob
                 ? array_sum($storage->retention->run()) + array_sum($storage->collector->run())
                 : 0,
         ]))->run();
+    }
+
+    /**
+     * New and renamed accounts of the configuration. One that cannot be
+     * applied changes nothing and does not stop the rest of the run.
+     */
+    private static function applyAccounts(Services $services): int
+    {
+        try {
+            $changed = $services->sync->apply();
+        } catch (ConfigError $error) {
+            error_log('bakkit cron: accounts were not changed: ' . $error->getMessage());
+            return 0;
+        }
+        return count($changed['created']) + count($changed['renamed']);
     }
 }
