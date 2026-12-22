@@ -295,6 +295,11 @@ PY
 
 build_zip() {
     echo "::step Building the server ZIP"
+    # The clone has neither of what build-web needs and git ignores: wasm-bindgen comes from
+    # the checkout (build-web checks its version), TypeScript from the lock file.
+    mkdir -p .tools/bin
+    ln -sf "$(project_dir)/.tools/bin/wasm-bindgen" .tools/bin/wasm-bindgen
+    (cd web && npm ci --no-audit --no-fund </dev/null)
     scripts/build-web </dev/null
     # Its first line is the ZIP; read whole, so that nothing is cut off while it still writes.
     local out
