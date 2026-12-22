@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The tray item and the notifications on a real bus.
+//! The tray item, the notifications and the keyring's secret on a real bus.
 //!
 //! The bus is a `dbus-daemon` of the test's own, with no service
 //! directory: nothing of the desktop the test runs on is reached, and
 //! nothing appears on anybody's panel. On it the test plays the two
 //! parties the production code talks to, a StatusNotifier host and the
-//! Notification portal, and checks what they are told.
+//! portals, and checks what they are told.
 //!
 //! What a real panel makes of it (acceptance P02 and B03) is a check in
 //! a real session, and stays one.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bakkit_platform_linux::{APP_ID, Notice, Notifier, Tray, TrayEntry, TrayIcon, TrayLook};
-use zbus::zvariant::{OwnedValue, Value};
+use bakkit_agent::agent::SecretSource;
+use bakkit_platform_linux::{
+    APP_ID, Notice, Notifier, PortalSecret, Tray, TrayEntry, TrayIcon, TrayLook,
+};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const INSIDE: &str = "BAKKIT_TEST_ON_PRIVATE_BUS";
-const THIS_TEST: &str = "the_tray_item_and_the_notifications_work_on_a_bus";
 
 #[test]
 fn the_tray_item_and_the_notifications_work_on_a_bus() {
@@ -31,15 +34,52 @@ fn the_tray_item_and_the_notifications_work_on_a_bus() {
             .expect("a runtime")
             .block_on(on_the_bus(Path::new(&directory)));
     } else {
-        within_a_private_bus();
+        within_a_private_bus("the_tray_item_and_the_notifications_work_on_a_bus");
     }
+}
+
+/// Setting a device up asks more than once, and so does an agent that is
+/// started again.
+#[test]
+fn the_secret_is_given_as_often_as_it_is_asked_for() {
+    if std::env::var_os(INSIDE).is_none() {
+        return within_a_private_bus("the_secret_is_given_as_often_as_it_is_asked_for");
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let _portal = zbus::connection::Builder::session()
+            .expect("the bus's address")
+            .name("org.freedesktop.portal.Desktop")
+            .expect("a name")
+            .serve_at("/org/freedesktop/portal/desktop", SecretPortal)
+            .expect("a path")
+            .build()
+            .await
+            .expect("a connection to the test's bus");
+        for _ in 0..3 {
+            let asked = tokio::task::spawn_blocking(|| PortalSecret.secret());
+            let secret = tokio::time::timeout(Duration::from_secs(10), asked)
+                .await
+                .unwrap_or_else(|_| {
+                    eprintln!("the portal's answer did not arrive");
+                    // The request would hold the runtime for a minute.
+                    std::process::exit(1)
+                })
+                .expect("no panic")
+                .expect("a secret");
+            assert_eq!(secret.as_slice(), b"the application's secret");
+        }
+    });
 }
 
 /// The session bus is found through the environment, which a running
 /// test cannot change for itself: the test starts the bus and then
 /// itself again, as a process that was born with the bus's address.
-fn within_a_private_bus() {
-    let directory = std::env::temp_dir().join(format!("bakkit-bus-{}", std::process::id()));
+fn within_a_private_bus(test: &str) {
+    let directory = std::env::temp_dir().join(format!("bakkit-bus-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a scratch directory");
     let socket = directory.join("bus");
     let config = directory.join("bus.conf");
@@ -75,7 +115,7 @@ fn within_a_private_bus() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let passed = Command::new(std::env::current_exe().expect("this test's program"))
-        .args(["--exact", THIS_TEST, "--nocapture"])
+        .args(["--exact", test, "--nocapture"])
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}", socket.display()),
@@ -114,6 +154,47 @@ impl Watcher {
 /// `org.freedesktop.portal.Notification`, writing down what it is told.
 struct Portal {
     told: Arc<Mutex<Vec<String>>>,
+}
+
+/// `org.freedesktop.portal.Secret` of a keyring that is unlocked.
+struct SecretPortal;
+
+#[zbus::interface(name = "org.freedesktop.portal.Secret")]
+impl SecretPortal {
+    async fn retrieve_secret(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        fd: zbus::zvariant::OwnedFd,
+        options: HashMap<String, OwnedValue>,
+    ) -> OwnedObjectPath {
+        let sender = header.sender().expect("a sender").to_string();
+        let request = OwnedObjectPath::try_from(format!(
+            "/org/freedesktop/portal/desktop/request/{}/{}",
+            sender.trim_start_matches(':').replace('.', "_"),
+            words(&options["handle_token"]),
+        ))
+        .expect("a path");
+        std::fs::File::from(std::os::fd::OwnedFd::from(fd))
+            .write_all(b"the application's secret")
+            .expect("the secret is taken");
+        connection
+            .emit_signal(
+                Some(sender.as_str()),
+                &request,
+                "org.freedesktop.portal.Request",
+                "Response",
+                &(0u32, HashMap::<String, OwnedValue>::new()),
+            )
+            .await
+            .expect("the answer is sent");
+        request
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        1
+    }
 }
 
 fn plain<'v>(value: &'v Value<'v>) -> &'v Value<'v> {
