@@ -60,6 +60,7 @@ pub fn perform(backend: &Backend, effect: Effect, now: i64) -> Option<Input> {
         }
         Effect::ChooseFolder
         | Effect::ChooseDestination
+        | Effect::CopyWords(_)
         | Effect::StartAtLogin(_)
         | Effect::CloseWindow
         | Effect::Quit => {

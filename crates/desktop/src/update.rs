@@ -95,6 +95,8 @@ pub enum Effect {
         alias: String,
     },
     NewWords,
+    /// Put the new words on the clipboard, for a while.
+    CopyWords(String),
     Claim {
         url: String,
         alias: String,
@@ -366,6 +368,7 @@ impl Session {
                         words,
                         positions,
                         written_down: false,
+                        copied: false,
                     };
                 }
                 Vec::new()
@@ -642,11 +645,22 @@ impl Session {
                             words,
                             positions,
                             written_down: false,
+                            copied: false,
                         },
                         // The words shown were sent nowhere: going back
                         // drops them, and the next try makes new ones.
                         _ => SetupStep::Server,
                     };
+                }
+            }
+            Message::SetupCopyWords => {
+                if let Some(Setup {
+                    step: SetupStep::ShowWords { words, copied, .. },
+                    ..
+                }) = &mut self.model.setup
+                {
+                    *copied = true;
+                    return vec![Effect::CopyWords(words.join(" "))];
                 }
             }
             Message::SetupWrittenDown(written) => {
@@ -884,6 +898,7 @@ impl Session {
                 words,
                 positions,
                 written_down,
+                ..
             } => {
                 if *written_down {
                     setup.step = SetupStep::ConfirmWords {
@@ -1143,8 +1158,22 @@ mod tests {
             session.model.setup.as_ref().unwrap().step,
             SetupStep::ShowWords { .. }
         ));
+        // Copying them is not yet having them written down.
+        assert_eq!(
+            click(&mut session, Message::SetupCopyWords),
+            [Effect::CopyWords(words().join(" "))]
+        );
+        assert!(matches!(
+            session.model.setup.as_ref().unwrap().step,
+            SetupStep::ShowWords {
+                copied: true,
+                written_down: false,
+                ..
+            }
+        ));
         click(&mut session, Message::SetupWrittenDown(true));
         click(&mut session, Message::SetupContinue);
+        assert!(click(&mut session, Message::SetupCopyWords).is_empty());
 
         click(&mut session, Message::SetupAnswer(0, "word0".into()));
         click(&mut session, Message::SetupAnswer(1, "wrong".into()));

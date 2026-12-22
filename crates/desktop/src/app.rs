@@ -7,12 +7,13 @@
 //! Closing the window closes the window; the agent, which lives in
 //! [`Backend`], backs up until Quit.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bakkit_agent::agent::{AgentState, Status};
 use bakkit_platform_linux::{APP_ID, choose_folder, start_at_login, starts_at_login};
-use iced::{Element, Size, Subscription, Task, theme, window};
+use iced::{Element, Size, Subscription, Task, clipboard, theme, window};
 
 use crate::backend::{Backend, Signal};
 use crate::effects;
@@ -28,6 +29,10 @@ const DEFAULT_SIZE: Size = Size::new(1100.0, 740.0);
 const SMALLEST_SIZE: Size = Size::new(410.0, 300.0);
 /// How often the agent's state is read. Reading it never waits.
 const TICK: Duration = Duration::from_millis(500);
+/// How long the recovery words stay on the clipboard.
+const COPIED_FOR: Duration = Duration::from_secs(60);
+/// How long after an attempt to clear them comes the next.
+const CLEAR_RETRY: Duration = Duration::from_secs(10);
 
 /// What the socket's thread tells the thread that owns the window.
 #[derive(Default)]
@@ -89,11 +94,28 @@ impl Signals {
     }
 }
 
+fn fingerprint(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The recovery words on the clipboard, until they are cleared from it.
+struct Copied {
+    /// Not the words: this outlives the window they were shown in.
+    fingerprint: u64,
+    /// Wall-clock time: a monotonic clock stands still while the computer
+    /// sleeps.
+    due: SystemTime,
+}
+
 struct App {
     session: Session,
     backend: Arc<Backend>,
     signals: Arc<Signals>,
     window: Option<window::Id>,
+    focused: bool,
+    copied: Option<Copied>,
     /// Tasket's widget picker, in a dev build with the feature `tasket`.
     #[cfg(feature = "tasket")]
     probe: tasket_probe::Probe,
@@ -107,6 +129,9 @@ enum Event {
     CloseRequested,
     Closed(window::Id),
     Resized(Size),
+    Focused(bool),
+    /// The recovery words are no longer on the clipboard.
+    CopiedGone,
     SystemTheme(theme::Mode),
     /// The agent was stopped for Quit.
     Stopped,
@@ -182,6 +207,8 @@ impl App {
             backend,
             signals,
             window: None,
+            focused: false,
+            copied: None,
             #[cfg(feature = "tasket")]
             probe: tasket_probe::Probe::new(),
         };
@@ -222,10 +249,24 @@ impl App {
     fn one(&mut self, effect: Effect) -> Task<Event> {
         let lang = self.session.model.lang;
         match effect {
-            Effect::CloseWindow => self.window.take().map_or_else(Task::none, window::close),
+            Effect::CloseWindow => {
+                // The desktop keeps what a closed window had copied.
+                let clear = self.clear_copied();
+                clear.chain(self.window.take().map_or_else(Task::none, window::close))
+            }
+            Effect::CopyWords(words) => {
+                self.copied = Some(Copied {
+                    fingerprint: fingerprint(&words),
+                    due: SystemTime::now() + COPIED_FOR,
+                });
+                clipboard::write(words)
+            }
             Effect::Quit => {
                 let backend = Arc::clone(&self.backend);
-                Task::perform(off_thread(move || backend.stop()), |_| Event::Stopped)
+                self.clear_copied()
+                    .chain(Task::perform(off_thread(move || backend.stop()), |_| {
+                        Event::Stopped
+                    }))
             }
             Effect::ChooseFolder => {
                 Task::perform(choose_folder(text::add_folder(lang)), |outcome| {
@@ -262,6 +303,36 @@ impl App {
         }
     }
 
+    /// Takes the recovery words off the clipboard, unless something else
+    /// was copied since. They stay noted for another attempt until the
+    /// clipboard is seen without them.
+    fn clear_copied(&self) -> Task<Event> {
+        let Some(copied) = &self.copied else {
+            return Task::none();
+        };
+        let words = copied.fingerprint;
+        clipboard::read().then(move |held| match held {
+            // The desktop may refuse the write without a word: the next
+            // attempt sees whether they are gone.
+            Some(held) if fingerprint(&held) == words => clipboard::write(String::new()),
+            Some(_) => Task::done(Event::CopiedGone),
+            None => Task::none(),
+        })
+    }
+
+    /// Wayland shows the clipboard only to the window that has the focus,
+    /// so a minute that ends without it is made up for when it is back.
+    fn clear_copied_when_due(&mut self) -> Task<Event> {
+        let now = SystemTime::now();
+        match &mut self.copied {
+            Some(copied) if self.focused && now >= copied.due => {
+                copied.due = now + CLEAR_RETRY;
+                self.clear_copied()
+            }
+            _ => Task::none(),
+        }
+    }
+
     fn update(&mut self, event: Event) -> Task<Event> {
         match event {
             Event::View(message) => {
@@ -275,7 +346,7 @@ impl App {
             Event::Tick => {
                 // `bakkit agent quit`, or an agent that gave up.
                 if self.backend.ended() {
-                    return iced::exit();
+                    return self.clear_copied().chain(iced::exit());
                 }
                 let shown = if self.signals.take_activate() {
                     self.show()
@@ -291,7 +362,8 @@ impl App {
                 if let Some(action) = self.signals.take_action() {
                     effects.extend(self.session.update(Input::View(Message::Act(action))));
                 }
-                Task::batch([shown, self.carry_out(effects)])
+                let clear = self.clear_copied_when_due();
+                Task::batch([shown, clear, self.carry_out(effects)])
             }
             Event::CloseRequested => {
                 let effects = self.session.update(Input::CloseRequested);
@@ -300,11 +372,20 @@ impl App {
             Event::Closed(id) => {
                 if self.window == Some(id) {
                     self.window = None;
+                    self.focused = false;
                 }
                 Task::none()
             }
             Event::Resized(size) => {
                 self.session.update(Input::Resized(size.width));
+                Task::none()
+            }
+            Event::Focused(focused) => {
+                self.focused = focused;
+                Task::none()
+            }
+            Event::CopiedGone => {
+                self.copied = None;
                 Task::none()
             }
             Event::SystemTheme(mode) => {
@@ -332,6 +413,11 @@ impl App {
             window::close_requests().map(|_| Event::CloseRequested),
             window::close_events().map(Event::Closed),
             window::resize_events().map(|(_, size)| Event::Resized(size)),
+            window::events().map(|(_, event)| match event {
+                window::Event::Focused => Event::Focused(true),
+                window::Event::Unfocused => Event::Focused(false),
+                _ => Event::Nothing,
+            }),
             iced::system::theme_changes().map(Event::SystemTheme),
         ];
         #[cfg(feature = "tasket")]

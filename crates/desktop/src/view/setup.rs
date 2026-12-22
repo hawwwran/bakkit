@@ -41,8 +41,9 @@ pub(super) fn view<'a>(model: &'a Model, setup: &'a Setup) -> El<'a> {
         SetupStep::ShowWords {
             words,
             written_down,
+            copied,
             ..
-        } => show_words(model, setup, words, *written_down),
+        } => show_words(model, setup, words, *written_down, *copied),
         SetupStep::ConfirmWords {
             positions, answers, ..
         } => confirm_words(model, setup, positions, answers),
@@ -148,6 +149,7 @@ fn show_words<'a>(
     setup: &'a Setup,
     words: &'a [String],
     written_down: bool,
+    copied: bool,
 ) -> El<'a> {
     let tokens = model.tokens;
     let lang = model.lang;
@@ -175,10 +177,21 @@ fn show_words<'a>(
             .style(move |_| theme::pill(tokens)),
         );
     }
+    let mut copy = column![plain_button(
+        tokens,
+        tr::words_copy(lang),
+        Kind::Secondary,
+        Some(Message::SetupCopyWords)
+    )]
+    .spacing(theme::SPACE_2);
+    if copied {
+        copy = copy.push(muted(model, tr::words_copied(lang)));
+    }
     column![
         section(model, tr::words_title(lang)),
         body(model, tr::words_explained(lang)),
         grid.wrap().vertical_spacing(theme::SPACE_2),
+        copy,
         muted(model, tr::words_keep(lang)),
         tick(
             model,

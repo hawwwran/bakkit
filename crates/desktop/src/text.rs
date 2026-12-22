@@ -682,6 +682,8 @@ words! {
     alias_detail: "The name the server's administrator gave your account, if any.", "Název, který vašemu účtu dal správce serveru, pokud nějaký.";
     words_title: "Write these 24 words down", "Zapište si těchto 24 slov";
     words_keep: "Keep them on paper or in a password manager, away from this computer. They are shown only now, and nobody can show them to you again.", "Uložte je na papír nebo do správce hesel, mimo tento počítač. Zobrazí se pouze nyní a nikdo vám je už znovu ukázat nemůže.";
+    words_copy: "Copy to clipboard", "Zkopírovat do schránky";
+    words_copied: "Copied. Paste the words into a password manager now. Bakkit clears them from the clipboard after a minute, once this window is in front. A clipboard history may keep them: delete them there.", "Zkopírováno. Vložte slova hned do správce hesel. Bakkit je ze schránky smaže po minutě, jakmile bude toto okno v popředí. Historie schránky si je může ponechat: smažte je i tam.";
     words_written: "I have written the 24 words down", "Všech 24 slov mám zapsaných";
     confirm_title: "Check what you wrote down", "Zkontrolujte, co jste si zapsali";
     confirm_detail: "Type the words with these numbers. The storage is created only when they match.", "Zadejte slova s těmito čísly. Úložiště se vytvoří, až když budou souhlasit.";

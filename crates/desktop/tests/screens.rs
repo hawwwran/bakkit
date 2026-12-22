@@ -619,8 +619,15 @@ fn cases() -> Vec<Case> {
             words: words(),
             positions: [2, 11, 20],
             written_down: true,
+            copied: true,
         }),
-        &[text::words_explained(en), "abandon", "actual"],
+        &[
+            text::words_explained(en),
+            "abandon",
+            "actual",
+            text::words_copy(en),
+            text::words_copied(en),
+        ],
         Some(text::continue_(en)),
     ));
     cases.push(case(

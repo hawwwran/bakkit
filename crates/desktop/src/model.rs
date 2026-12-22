@@ -79,6 +79,8 @@ pub enum SetupStep {
         /// Which three words the next step asks for.
         positions: [usize; 3],
         written_down: bool,
+        /// They were put on the clipboard.
+        copied: bool,
     },
     /// Three of the words, asked for by position.
     ConfirmWords {
@@ -303,6 +305,7 @@ pub enum Message {
     SetupAlias(String),
     SetupContinue,
     SetupBack,
+    SetupCopyWords,
     SetupWrittenDown(bool),
     SetupAnswer(usize, String),
     SetupWords(String),
