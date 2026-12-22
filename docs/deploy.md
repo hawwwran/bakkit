@@ -72,6 +72,12 @@ Who may have an account, how much may be stored and how long a removal can
 be taken back are set in `config.php`; `config/config.example.php` of the
 release explains every key.
 
+A new installation has no storage limit; the server only stops taking
+uploads when little of the disk is free. On shared hosting PHP may see the
+free space of the whole machine: if your plan allows less, set
+`storage.global_limit_bytes` to what it allows, or the plan's own limit
+stops the database too.
+
 To add an account, add an entry to `accounts`; to rename one, change its
 `alias` and never its `handle`. The next cron run applies both
 (`php ~/bakkit/migrate.php`, or a call of the cron address, applies them
@@ -254,8 +260,8 @@ removed once the new one passes `doctor`.
   added to `accounts`, or could not apply the list; its error output, or
   the PHP log for the cron address, says why ("accounts were not
   changed"). The alias of a blocked account cannot be given to another one.
-- **A device says the server is full.** `storage.global_limit_bytes`, an
-  account's `quota_bytes`, or the free space of the disk below
+- **A device says the server is full.** `storage.global_limit_bytes` or an
+  account's `quota_bytes`, if you set one, or the free space of the disk below
   `operational_reserve_bytes`. Versions waiting for removal still count
   until their delay is over; raising the limit is the only quick way.
 - **Someone claimed an account by mistake, or lost the words and the

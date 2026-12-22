@@ -1066,7 +1066,7 @@ mod tests {
                 other_bytes: 0,
                 stored_bytes: 1000,
                 reserved_bytes: 0,
-                quota_bytes: 100_000,
+                quota_bytes: Some(100_000),
             },
             removal_suspended: false,
             last_commit_seq: Some(3),

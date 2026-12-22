@@ -776,7 +776,7 @@ paths:
                 type: object
                 required: [quota_bytes, stored_bytes, reserved_bytes]
                 properties:
-                  quota_bytes: { type: integer, minimum: 0 }
+                  quota_bytes: { type: [integer, "null"], minimum: 0, description: "Null: the server sets no limit." }
                   stored_bytes: { type: integer, minimum: 0, description: Charges of stored objects. }
                   reserved_bytes: { type: integer, minimum: 0, description: Charges of planned objects not stored yet. }
         "401": { $ref: "#/components/responses/Error" }
@@ -1190,7 +1190,7 @@ components:
             other_bytes: { type: integer, minimum: 0 }
             stored_bytes: { type: integer, minimum: 0 }
             reserved_bytes: { type: integer, minimum: 0 }
-            quota_bytes: { type: integer, minimum: 0 }
+            quota_bytes: { type: [integer, "null"], minimum: 0, description: "Null: the server sets no limit." }
         removal_suspended:
           type: boolean
           description: >

@@ -515,6 +515,15 @@ impl Agent {
                 )?;
                 self.wait_until = now + self.engine.timing.troubled_path;
             }
+            Trouble::StorageUnavailable => {
+                let reason = "the disk of the server is full or cannot be written; nothing old \
+                              is removed to make room";
+                self.engine
+                    .state
+                    .state_issue(issue::QUOTA, "", reason, now)?;
+                // Until there is room, changes are captured on this device.
+                self.go_offline(reason.to_owned(), now);
+            }
             Trouble::Refused => {
                 self.session = None;
                 self.next_lifecycle_at = now + self.engine.timing.lifecycle_every;

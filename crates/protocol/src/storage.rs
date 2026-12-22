@@ -227,7 +227,8 @@ pub struct VersionsPage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct Usage {
-    pub quota_bytes: u64,
+    /// `None`: the server sets no limit.
+    pub quota_bytes: Option<u64>,
     pub stored_bytes: u64,
     pub reserved_bytes: u64,
 }

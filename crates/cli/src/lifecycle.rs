@@ -52,7 +52,10 @@ pub fn status(arguments: &Arguments, server_url: &str) -> Outcome {
         println!("other_bytes: {}", status.bytes.other_bytes);
         println!("stored_bytes: {}", status.bytes.stored_bytes);
         println!("reserved_bytes: {}", status.bytes.reserved_bytes);
-        println!("quota_bytes: {}", status.bytes.quota_bytes);
+        match status.bytes.quota_bytes {
+            Some(quota) => println!("quota_bytes: {quota}"),
+            None => println!("quota_bytes: none"),
+        }
         println!("removal_suspended: {}", yes_or_no(status.removal_suspended));
         if status.removal_suspended {
             eprintln!("The server's clock jumped and its administrator has not confirmed it yet.");

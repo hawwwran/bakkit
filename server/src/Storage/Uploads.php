@@ -37,7 +37,6 @@ final class Uploads
     private const LOOKUP_BATCH = 500;
 
     /**
-     * @param array<string, int> $quotaBytes by account handle
      * @param ?\Closure(string): void $step called with the name of each step
      *        of a publication or commit; tests stop there to stand in for a crash
      */
@@ -45,8 +44,8 @@ final class Uploads
         private readonly PDO $pdo,
         private readonly Clock $clock,
         private readonly string $serverId,
-        private readonly array $quotaBytes,
-        private readonly int $globalLimitBytes,
+        private readonly Quotas $quotas,
+        private readonly ?int $globalLimitBytes,
         private readonly int $operationalReserveBytes,
         private readonly Accounts $accounts,
         private readonly Repositories $repositories,
@@ -448,11 +447,12 @@ final class Uploads
      */
     private function admit(Session $session, array $usage, int $needed): void
     {
-        $quota = $this->quotaBytes[$session->account->handle] ?? 0;
-        $available = max(0, min(
-            $quota - $usage['account']['stored'] - $usage['account']['reserved'],
-            $this->globalLimitBytes - $usage['server']['stored'] - $usage['server']['reserved'],
-        ));
+        $available = PHP_INT_MAX;
+        foreach (['account' => $this->quotas->of($session->account), 'server' => $this->globalLimitBytes] as $whose => $limit) {
+            if ($limit !== null) {
+                $available = min($available, max(0, $limit - $usage[$whose]['stored'] - $usage[$whose]['reserved']));
+            }
+        }
         if ($needed > $available) {
             throw new ApiError(409, 'QUOTA_EXCEEDED', [], ['required_bytes' => $needed, 'available_bytes' => $available]);
         }

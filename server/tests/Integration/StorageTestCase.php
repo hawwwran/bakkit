@@ -223,7 +223,7 @@ abstract class StorageTestCase extends AccountTestCase
         self::assertSame(strlen($object['bytes']), $response->fileSize);
     }
 
-    /** @return array{quota_bytes: int, stored_bytes: int, reserved_bytes: int} */
+    /** @return array{quota_bytes: ?int, stored_bytes: int, reserved_bytes: int} */
     protected function usage(string $token, string $alias = ''): array
     {
         $response = $this->get("/api/v1/accounts/{$this->accountId($alias)}/usage", [], $token);

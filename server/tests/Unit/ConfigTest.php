@@ -104,6 +104,19 @@ final class ConfigTest extends TestCase
         self::assertSame(100 << 30, $config->accounts[0]->quotaBytes, 'the only account may use what the server has');
     }
 
+    public function testWithoutAGlobalLimitOnlyAnAccountsOwnQuotaLimits(): void
+    {
+        $config = Config::fromArray([
+            'storage' => ['operational_reserve_bytes' => 0],
+            'accounts' => [
+                ['handle' => 'owner', 'alias' => ''],
+                ['handle' => 'karel', 'alias' => 'karel', 'quota_bytes' => 200 << 30],
+            ],
+        ] + self::valid());
+        self::assertNull($config->globalStorageLimitBytes);
+        self::assertSame([null, 200 << 30], array_column($config->accounts, 'quotaBytes'));
+    }
+
     public function testAccountsAndRateLimitsAreRead(): void
     {
         $config = Config::fromArray([
@@ -163,7 +176,6 @@ final class ConfigTest extends TestCase
             'quota above the server limit' => [['accounts' => [$owner + ['quota_bytes' => (100 << 30) + 1]]]],
             'storage not an array' => [['storage' => 100 << 30]],
             'storage without reserve' => [['storage' => ['global_limit_bytes' => 100 << 30]]],
-            'storage without limit' => [['storage' => ['operational_reserve_bytes' => 0]]],
             'storage unknown key' => [['storage' => ['global_limit_bytes' => 1 << 30, 'operational_reserve_bytes' => 0, 'path' => '/x']]],
             'storage limit too small' => [['storage' => ['global_limit_bytes' => 1024, 'operational_reserve_bytes' => 0]]],
             'storage limit as float' => [['storage' => ['global_limit_bytes' => 1e12, 'operational_reserve_bytes' => 0]]],

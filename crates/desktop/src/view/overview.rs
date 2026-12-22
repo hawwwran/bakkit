@@ -107,8 +107,10 @@ fn capacity_card(model: &Model) -> El<'_> {
         (Some(lifecycle), _) => {
             let shown = facts::capacity(lang, &lifecycle.bytes);
             content = content
-                .push(label(shown.summary, theme::TEXT_BODY, tokens.text).font(weight(true)))
-                .push(bar(model, shown.stored, shown.reserved));
+                .push(label(shown.summary, theme::TEXT_BODY, tokens.text).font(weight(true)));
+            if let Some(shares) = shown.shares {
+                content = content.push(bar(model, shares.stored, shares.reserved));
+            }
             for line in shown.lines {
                 content = content.push(muted(model, line));
             }

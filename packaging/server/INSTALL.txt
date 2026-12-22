@@ -48,6 +48,9 @@ Installing
    applies a change of the accounts. The first list must also name the
    account the server has already, the handle "owner". Taking an
    account's entry out blocks it and keeps its data.
+   Nothing limits how much is stored but the free space of the disk. If
+   your hosting plan allows less than the disk has, set
+   'global_limit_bytes' in 'storage' to what it allows.
 
 The address for the desktop program and for recovery in a browser is the
 one given as --url, here https://example.org/bakkit/. Use HTTPS.

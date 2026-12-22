@@ -31,6 +31,20 @@ final class QuotaTest extends StorageTestCase
         $this->services()->sync->apply();
     }
 
+    public function testWithoutALimitOnlyTheReserveOfTheDiskStopsUploads(): void
+    {
+        $this->configure(['storage' => ['operational_reserve_bytes' => 0]]);
+        $client = $this->claimed();
+        $token = $this->backupToken($client);
+        $this->backUp($client, $token, chunks: 2);
+        $usage = $this->usage($token);
+        self::assertNull($usage['quota_bytes']);
+        self::assertGreaterThan(0, $usage['stored_bytes']);
+
+        $this->configure(['storage' => ['operational_reserve_bytes' => 1 << 60]]);
+        self::assertSame(507, $this->plan($token, random_bytes(16), [self::chunk(5000)])->status);
+    }
+
     /** Q01 */
     public function testAFullQuotaRefusesNewReservationsAndNothingElse(): void
     {

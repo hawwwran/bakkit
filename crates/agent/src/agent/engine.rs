@@ -106,6 +106,9 @@ pub(crate) enum Trouble {
         required_bytes: u64,
         available_bytes: u64,
     },
+    /// The disk under the server's storage is full, which it does not
+    /// give numbers for.
+    StorageUnavailable,
     /// The server does not take this device's key or the account's state
     /// forbids writing.
     Refused,
@@ -1196,6 +1199,7 @@ impl Trouble {
                 required_bytes: *required_bytes,
                 available_bytes: *available_bytes,
             },
+            _ if error.is_refusal("STORAGE_UNAVAILABLE") => Self::StorageUnavailable,
             FetchError::Transport(_) | FetchError::Status(500..=599) => Self::Unreachable(error),
             FetchError::Refused { status, .. } if *status >= 500 => Self::Unreachable(error),
             FetchError::Refused {
@@ -1318,6 +1322,21 @@ mod tests {
 
     /// Threat model, section 5: a commit number this device had before
     /// comes again only from a server that went back.
+    #[test]
+    fn a_full_disk_of_the_server_is_not_taken_for_an_unreachable_server() {
+        let refused = |code: &str| {
+            Trouble::of(FetchError::Refused {
+                status: 507,
+                code: code.to_owned(),
+            })
+        };
+        assert!(matches!(
+            refused("STORAGE_UNAVAILABLE"),
+            Trouble::StorageUnavailable
+        ));
+        assert!(matches!(refused("SOMETHING"), Trouble::Unreachable(_)));
+    }
+
     #[test]
     fn a_commit_number_given_again_queues_what_the_server_lost() {
         let mut offline = Offline::new("given-again");

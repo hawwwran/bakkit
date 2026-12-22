@@ -206,10 +206,7 @@ final class Installer
             'database' => ['path' => $this->baseDir . '/database/bakkit.sqlite'],
             'deletion_protection_days' => 30,
             'retention' => ['enabled' => false],
-            'storage' => [
-                'global_limit_bytes' => 100 * 1024 * 1024 * 1024,
-                'operational_reserve_bytes' => 2 * 1024 * 1024 * 1024,
-            ],
+            'storage' => ['operational_reserve_bytes' => 2 * 1024 * 1024 * 1024],
         ];
         try {
             Config::fromArray($values);

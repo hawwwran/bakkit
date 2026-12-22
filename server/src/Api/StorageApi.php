@@ -14,6 +14,7 @@ use Bakkit\Server\Lifecycle\VersionLifecycle;
 use Bakkit\Server\Storage\ObjectRef;
 use Bakkit\Server\Storage\ObjectStore;
 use Bakkit\Server\Storage\PlannedObject;
+use Bakkit\Server\Storage\Quotas;
 use Bakkit\Server\Storage\ReferenceDigest;
 use Bakkit\Server\Storage\Uploads;
 use Bakkit\Server\Storage\Usage;
@@ -29,9 +30,8 @@ final class StorageApi
     /** Nesting of a plan body: objects, their references, each a small object. */
     private const PLAN_DEPTH = 6;
 
-    /** @param array<string, int> $quotaBytes by account handle */
     public function __construct(
-        private readonly array $quotaBytes,
+        private readonly Quotas $quotas,
         private readonly Uploads $uploads,
         private readonly Versions $versions,
         private readonly ObjectStore $store,
@@ -186,7 +186,7 @@ final class StorageApi
     {
         $usage = $this->usage->of($session->account->accountId);
         return new Response(200, [
-            'quota_bytes' => $this->quotaBytes[$session->account->handle] ?? 0,
+            'quota_bytes' => $this->quotas->of($session->account),
             'stored_bytes' => $usage['stored'],
             'reserved_bytes' => $usage['reserved'],
         ]);

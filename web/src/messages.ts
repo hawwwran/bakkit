@@ -58,7 +58,8 @@ export type Lifecycle = {
   closure: { scheduled_at: string; removal_not_before: number } | null;
   versions: { kept: number; pending: number; held: number; being_removed: number };
   stored_bytes: number;
-  quota_bytes: number;
+  /** Null: the server sets no limit. */
+  quota_bytes: number | null;
   removal_suspended: boolean;
   events: { kind: string; version_count: number; removal_not_before: number | null; at: number }[];
 };

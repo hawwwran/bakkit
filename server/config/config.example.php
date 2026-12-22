@@ -32,13 +32,15 @@ return [
     // removed. Off, every version stays until its owner asks for its removal.
     'retention' => ['enabled' => false],
 
-    // How much all accounts together may store, and how much free space of
-    // the disk that holds storage_dir is left alone for the database, logs and
-    // recovery: below it the server takes no new uploads and still serves
-    // everything else. Other applications on the same hosting can fill the
-    // disk too; the reserve is what notices that.
+    // How much free space of the disk that holds storage_dir is left alone
+    // for the database, logs and recovery: below it the server takes no new
+    // uploads and still serves everything else. Other applications on the
+    // same hosting can fill the disk too; the reserve is what notices that.
+    // `global_limit_bytes` is the most all accounts together may store;
+    // without it there is no limit. The free space PHP sees on shared hosting
+    // can be the whole machine's: set the limit there if your plan has one.
     'storage' => [
-        'global_limit_bytes' => 100 * 1024 * 1024 * 1024,
+        // 'global_limit_bytes' => 100 * 1024 * 1024 * 1024,
         'operational_reserve_bytes' => 2 * 1024 * 1024 * 1024,
     ],
 
@@ -57,7 +59,7 @@ return [
     // list itself must stay once it names anyone: without it the server
     // refuses to serve.
     // `quota_bytes` is the most an account may store, pending deletions
-    // included; without it an account may use the whole global limit.
+    // included; without it an account may use what the server has.
     //
     // 'accounts' => [
     //     ['handle' => 'owner', 'alias' => 'me'],

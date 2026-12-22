@@ -454,6 +454,14 @@ pub fn capacity_used(lang: Lang, stored: u64, quota: u64) -> String {
     }
 }
 
+pub fn capacity_unlimited(lang: Lang, stored: u64) -> String {
+    let stored = bytes(lang, stored);
+    match lang {
+        Lang::En => format!("{stored} used, no limit"),
+        Lang::Cs => format!("Využito {stored}, bez limitu"),
+    }
+}
+
 pub fn capacity_free(lang: Lang, free: u64) -> String {
     let free = bytes(lang, free);
     match lang {

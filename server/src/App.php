@@ -203,7 +203,7 @@ final class App
             $this->clock,
             $this->config->deletionProtectionDays,
             $this->config->retentionEnabled,
-            $storage->quotaBytes,
+            $storage->quotas,
             $storage->lifecycle,
             $storage->versionOperations,
             $storage->closure,
@@ -221,7 +221,7 @@ final class App
         if ($this->storageApi === null) {
             $storage = $this->storage();
             $this->storageApi = new StorageApi(
-                $storage->quotaBytes,
+                $storage->quotas,
                 $storage->uploads,
                 $storage->versions,
                 $storage->store,

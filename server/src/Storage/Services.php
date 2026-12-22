@@ -38,8 +38,7 @@ final class Services
     public readonly Events $events;
     public readonly ClockGuard $clockGuard;
     public readonly Footprint $footprint;
-    /** @var array<string, int> by account handle */
-    public readonly array $quotaBytes;
+    public readonly Quotas $quotas;
 
     /**
      * @param ?\Closure(string): void $step see Uploads and Collector; tests only
@@ -53,18 +52,14 @@ final class Services
         ?\Closure $step = null,
         ?\Closure $freeBytes = null,
     ) {
-        $quotaBytes = [];
-        foreach ($config->accounts as $account) {
-            $quotaBytes[$account->handle] = $account->quotaBytes;
-        }
-        $this->quotaBytes = $quotaBytes;
+        $this->quotas = new Quotas($config);
         $this->store = new ObjectStore($config->storageDir, $freeBytes);
         $this->usage = new Usage($pdo);
         $this->uploads = new Uploads(
             $pdo,
             $clock,
             $config->serverIdBytes(),
-            $quotaBytes,
+            $this->quotas,
             $config->globalStorageLimitBytes,
             $config->operationalReserveBytes,
             $accounts->accounts,

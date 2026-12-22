@@ -112,7 +112,7 @@ fn lifecycle() -> LifecycleStatus {
             other_bytes: 200_000_000,
             stored_bytes: 41_500_000_000,
             reserved_bytes: 0,
-            quota_bytes: 100_000_000_000,
+            quota_bytes: Some(100_000_000_000),
         },
         removal_suspended: false,
         last_commit_seq: Some(9_310),

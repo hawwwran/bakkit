@@ -439,9 +439,9 @@ repository (ADR 0007 §5).
 
 What remains: accounts share the server's resources.
 
-- The global storage limit and the operational reserve of the disk (ADR 0009
-  §5). An account without its own `quota_bytes` may use the whole global
-  limit (`server/config/config.example.php`).
+- The global storage limit, when one is set, and the operational reserve of the disk (ADR 0009
+  §5). An account without its own `quota_bytes` may use all
+  of it (`server/config/config.example.php`).
 - One write lock for the whole database. A request that waits more than 30
   seconds for it answers 500 (ADR 0015 §2, ADR 0010 §15).
 - The rate limit of the unauthenticated routes has a total of 600 requests a

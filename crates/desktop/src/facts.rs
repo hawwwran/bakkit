@@ -342,25 +342,39 @@ pub fn banners(
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Capacity {
-    /// Shares of the quota, zero to one; together at most one.
-    pub stored: f32,
-    pub reserved: f32,
+    /// `None` without a quota: there is nothing to be a share of.
+    pub shares: Option<Shares>,
     pub summary: String,
     pub lines: Vec<String>,
+}
+
+/// Shares of the quota, zero to one; together at most one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shares {
+    pub stored: f32,
+    pub reserved: f32,
 }
 
 /// The account's storage. Pending and held bytes are parts of what is
 /// stored and are named as such, never added on top; freeing space is not
 /// promised before it happened.
 pub fn capacity(lang: Lang, bytes: &Footprint) -> Capacity {
-    let quota = bytes.quota_bytes.max(1) as f64;
-    let stored = (bytes.stored_bytes as f64 / quota).min(1.0);
-    let reserved = (bytes.reserved_bytes as f64 / quota).min(1.0 - stored);
-    let free = bytes
-        .quota_bytes
-        .saturating_sub(bytes.stored_bytes)
-        .saturating_sub(bytes.reserved_bytes);
-    let mut lines = vec![text::capacity_free(lang, free)];
+    let shares = bytes.quota_bytes.map(|quota| {
+        let quota = quota.max(1) as f64;
+        let stored = (bytes.stored_bytes as f64 / quota).min(1.0);
+        let reserved = (bytes.reserved_bytes as f64 / quota).min(1.0 - stored);
+        Shares {
+            stored: stored as f32,
+            reserved: reserved as f32,
+        }
+    });
+    let mut lines = Vec::new();
+    if let Some(quota) = bytes.quota_bytes {
+        let free = quota
+            .saturating_sub(bytes.stored_bytes)
+            .saturating_sub(bytes.reserved_bytes);
+        lines.push(text::capacity_free(lang, free));
+    }
     if bytes.reserved_bytes > 0 {
         lines.push(text::capacity_reserved(lang, bytes.reserved_bytes));
     }
@@ -371,9 +385,11 @@ pub fn capacity(lang: Lang, bytes: &Footprint) -> Capacity {
         lines.push(text::capacity_held(lang, bytes.held_bytes));
     }
     Capacity {
-        stored: stored as f32,
-        reserved: reserved as f32,
-        summary: text::capacity_used(lang, bytes.stored_bytes, bytes.quota_bytes),
+        shares,
+        summary: bytes.quota_bytes.map_or_else(
+            || text::capacity_unlimited(lang, bytes.stored_bytes),
+            |quota| text::capacity_used(lang, bytes.stored_bytes, quota),
+        ),
         lines,
     }
 }
@@ -643,11 +659,12 @@ mod tests {
             other_bytes: 0,
             stored_bytes: 800,
             reserved_bytes: 100,
-            quota_bytes: 1000,
+            quota_bytes: Some(1000),
         };
         let shown = capacity(Lang::En, &bytes);
-        assert!((shown.stored - 0.8).abs() < 1e-6);
-        assert!((shown.reserved - 0.1).abs() < 1e-6);
+        let shares = shown.shares.unwrap();
+        assert!((shares.stored - 0.8).abs() < 1e-6);
+        assert!((shares.reserved - 0.1).abs() < 1e-6);
         assert_eq!(shown.lines[0], text::capacity_free(Lang::En, 100));
 
         // More stored than the quota allows (the quota was lowered): the
@@ -658,9 +675,23 @@ mod tests {
             ..bytes
         };
         let shown = capacity(Lang::En, &over);
-        assert!((shown.stored - 1.0).abs() < 1e-6);
-        assert!(shown.reserved.abs() < 1e-6);
+        let shares = shown.shares.unwrap();
+        assert!((shares.stored - 1.0).abs() < 1e-6);
+        assert!(shares.reserved.abs() < 1e-6);
         assert_eq!(shown.lines[0], text::capacity_free(Lang::En, 0));
+
+        // No quota: what is used, and nothing said to be free.
+        let unlimited = Footprint {
+            quota_bytes: None,
+            pending_bytes: 0,
+            held_bytes: 0,
+            reserved_bytes: 0,
+            ..bytes
+        };
+        let shown = capacity(Lang::En, &unlimited);
+        assert_eq!(shown.shares, None);
+        assert_eq!(shown.summary, "800 B used, no limit");
+        assert!(shown.lines.is_empty());
     }
 
     #[test]

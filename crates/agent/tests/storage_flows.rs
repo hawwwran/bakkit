@@ -403,7 +403,7 @@ fn a_full_quota_refuses_new_data_and_nothing_else() {
         .back_up(&client, &pending, root_id, &source.0)
         .unwrap();
     let before = usage();
-    assert_eq!(before.quota_bytes, QUOTA);
+    assert_eq!(before.quota_bytes, Some(QUOTA));
     assert_eq!(before.stored_bytes, charged(&first));
     assert_eq!(before.reserved_bytes, 0);
 

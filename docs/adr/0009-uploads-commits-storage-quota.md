@@ -166,9 +166,13 @@ configuration:
 
 | Limit | Rule |
 |---|---|
-| account `quota_bytes` | `stored + reserved + new ≤ quota_bytes` |
-| `global_storage_limit_bytes` | the same with the server's sums |
+| account `quota_bytes` | `stored + reserved + new ≤ quota_bytes`; without one, the global limit |
+| `storage.global_limit_bytes` | the same with the server's sums; without one, no limit |
 | `operational_reserve_bytes` | free space of the storage filesystem minus the new bytes must stay above it; otherwise intake stops with `STORAGE_UNAVAILABLE` |
+
+The installer sets no limit: it cannot know what a hosting plan allows, and
+a made-up number reads as space the owner has. A client gets `quota_bytes`
+`null` then and shows what is used and nothing as free.
 
 Two uploads that plan the same missing object both reserve it; the one that
 does not publish releases its reservation. This overestimates for a short

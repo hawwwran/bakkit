@@ -37,7 +37,8 @@ final class Config
         public readonly array $accounts,
         public readonly int $requestsPerAddressPerMinute,
         public readonly int $requestsPerMinute,
-        public readonly int $globalStorageLimitBytes,
+        /** Null: no limit but the free space of the disk. */
+        public readonly ?int $globalStorageLimitBytes,
         public readonly int $operationalReserveBytes,
         public readonly bool $retentionEnabled,
         public readonly ?string $publishedDir,
@@ -119,9 +120,11 @@ final class Config
 
         $storage = $values['storage'] ?? null;
         if (!is_array($storage) || array_diff(array_keys($storage), ['global_limit_bytes', 'operational_reserve_bytes']) !== []) {
-            throw new ConfigError('storage must be an array with global_limit_bytes and operational_reserve_bytes');
+            throw new ConfigError('storage must be an array with operational_reserve_bytes and optionally global_limit_bytes');
         }
-        $globalLimit = self::bytes($storage, 'global_limit_bytes', 'storage.', self::MIN_STORAGE_LIMIT_BYTES);
+        $globalLimit = isset($storage['global_limit_bytes'])
+            ? self::bytes($storage, 'global_limit_bytes', 'storage.', self::MIN_STORAGE_LIMIT_BYTES)
+            : null;
         $reserve = self::bytes($storage, 'operational_reserve_bytes', 'storage.', 0);
 
         return new self(
@@ -170,7 +173,7 @@ final class Config
      * @return non-empty-list<ConfiguredAccount>
      * @throws ConfigError
      */
-    private static function accounts(array $values, int $globalLimit): array
+    private static function accounts(array $values, ?int $globalLimit): array
     {
         if (!array_key_exists('accounts', $values)) {
             return [new ConfiguredAccount(ConfiguredAccount::IMPLICIT_OWNER_HANDLE, '', true, $globalLimit)];
@@ -188,7 +191,7 @@ final class Config
             }
             // Without a quota of its own an account may use what the server has.
             $quota = array_key_exists('quota_bytes', $entry)
-                ? self::bytes($entry, 'quota_bytes', $where, 0, $globalLimit)
+                ? self::bytes($entry, 'quota_bytes', $where, 0, $globalLimit ?? self::MAX_STORAGE_LIMIT_BYTES)
                 : $globalLimit;
             $handle = self::string($entry, 'handle', $where);
             $alias = self::string($entry, 'alias', $where, allowEmpty: true);

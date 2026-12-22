@@ -1214,7 +1214,7 @@ function accountView(unlocked: Unlocked): HTMLElement {
     [t.server, server],
     [t.accountId, unlocked.account.account_id],
     [t.stateLabel, t.states[lifecycle.account_state] ?? lifecycle.account_state],
-    [t.storedLabel, t.stored(bytes(lifecycle.stored_bytes), bytes(lifecycle.quota_bytes))],
+    [t.storedLabel, t.stored(bytes(lifecycle.stored_bytes), lifecycle.quota_bytes === null ? null : bytes(lifecycle.quota_bytes))],
     [t.versionsLabel, t.counts(lifecycle.versions.kept, lifecycle.versions.pending, lifecycle.versions.held)],
     [t.protectionLabel, t.days(lifecycle.deletion_protection_days)],
   ];

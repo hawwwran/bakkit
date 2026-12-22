@@ -22,6 +22,7 @@ use Bakkit\Server\Lifecycle\Reason;
 use Bakkit\Server\Lifecycle\RetentionPolicy;
 use Bakkit\Server\Lifecycle\VersionLifecycle;
 use Bakkit\Server\Lifecycle\VersionOperations;
+use Bakkit\Server\Storage\Quotas;
 use Bakkit\Server\Storage\Usage;
 
 /**
@@ -31,12 +32,11 @@ use Bakkit\Server\Storage\Usage;
  */
 final class LifecycleApi
 {
-    /** @param array<string, int> $quotaBytes by account handle */
     public function __construct(
         private readonly Clock $clock,
         private readonly int $protectionDays,
         private readonly bool $retentionEnabled,
-        private readonly array $quotaBytes,
+        private readonly Quotas $quotas,
         private readonly VersionLifecycle $versions,
         private readonly VersionOperations $operations,
         private readonly AccountClosure $closure,
@@ -77,7 +77,7 @@ final class LifecycleApi
             'bytes' => $this->footprint->of($account->accountId, $repositoryId) + [
                 'stored_bytes' => $usage['stored'],
                 'reserved_bytes' => $usage['reserved'],
-                'quota_bytes' => $this->quotaBytes[$account->handle] ?? 0,
+                'quota_bytes' => $this->quotas->of($account),
             ],
             'removal_suspended' => $this->clockGuard->suspended() !== null,
             // How far the record goes: a device that has seen further knows the server went back.

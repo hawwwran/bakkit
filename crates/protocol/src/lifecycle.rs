@@ -139,7 +139,8 @@ pub struct Footprint {
     pub other_bytes: u64,
     pub stored_bytes: u64,
     pub reserved_bytes: u64,
-    pub quota_bytes: u64,
+    /// `None`: the server sets no limit.
+    pub quota_bytes: Option<u64>,
 }
 
 /// One line of what happened to the account's data. `kind` is a word of
