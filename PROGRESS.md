@@ -645,9 +645,10 @@ the threat model's open questions. A release is cut with
   (add `-v` to drop its data).
 - `origin` is https://github.com/hawwwran/bakkit (public). Releases go
   through `.project-manager/release`, run by Project Manager: `release`
-  tags, builds the server ZIP and the Flatpak, signs the Flatpak into the
-  hwnhub channel and makes a GitHub release with the ZIP; `hwnhub`
-  publishes an existing tag to the channel again; `deploy` puts a
-  release's ZIP on the owner's host over FTPS and lets its cron address
-  install it. The host's settings are in the gitignored
+  tags and makes a GitHub release with the server ZIP, publishes the
+  Flatpak to the hwnhub channel if the program changed since the version
+  it serves, and puts the server on the owner's host over FTPS, where the
+  cron address installs it, if the server changed since the release the
+  host runs; `hwnhub` and `deploy` do the last two for an existing tag,
+  changed or not. The host's settings are in the gitignored
   `.project-manager/deploy.conf`, the FTP password in `~/.netrc`.

@@ -1,4 +1,4 @@
-# The host that the release script's action `deploy` puts the server on.
+# The host that the release script's actions `release` and `deploy` put the server on.
 # Copy to deploy.conf (gitignored) and fill in. The FTP password goes into
 # ~/.netrc (mode 0600): machine <FTP_HOST> login <FTP_USER> password <...>
 FTP_HOST=ftp.example.org
